@@ -2,44 +2,82 @@ using RtxEnhancer.Engine;
 
 namespace RtxEnhancer.Engine.Tests;
 
-/// Core double: fixed capabilities, nearest-neighbour scaling, output alpha forced to 0
-/// so the engine must not trust the alpha written by the core.
+/// Core double: fixed capabilities and nearest-neighbour scaling. RGBA output alpha is forced to 0
+/// so the engine must not trust the alpha written by the core. NV12 is scaled plane by plane.
+/// Programmable: FrameDelay (per frame), FailOnFrame (throws at that zero-based frame) and FrameHook.
 public sealed class FakeCore : ICore
 {
-    public record struct VsrCall(int InWidth, int InHeight, int OutWidth, int OutHeight, int Quality);
+    public record struct VsrCall(int InWidth, int InHeight, int OutWidth, int OutHeight, int Quality,
+        PixelFormat Format = PixelFormat.Rgba8, ColorSpace ColorSpace = default);
 
     public List<VsrCall> CreateCalls { get; } = new();
 
-    public CoreCapabilities Capabilities { get; } = new(
-        GpuName: "Fake GPU",
-        DriverMajor: 621,
-        DriverMinor: 14,
-        VsrAvailable: true,
-        FrucAvailable: false,
-        VsrMinDriverMajor: 0,
-        VsrMinDriverMinor: 0,
-        VsrQualityMin: 1,
-        VsrQualityMax: 4,
-        VsrMaxScale: 4.0f,
-        MaxDimension: 16384);
+    /// Sleep applied to every processed frame.
+    public TimeSpan FrameDelay { get; set; } = TimeSpan.Zero;
+
+    /// Zero-based frame index at which Process throws. null = never.
+    public int? FailOnFrame { get; set; }
+
+    /// Called with the zero-based frame index before each frame is processed.
+    public Action<int>? FrameHook { get; set; }
+
+    public CoreCapabilities Capabilities { get; }
+
+    public FakeCore(float maxScale = 4.0f, int maxDimension = 16384)
+    {
+        Capabilities = new CoreCapabilities(
+            GpuName: "Fake GPU",
+            DriverMajor: 621,
+            DriverMinor: 14,
+            VsrAvailable: true,
+            FrucAvailable: false,
+            VsrMinDriverMajor: 0,
+            VsrMinDriverMinor: 0,
+            VsrQualityMin: 1,
+            VsrQualityMax: 4,
+            VsrMaxScale: maxScale,
+            MaxDimension: maxDimension);
+    }
 
     public IVsr CreateVsr(int inWidth, int inHeight, int outWidth, int outHeight, int quality)
+        => CreateVsr(inWidth, inHeight, outWidth, outHeight, quality, PixelFormat.Rgba8, default);
+
+    public IVsr CreateVsr(int inWidth, int inHeight, int outWidth, int outHeight, int quality,
+        PixelFormat format, ColorSpace colorSpace)
     {
-        CreateCalls.Add(new VsrCall(inWidth, inHeight, outWidth, outHeight, quality));
-        return new FakeVsr(inWidth, inHeight, outWidth, outHeight);
+        CreateCalls.Add(new VsrCall(inWidth, inHeight, outWidth, outHeight, quality, format, colorSpace));
+        return new FakeVsr(this, inWidth, inHeight, outWidth, outHeight, format);
     }
 
     public void Dispose()
     {
     }
 
-    private sealed class FakeVsr(int inWidth, int inHeight, int outWidth, int outHeight) : IVsr
+    private sealed class FakeVsr(FakeCore owner, int inWidth, int inHeight, int outWidth, int outHeight,
+        PixelFormat format) : IVsr
     {
-        public void Process(ReadOnlySpan<byte> rgbaIn, Span<byte> rgbaOut)
-        {
-            if (rgbaIn.Length != inWidth * inHeight * 4) throw new ArgumentException("entrada de tamano incorrecto");
-            if (rgbaOut.Length != outWidth * outHeight * 4) throw new ArgumentException("salida de tamano incorrecto");
+        private int _frame;
 
+        public void Process(ReadOnlySpan<byte> input, Span<byte> output)
+        {
+            if (input.Length != FrameLayout.ByteCount(format, inWidth, inHeight))
+                throw new ArgumentException("entrada de tamano incorrecto");
+            if (output.Length != FrameLayout.ByteCount(format, outWidth, outHeight))
+                throw new ArgumentException("salida de tamano incorrecto");
+
+            int index = _frame++;
+            owner.FrameHook?.Invoke(index);
+            if (owner.FrameDelay > TimeSpan.Zero) Thread.Sleep(owner.FrameDelay);
+            if (owner.FailOnFrame == index) throw new InvalidOperationException("fallo programado del núcleo");
+
+            if (format == PixelFormat.Nv12)
+                ScaleNv12(input, output);
+            else
+                ScaleRgba(input, output);
+        }
+
+        private void ScaleRgba(ReadOnlySpan<byte> rgbaIn, Span<byte> rgbaOut)
+        {
             for (int y = 0; y < outHeight; y++)
             {
                 int sy = (int)((long)y * inHeight / outHeight);
@@ -52,6 +90,36 @@ public sealed class FakeCore : ICore
                     rgbaOut[dst + 1] = rgbaIn[src + 1];
                     rgbaOut[dst + 2] = rgbaIn[src + 2];
                     rgbaOut[dst + 3] = 0;
+                }
+            }
+        }
+
+        // NV12: Y plane (stride = width), then interleaved UV plane (one pair per 2x2 luma block).
+        private void ScaleNv12(ReadOnlySpan<byte> src, Span<byte> dst)
+        {
+            for (int y = 0; y < outHeight; y++)
+            {
+                int sy = (int)((long)y * inHeight / outHeight);
+                for (int x = 0; x < outWidth; x++)
+                {
+                    int sx = (int)((long)x * inWidth / outWidth);
+                    dst[y * outWidth + x] = src[sy * inWidth + sx];
+                }
+            }
+
+            int srcUv = inWidth * inHeight;
+            int dstUv = outWidth * outHeight;
+            int inCw = inWidth / 2, inCh = inHeight / 2, outCw = outWidth / 2, outCh = outHeight / 2;
+            for (int cy = 0; cy < outCh; cy++)
+            {
+                int scy = (int)((long)cy * inCh / outCh);
+                for (int cx = 0; cx < outCw; cx++)
+                {
+                    int scx = (int)((long)cx * inCw / outCw);
+                    int s = srcUv + (scy * inCw + scx) * 2;
+                    int d = dstUv + (cy * outCw + cx) * 2;
+                    dst[d] = src[s];
+                    dst[d + 1] = src[s + 1];
                 }
             }
         }

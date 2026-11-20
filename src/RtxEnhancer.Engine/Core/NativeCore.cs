@@ -53,13 +53,28 @@ public sealed class NativeCore : ICore
     }
 
     public IVsr CreateVsr(int inWidth, int inHeight, int outWidth, int outHeight, int quality)
+        => CreateVsr(inWidth, inHeight, outWidth, outHeight, quality, PixelFormat.Rgba8,
+            new ColorSpace(ColorMatrix.Bt709, FullRange: false));
+
+    public IVsr CreateVsr(int inWidth, int inHeight, int outWidth, int outHeight, int quality,
+        PixelFormat format, ColorSpace colorSpace)
     {
         ObjectDisposedException.ThrowIf(_session == 0, this);
 
         NativeErrors.ThrowIfFailed(NativeMethods.rtxenh_vsr_create(_session,
             (uint)inWidth, (uint)inHeight, (uint)outWidth, (uint)outHeight, (uint)quality, out nint vsr));
 
-        var wrapper = new NativeVsr(vsr, inWidth, inHeight, outWidth, outHeight, Forget);
+        // The native default is BT.709 limited range; the colour space is set on every new instance.
+        int status = NativeMethods.rtxenh_vsr_set_colorspace(vsr,
+            colorSpace.Matrix == ColorMatrix.Bt601 ? (int)RtxenhMatrix.Bt601 : (int)RtxenhMatrix.Bt709,
+            colorSpace.FullRange ? 1 : 0);
+        if (status != (int)RtxenhStatus.Ok)
+        {
+            NativeMethods.rtxenh_vsr_destroy(vsr);
+            NativeErrors.ThrowIfFailed(status);
+        }
+
+        var wrapper = new NativeVsr(vsr, inWidth, inHeight, outWidth, outHeight, format, Forget);
         _vsrs.Add(wrapper);
         return wrapper;
     }
@@ -140,15 +155,18 @@ internal sealed class NativeVsr : IVsr
     private readonly int _inHeight;
     private readonly int _outWidth;
     private readonly int _outHeight;
+    private readonly PixelFormat _format;
     private readonly Action<NativeVsr> _onDispose;
 
-    public NativeVsr(nint handle, int inWidth, int inHeight, int outWidth, int outHeight, Action<NativeVsr> onDispose)
+    public NativeVsr(nint handle, int inWidth, int inHeight, int outWidth, int outHeight, PixelFormat format,
+        Action<NativeVsr> onDispose)
     {
         _handle = handle;
         _inWidth = inWidth;
         _inHeight = inHeight;
         _outWidth = outWidth;
         _outHeight = outHeight;
+        _format = format;
         _onDispose = onDispose;
     }
 
@@ -156,10 +174,13 @@ internal sealed class NativeVsr : IVsr
     {
         ObjectDisposedException.ThrowIf(_handle == 0, this);
 
-        if (rgbaIn.Length != _inWidth * _inHeight * 4)
-            throw new EngineException("El búfer de entrada no tiene el tamaño RGBA esperado.");
-        if (rgbaOut.Length != _outWidth * _outHeight * 4)
-            throw new EngineException("El búfer de salida no tiene el tamaño RGBA esperado.");
+        if (rgbaIn.Length != FrameLayout.ByteCount(_format, _inWidth, _inHeight))
+            throw new EngineException("El búfer de entrada no tiene el tamaño esperado para el formato del fotograma.");
+        if (rgbaOut.Length != FrameLayout.ByteCount(_format, _outWidth, _outHeight))
+            throw new EngineException("El búfer de salida no tiene el tamaño esperado para el formato del fotograma.");
+
+        RtxenhFormat format = _format == PixelFormat.Nv12 ? RtxenhFormat.Nv12 : RtxenhFormat.Rgba8;
+        int bytesPerPixel = _format == PixelFormat.Nv12 ? 1 : 4;   // NV12 stride is width (planar Y, then UV)
 
         fixed (byte* pIn = rgbaIn)
         fixed (byte* pOut = rgbaOut)
@@ -168,10 +189,10 @@ internal sealed class NativeVsr : IVsr
             {
                 StructSize = FrameSizeOf(),
                 Mem = (int)RtxenhMem.Cpu,
-                Format = (int)RtxenhFormat.Rgba8,
+                Format = (int)format,
                 Width = (uint)_inWidth,
                 Height = (uint)_inHeight,
-                Stride = (uint)(_inWidth * 4),
+                Stride = (uint)(_inWidth * bytesPerPixel),
                 Data = pIn,
                 TimestampMs = 0,
             };
@@ -179,10 +200,10 @@ internal sealed class NativeVsr : IVsr
             {
                 StructSize = FrameSizeOf(),
                 Mem = (int)RtxenhMem.Cpu,
-                Format = (int)RtxenhFormat.Rgba8,
+                Format = (int)format,
                 Width = (uint)_outWidth,
                 Height = (uint)_outHeight,
-                Stride = (uint)(_outWidth * 4),
+                Stride = (uint)(_outWidth * bytesPerPixel),
                 Data = pOut,
                 TimestampMs = 0,
             };

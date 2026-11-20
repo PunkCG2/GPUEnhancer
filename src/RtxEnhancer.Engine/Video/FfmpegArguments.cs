@@ -1,0 +1,87 @@
+using System.Globalization;
+
+namespace RtxEnhancer.Engine;
+
+// Builds the two ffmpeg command lines of the pipeline. Pure logic: nothing is started here.
+// Visible to the tests through InternalsVisibleTo.
+internal static class FfmpegArguments
+{
+    // Audio codecs the MP4 container takes without re-encoding.
+    private static readonly HashSet<string> CopyableAudio = new(StringComparer.OrdinalIgnoreCase)
+    {
+        "aac", "mp3", "ac3", "eac3", "opus",
+    };
+
+    /// Decoder: raw NV12 frames on stdout, at the displayed size rounded down to even, at the constant frame rate.
+    public static IReadOnlyList<string> Decoder(string inputPath, VideoInfo info, TimeSpan? start, TimeSpan? duration)
+    {
+        var a = new List<string> { "-v", "error" };
+        AddSegment(a, start, duration);
+        a.AddRange(["-i", inputPath, "-map", "0:v:0"]);
+
+        var filters = new List<string>();
+        if (info.IsVariableFrameRate)
+            filters.Add(string.Create(CultureInfo.InvariantCulture, $"fps={info.FpsNum}/{info.FpsDen}"));
+        if (info.Width % 2 != 0 || info.Height % 2 != 0)
+            filters.Add("crop=trunc(iw/2)*2:trunc(ih/2)*2");
+        if (filters.Count > 0)
+            a.AddRange(["-vf", string.Join(',', filters)]);
+
+        a.AddRange(["-pix_fmt", "nv12", "-f", "rawvideo", "-"]);
+        return a;
+    }
+
+    /// Encoder: raw NV12 frames on stdin (input 0) and the audio of the source (input 1), to a temporary MP4.
+    public static IReadOnlyList<string> Encoder(string inputPath, VideoInfo info, int outWidth, int outHeight,
+        VideoCodec codec, string outputPath, TimeSpan? start, TimeSpan? duration)
+    {
+        bool bt601 = info.ColorSpace.Matrix == ColorMatrix.Bt601;
+        string matrix = bt601 ? "smpte170m" : "bt709";
+        string primaries = bt601 ? "smpte170m" : "bt709";
+        string transfer = bt601 ? "smpte170m" : "bt709";
+        string range = info.ColorSpace.FullRange ? "pc" : "tv";
+
+        var a = new List<string>
+        {
+            "-v", "error", "-y",
+            "-f", "rawvideo", "-pix_fmt", "nv12",
+            "-s", string.Create(CultureInfo.InvariantCulture, $"{outWidth}x{outHeight}"),
+            "-r", string.Create(CultureInfo.InvariantCulture, $"{info.FpsNum}/{info.FpsDen}"),
+            "-colorspace", matrix, "-color_range", range,
+            "-i", "-",
+        };
+
+        AddSegment(a, start, duration);
+        a.AddRange(["-i", inputPath, "-map", "0:v:0", "-map", "1:a?"]);
+
+        bool hevc = codec == VideoCodec.Hevc;
+        a.AddRange(["-c:v", hevc ? "hevc_nvenc" : "h264_nvenc",
+            "-preset", "p5", "-rc", "vbr", "-cq", "20", "-b:v", "0", "-pix_fmt", "yuv420p",
+            "-colorspace", matrix, "-color_primaries", primaries, "-color_trc", transfer, "-color_range", range]);
+        if (hevc)
+            a.AddRange(["-tag:v", "hvc1"]);
+
+        a.AddRange(AudioArguments(info));
+
+        a.AddRange(["-sn", "-map_metadata", "1", "-movflags", "+faststart", "-f", "mp4", outputPath]);
+        return a;
+    }
+
+    /// True when the audio of the source is copied; false when it is re-encoded to AAC (or absent).
+    public static bool AudioIsCopied(VideoInfo info) =>
+        info.HasAudio && info.AudioCodec is not null && CopyableAudio.Contains(info.AudioCodec);
+
+    private static IReadOnlyList<string> AudioArguments(VideoInfo info)
+    {
+        if (!info.HasAudio || info.AudioCodec is null) return [];
+        return AudioIsCopied(info) ? ["-c:a", "copy"] : ["-c:a", "aac", "-b:a", "192k"];
+    }
+
+    private static void AddSegment(List<string> a, TimeSpan? start, TimeSpan? duration)
+    {
+        if (start is { } s) a.AddRange(["-ss", FormatSeconds(s)]);
+        if (duration is { } d) a.AddRange(["-t", FormatSeconds(d)]);
+    }
+
+    private static string FormatSeconds(TimeSpan t) => t.TotalSeconds.ToString("0.000", CultureInfo.InvariantCulture);
+}

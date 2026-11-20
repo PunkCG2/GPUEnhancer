@@ -100,7 +100,8 @@ internal static class FfmpegRunner
         }
     }
 
-    private static void Kill(Process process)
+    /// Kills the process and its children. Safe to call on a process that already exited.
+    internal static void Kill(Process process)
     {
         try
         {
@@ -129,7 +130,7 @@ internal static class FfmpegRunner
     }
 
     // Keeps the last lines of stderr. Filled from the asynchronous ErrorDataReceived event.
-    private sealed class StderrTail(int keep)
+    internal sealed class StderrTail(int keep)
     {
         private readonly object _lock = new();
         private readonly Queue<string> _lines = new();

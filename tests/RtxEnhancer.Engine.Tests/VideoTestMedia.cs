@@ -1,0 +1,235 @@
+using System.Diagnostics;
+using System.Globalization;
+using RtxEnhancer.Engine;
+
+namespace RtxEnhancer.Engine.Tests;
+
+/// Temporary folder owned by one video test. Clips are generated with ffmpeg on first access, so a test
+/// only pays for the clips it uses. The folder is deleted on Dispose.
+public sealed class VideoTestMedia : IDisposable
+{
+    private const string Testsrc = "testsrc2=size=320x240:rate=30";
+    private const string Tone = "sine=frequency=440:sample_rate=48000";
+
+    public string Dir { get; } = Path.Combine(Path.GetTempPath(), "rtxenh-video-test-" + Guid.NewGuid().ToString("N"));
+
+    public VideoTestMedia()
+    {
+        Directory.CreateDirectory(Dir);
+    }
+
+    /// 2 s, 320x240, 30 fps, H.264 + AAC.
+    public string Basic => Make("basic.mp4",
+        "-f", "lavfi", "-i", Testsrc, "-f", "lavfi", "-i", Tone,
+        "-t", "2", "-c:v", "libx264", "-pix_fmt", "yuv420p", "-c:a", "aac", "-b:a", "128k");
+
+    /// 2 s, MPEG-4 + MP3.
+    public string ClipAvi => Make("clip.avi",
+        "-f", "lavfi", "-i", Testsrc, "-f", "lavfi", "-i", Tone,
+        "-t", "2", "-c:v", "mpeg4", "-q:v", "5", "-c:a", "libmp3lame");
+
+    /// 2 s, H.264 + Opus.
+    public string ClipMkv => Make("clip.mkv",
+        "-f", "lavfi", "-i", Testsrc, "-f", "lavfi", "-i", Tone,
+        "-t", "2", "-c:v", "libx264", "-pix_fmt", "yuv420p", "-c:a", "libopus");
+
+    /// 2 s, H.264 + AAC.
+    public string ClipFlv => Make("clip.flv",
+        "-f", "lavfi", "-i", Testsrc, "-f", "lavfi", "-i", Tone,
+        "-t", "2", "-c:v", "libx264", "-pix_fmt", "yuv420p", "-c:a", "aac");
+
+    /// 2 s, MPEG-4 + pcm_s16le.
+    public string PcmAvi => Make("pcm.avi",
+        "-f", "lavfi", "-i", Testsrc, "-f", "lavfi", "-i", Tone,
+        "-t", "2", "-c:v", "mpeg4", "-q:v", "5", "-c:a", "pcm_s16le");
+
+    /// 2 s, H.264, no audio.
+    public string Silent => Make("silent.mp4",
+        "-f", "lavfi", "-i", Testsrc, "-t", "2", "-c:v", "libx264", "-pix_fmt", "yuv420p", "-an");
+
+    /// 2 s at 30000/1001 fps, H.264 + AAC.
+    public string Ntsc => Make("ntsc.mp4",
+        "-f", "lavfi", "-i", "testsrc2=size=320x240:rate=30000/1001", "-f", "lavfi", "-i", Tone,
+        "-t", "2", "-r", "30000/1001", "-c:v", "libx264", "-pix_fmt", "yuv420p", "-c:a", "aac");
+
+    /// 1 s at 15 fps followed by 1 s at 30 fps, passthrough timestamps, AAC audio.
+    public string Vfr => Make("vfr.mkv",
+        "-f", "lavfi", "-i", "testsrc2=size=320x240:rate=15:duration=1",
+        "-f", "lavfi", "-i", "testsrc2=size=320x240:rate=30:duration=1",
+        "-f", "lavfi", "-i", "sine=frequency=440:sample_rate=48000:duration=2",
+        "-filter_complex", "[0:v][1:v]concat=n=2:v=1:a=0[v]",
+        "-map", "[v]", "-map", "2:a", "-fps_mode", "passthrough",
+        "-c:v", "libx264", "-pix_fmt", "yuv420p", "-c:a", "aac");
+
+    /// 320x240 whose display matrix asks for a 90 degree clockwise turn (portrait when displayed).
+    /// ffmpeg's display_rotation is counter-clockwise, so the stored value is -90, as iPhones write it.
+    public string Rotated
+    {
+        get
+        {
+            string target = Path.Combine(Dir, "rotated.mp4");
+            if (!File.Exists(target))
+            {
+                string source = Make("rotated_source.mp4",
+                    "-f", "lavfi", "-i", Testsrc, "-t", "2", "-c:v", "libx264", "-pix_fmt", "yuv420p", "-an");
+                FfTools.Run(["-display_rotation:v:0", "-90", "-i", source, "-c", "copy", target]);
+            }
+            return target;
+        }
+    }
+
+    /// 321x241, 4:4:4, H.264, no audio.
+    public string Odd => Make("odd.mkv",
+        "-f", "lavfi", "-i", "testsrc2=size=321x241:rate=30", "-t", "2",
+        "-c:v", "libx264", "-pix_fmt", "yuv444p", "-an");
+
+    /// 320x240, H.264 tagged BT.601 (smpte170m), no audio.
+    public string Sd601 => Make("sd601.mp4",
+        "-f", "lavfi", "-i", Testsrc, "-t", "2", "-c:v", "libx264", "-pix_fmt", "yuv420p",
+        "-colorspace", "smpte170m", "-color_primaries", "smpte170m", "-color_trc", "smpte170m",
+        "-color_range", "tv", "-an");
+
+    /// 320x240, full range (yuvj420p), no audio.
+    public string Full => Make("full.mp4",
+        "-f", "lavfi", "-i", Testsrc, "-t", "2", "-c:v", "libx264", "-pix_fmt", "yuvj420p",
+        "-color_range", "pc", "-an");
+
+    /// 320x240 pure red, tagged BT.709 limited range, no audio.
+    public string Colors => Make("colors.mp4",
+        "-f", "lavfi", "-i", "color=c=red:s=320x240:r=30", "-t", "2",
+        "-vf", "scale=out_color_matrix=bt709:out_range=tv",
+        "-c:v", "libx264", "-pix_fmt", "yuv420p",
+        "-colorspace", "bt709", "-color_primaries", "bt709", "-color_trc", "bt709",
+        "-color_range", "tv", "-an");
+
+    /// 10 s, 320x240, H.264 + AAC. Used by the memory-growth test.
+    public string Long10s => Make("long.mp4",
+        "-f", "lavfi", "-i", Testsrc, "-f", "lavfi", "-i", "sine=frequency=440:sample_rate=48000",
+        "-t", "10", "-c:v", "libx264", "-pix_fmt", "yuv420p", "-c:a", "aac");
+
+    /// Basic.mp4 inside a folder with non-ASCII characters in its name, file name included.
+    public string Unicode => Make(Path.Combine("carpeta ñ", "vídeo año.mp4"),
+        "-f", "lavfi", "-i", Testsrc, "-f", "lavfi", "-i", Tone,
+        "-t", "2", "-c:v", "libx264", "-pix_fmt", "yuv420p", "-c:a", "aac");
+
+    /// A PNG image renamed to .mp4: an image, not a video.
+    public string NotVideoPng
+    {
+        get
+        {
+            string target = Path.Combine(Dir, "imagen_falsa.mp4");
+            if (!File.Exists(target))
+            {
+                string png = Path.Combine(Dir, "imagen_falsa.png");
+                FfTools.Run(["-f", "lavfi", "-i", Testsrc, "-frames:v", "1", "-pix_fmt", "rgb24", png]);
+                File.Copy(png, target);
+            }
+            return target;
+        }
+    }
+
+    /// A text file named .mp4.
+    public string NotVideoText
+    {
+        get
+        {
+            string path = Path.Combine(Dir, "texto.mp4");
+            if (!File.Exists(path)) File.WriteAllText(path, "esto no es un video\n");
+            return path;
+        }
+    }
+
+    private string Make(string relativePath, params string[] args)
+    {
+        string path = Path.Combine(Dir, relativePath);
+        if (File.Exists(path)) return path;
+        Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+        FfTools.Run([.. args, path]);
+        return path;
+    }
+
+    public void Dispose()
+    {
+        try
+        {
+            if (Directory.Exists(Dir)) Directory.Delete(Dir, recursive: true);
+        }
+        catch (IOException)
+        {
+            // Leftover handles are not a test failure.
+        }
+    }
+}
+
+/// ffmpeg and ffprobe helpers for the video tests. They never write into tests\media.
+public static class FfTools
+{
+    /// Runs ffmpeg with the given arguments (output file or "-" included) and returns its stdout.
+    public static byte[] Run(IEnumerable<string> args)
+    {
+        var psi = new ProcessStartInfo(FfmpegLocator.Find("ffmpeg.exe"))
+        {
+            UseShellExecute = false,
+            RedirectStandardInput = true,
+            RedirectStandardOutput = true,
+            RedirectStandardError = true,
+            CreateNoWindow = true,
+        };
+        psi.ArgumentList.Add("-v");
+        psi.ArgumentList.Add("error");
+        psi.ArgumentList.Add("-y");
+        foreach (string a in args) psi.ArgumentList.Add(a);
+
+        using var p = Process.Start(psi) ?? throw new InvalidOperationException("No se pudo iniciar ffmpeg.");
+        p.StandardInput.Close();
+        Task<string> err = p.StandardError.ReadToEndAsync();
+        using var stdout = new MemoryStream();
+        p.StandardOutput.BaseStream.CopyTo(stdout);
+        p.WaitForExit();
+        string errText = err.GetAwaiter().GetResult();
+        if (p.ExitCode != 0)
+            throw new InvalidOperationException(
+                string.Create(CultureInfo.InvariantCulture, $"ffmpeg de prueba falló ({p.ExitCode}): {errText}"));
+        return stdout.ToArray();
+    }
+
+    /// Returns "r_frame_rate,avg_frame_rate" of the first video stream, as ffprobe prints them.
+    public static string FrameRates(string path)
+    {
+        var psi = new ProcessStartInfo(FfmpegLocator.Find("ffprobe.exe"))
+        {
+            UseShellExecute = false,
+            RedirectStandardOutput = true,
+            RedirectStandardError = true,
+            CreateNoWindow = true,
+        };
+        foreach (string a in new[]
+                 {
+                     "-v", "error", "-select_streams", "v:0",
+                     "-show_entries", "stream=r_frame_rate,avg_frame_rate", "-of", "csv=p=0", path,
+                 })
+            psi.ArgumentList.Add(a);
+
+        using var p = Process.Start(psi) ?? throw new InvalidOperationException("No se pudo iniciar ffprobe.");
+        string text = p.StandardOutput.ReadToEnd();
+        p.StandardError.ReadToEnd();
+        p.WaitForExit();
+        return text.Trim();
+    }
+
+    /// Mean R, G, B of the first decoded frame, converted to RGB by ffmpeg with the tagged colour space.
+    public static (double R, double G, double B) MeanRgbOfFirstFrame(string path)
+    {
+        VideoInfo info = VideoProbe.Probe(path);
+        byte[] rgb = Run(["-i", path, "-frames:v", "1", "-f", "rawvideo", "-pix_fmt", "rgb24", "-"]);
+        long n = (long)info.Width * info.Height;
+        double r = 0, g = 0, b = 0;
+        for (long i = 0; i < n; i++)
+        {
+            r += rgb[i * 3];
+            g += rgb[i * 3 + 1];
+            b += rgb[i * 3 + 2];
+        }
+        return (r / n, g / n, b / n);
+    }
+}

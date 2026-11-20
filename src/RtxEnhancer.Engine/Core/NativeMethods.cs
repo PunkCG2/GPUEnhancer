@@ -28,6 +28,9 @@ internal static unsafe partial class NativeMethods
         uint inWidth, uint inHeight, uint outWidth, uint outHeight, uint quality, out nint outVsr);
 
     [LibraryImport(LibraryName)]
+    public static partial int rtxenh_vsr_set_colorspace(nint vsr, int matrix, int fullRange);
+
+    [LibraryImport(LibraryName)]
     public static partial int rtxenh_vsr_process(nint vsr, RtxenhFrame* inFrame, RtxenhFrame* outFrame);
 
     [LibraryImport(LibraryName)]
@@ -57,6 +60,13 @@ internal enum RtxenhMem : int
 internal enum RtxenhFormat : int
 {
     Rgba8 = 0,
+    Nv12 = 1,
+}
+
+internal enum RtxenhMatrix : int
+{
+    Bt709 = 0,
+    Bt601 = 1,
 }
 
 // rtxenh_frame

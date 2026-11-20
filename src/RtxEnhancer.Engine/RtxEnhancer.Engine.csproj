@@ -9,4 +9,8 @@
     <RootNamespace>RtxEnhancer.Engine</RootNamespace>
   </PropertyGroup>
 
+  <ItemGroup>
+    <InternalsVisibleTo Include="RtxEnhancer.Engine.Tests" />
+  </ItemGroup>
+
 </Project>
