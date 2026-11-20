@@ -1,0 +1,203 @@
+using System.Runtime.InteropServices;
+using System.Text;
+
+namespace RtxEnhancer.Engine;
+
+/// ICore backed by rtxenh.dll. Not exercised by tests in this milestone; tested against the real DLL later.
+public sealed class NativeCore : ICore
+{
+    private const uint ExpectedAbiVersion = 1;
+    private const int CapabilitiesSize = 172;   // sizeof(rtxenh_capabilities), x64
+    private const int FrameSize = 40;           // sizeof(rtxenh_frame), x64
+    private const int GpuNameBytes = 128;
+
+    private nint _session;
+    private readonly HashSet<NativeVsr> _vsrs = new();
+
+    public CoreCapabilities Capabilities { get; }
+
+    /// nvidiaDllDir: folder that contains nvngx_vsr.dll. null means the folder of rtxenh.dll.
+    public NativeCore(string? nvidiaDllDir = null)
+    {
+        CheckNativeLayout();
+
+        uint abi;
+        try
+        {
+            abi = NativeMethods.rtxenh_abi_version();
+        }
+        catch (DllNotFoundException)
+        {
+            throw new EngineException("No se encuentra rtxenh.dll. Debe estar en la carpeta de la aplicación.");
+        }
+        catch (EntryPointNotFoundException)
+        {
+            throw new EngineException("rtxenh.dll no exporta la función rtxenh_abi_version.");
+        }
+
+        if (abi != ExpectedAbiVersion)
+            throw new EngineException($"rtxenh.dll tiene la versión de interfaz {abi}; se esperaba {ExpectedAbiVersion}.");
+
+        NativeErrors.ThrowIfFailed(NativeMethods.rtxenh_session_create(nvidiaDllDir, out _session));
+
+        try
+        {
+            Capabilities = QueryCapabilities(_session);
+        }
+        catch
+        {
+            NativeMethods.rtxenh_session_destroy(_session);
+            _session = 0;
+            throw;
+        }
+    }
+
+    public IVsr CreateVsr(int inWidth, int inHeight, int outWidth, int outHeight, int quality)
+    {
+        ObjectDisposedException.ThrowIf(_session == 0, this);
+
+        NativeErrors.ThrowIfFailed(NativeMethods.rtxenh_vsr_create(_session,
+            (uint)inWidth, (uint)inHeight, (uint)outWidth, (uint)outHeight, (uint)quality, out nint vsr));
+
+        var wrapper = new NativeVsr(vsr, inWidth, inHeight, outWidth, outHeight, Forget);
+        _vsrs.Add(wrapper);
+        return wrapper;
+    }
+
+    public void Dispose()
+    {
+        if (_session == 0) return;
+
+        // VSR instances go before the session, as the native order requires.
+        foreach (NativeVsr vsr in _vsrs.ToArray())
+            vsr.Dispose();
+        _vsrs.Clear();
+
+        NativeMethods.rtxenh_session_destroy(_session);
+        _session = 0;
+    }
+
+    private void Forget(NativeVsr vsr) => _vsrs.Remove(vsr);
+
+    // Guards against a struct layout that drifted from rtxenh.h (x64 sizes).
+    private static unsafe void CheckNativeLayout()
+    {
+        if (sizeof(RtxenhCapabilities) != CapabilitiesSize || sizeof(RtxenhFrame) != FrameSize)
+            throw new EngineException("Las estructuras nativas no coinciden con rtxenh.h.");
+    }
+
+    private static unsafe CoreCapabilities QueryCapabilities(nint session)
+    {
+        RtxenhCapabilities caps = new() { StructSize = CapabilitiesSize };
+        NativeErrors.ThrowIfFailed(NativeMethods.rtxenh_query_capabilities(session, &caps));
+
+        return new CoreCapabilities(
+            GpuName: ReadGpuName(caps.GpuName),
+            DriverMajor: (int)caps.DriverMajor,
+            DriverMinor: (int)caps.DriverMinor,
+            VsrAvailable: caps.VsrAvailable != 0,
+            FrucAvailable: caps.FrucAvailable != 0,
+            VsrMinDriverMajor: (int)caps.VsrMinDriverMajor,
+            VsrMinDriverMinor: (int)caps.VsrMinDriverMinor,
+            VsrQualityMin: (int)caps.VsrQualityMin,
+            VsrQualityMax: (int)caps.VsrQualityMax,
+            VsrMaxScale: caps.VsrMaxScale,
+            MaxDimension: (int)caps.MaxDimension);
+    }
+
+    private static unsafe string ReadGpuName(byte* buffer)
+    {
+        int length = 0;
+        while (length < GpuNameBytes && buffer[length] != 0) length++;
+        return Encoding.UTF8.GetString(buffer, length);
+    }
+}
+
+/// Last-error handling shared by the native wrappers.
+internal static class NativeErrors
+{
+    public static void ThrowIfFailed(int status)
+    {
+        if (status == (int)RtxenhStatus.Ok) return;
+
+        string message = LastErrorMessage();
+        if (message.Length == 0)
+            message = $"rtxenh devolvió el código de error {status}.";
+        throw new EngineException(message);
+    }
+
+    private static string LastErrorMessage()
+    {
+        nint ptr = NativeMethods.rtxenh_last_error_message();
+        return ptr == 0 ? "" : Marshal.PtrToStringUTF8(ptr) ?? "";
+    }
+}
+
+internal sealed class NativeVsr : IVsr
+{
+    private nint _handle;
+    private readonly int _inWidth;
+    private readonly int _inHeight;
+    private readonly int _outWidth;
+    private readonly int _outHeight;
+    private readonly Action<NativeVsr> _onDispose;
+
+    public NativeVsr(nint handle, int inWidth, int inHeight, int outWidth, int outHeight, Action<NativeVsr> onDispose)
+    {
+        _handle = handle;
+        _inWidth = inWidth;
+        _inHeight = inHeight;
+        _outWidth = outWidth;
+        _outHeight = outHeight;
+        _onDispose = onDispose;
+    }
+
+    public unsafe void Process(ReadOnlySpan<byte> rgbaIn, Span<byte> rgbaOut)
+    {
+        ObjectDisposedException.ThrowIf(_handle == 0, this);
+
+        if (rgbaIn.Length != _inWidth * _inHeight * 4)
+            throw new EngineException("El búfer de entrada no tiene el tamaño RGBA esperado.");
+        if (rgbaOut.Length != _outWidth * _outHeight * 4)
+            throw new EngineException("El búfer de salida no tiene el tamaño RGBA esperado.");
+
+        fixed (byte* pIn = rgbaIn)
+        fixed (byte* pOut = rgbaOut)
+        {
+            RtxenhFrame inFrame = new()
+            {
+                StructSize = FrameSizeOf(),
+                Mem = (int)RtxenhMem.Cpu,
+                Format = (int)RtxenhFormat.Rgba8,
+                Width = (uint)_inWidth,
+                Height = (uint)_inHeight,
+                Stride = (uint)(_inWidth * 4),
+                Data = pIn,
+                TimestampMs = 0,
+            };
+            RtxenhFrame outFrame = new()
+            {
+                StructSize = FrameSizeOf(),
+                Mem = (int)RtxenhMem.Cpu,
+                Format = (int)RtxenhFormat.Rgba8,
+                Width = (uint)_outWidth,
+                Height = (uint)_outHeight,
+                Stride = (uint)(_outWidth * 4),
+                Data = pOut,
+                TimestampMs = 0,
+            };
+
+            NativeErrors.ThrowIfFailed(NativeMethods.rtxenh_vsr_process(_handle, &inFrame, &outFrame));
+        }
+    }
+
+    public void Dispose()
+    {
+        if (_handle == 0) return;
+        NativeMethods.rtxenh_vsr_destroy(_handle);
+        _handle = 0;
+        _onDispose(this);
+    }
+
+    private static unsafe uint FrameSizeOf() => (uint)sizeof(RtxenhFrame);
+}

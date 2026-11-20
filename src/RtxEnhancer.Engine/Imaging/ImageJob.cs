@@ -1,0 +1,8 @@
+namespace RtxEnhancer.Engine;
+
+public sealed record ImageJob(string InputPath, string OutputPath, ScaleRequest Scale, int Quality,
+    ImageFormat? OutputFormat = null,   // null = same as input
+    int Compression = 92,               // 1..100, JPG and WebP only
+    bool Overwrite = false);
+
+public sealed record ImageResult(string OutputPath, int Width, int Height, TimeSpan Elapsed);
