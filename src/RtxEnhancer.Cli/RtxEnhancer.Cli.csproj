@@ -1,0 +1,35 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net10.0</TargetFramework>
+    <RuntimeIdentifier>win-x64</RuntimeIdentifier>
+    <SelfContained>false</SelfContained>
+    <AssemblyName>rtxenh</AssemblyName>
+    <RootNamespace>RtxEnhancer.Cli</RootNamespace>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <!-- Folder with the native build: rtxenh.dll and nvngx_vsr.dll for this configuration. -->
+    <NativeBuildDir>$(MSBuildThisFileDirectory)..\..\build\$(Configuration)\</NativeBuildDir>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\RtxEnhancer.Engine\RtxEnhancer.Engine.csproj" />
+  </ItemGroup>
+
+  <!-- Fail early with a clear message when the native core has not been built for this configuration. -->
+  <Target Name="CheckNativeBinaries" BeforeTargets="Build">
+    <Error Condition="!Exists('$(NativeBuildDir)rtxenh.dll')"
+           Text="Falta $(NativeBuildDir)rtxenh.dll. Compile primero el núcleo nativo en la configuración $(Configuration) (src\core\rtxenh.vcxproj)." />
+    <Error Condition="!Exists('$(NativeBuildDir)nvngx_vsr.dll')"
+           Text="Falta $(NativeBuildDir)nvngx_vsr.dll. Compile primero el núcleo nativo en la configuración $(Configuration) (src\core\rtxenh.vcxproj)." />
+  </Target>
+
+  <!-- The managed assembly is also called rtxenh.dll, so the native core goes in a subfolder
+       (native\rtxenh.dll) and is loaded by Program.ResolveNative. nvngx_vsr.dll stays next to rtxenh.exe. -->
+  <ItemGroup>
+    <Content Include="$(NativeBuildDir)rtxenh.dll" Link="native\rtxenh.dll" CopyToOutputDirectory="PreserveNewest" />
+    <Content Include="$(NativeBuildDir)nvngx_vsr.dll" Link="nvngx_vsr.dll" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+
+</Project>
