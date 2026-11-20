@@ -13,7 +13,8 @@ public sealed record VideoJob(string InputPath, string OutputPath, ScaleRequest?
     bool Overwrite = false,
     int? TargetFps = null,
     FrameOrder Order = FrameOrder.InterpolateFirst,
-    WorkerCommand? Worker = null);
+    WorkerCommand? Worker = null,
+    int? EncodeMaxSide = null);   // when set, the finished frames are scaled down to fit this side before encoding
 
 public readonly record struct VideoProgress(long FramesDone, long FramesTotal, double FramesPerSecond, TimeSpan Elapsed);
 

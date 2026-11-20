@@ -60,7 +60,9 @@ public sealed class FfmpegPipePipeline(ICore core) : IVideoPipeline
         (int outWidth, int outHeight) = job.Scale is { } scale
             ? SizeCalculator.Compute(inWidth, inHeight, scale, caps.VsrMaxScale, caps.MaxDimension, requireEven: true)
             : (inWidth, inHeight);
-        CheckCodecLimit(job.Codec, outWidth, outHeight);
+        // The codec limit applies to the encoded size, which EncodeMaxSide may reduce.
+        (int encWidth, int encHeight) = FfmpegArguments.EncodedSize(outWidth, outHeight, job.EncodeMaxSide);
+        CheckCodecLimit(job.Codec, encWidth, encHeight);
 
         bool upscale = job.Scale is not null;
         bool interpolating = schedule is not null;
@@ -78,7 +80,7 @@ public sealed class FfmpegPipePipeline(ICore core) : IVideoPipeline
         IReadOnlyList<string> decoderArgs = FfmpegArguments.Decoder(inputFull, info, job.Start, job.Duration);
         string temp = outputFull + ".tmp-" + Guid.NewGuid().ToString("N") + ".mp4";
         IReadOnlyList<string> encoderArgs = FfmpegArguments.Encoder(inputFull, info, outWidth, outHeight,
-            job.Codec, temp, job.Start, job.Duration, (outRateNum, outRateDen));
+            job.Codec, temp, job.Start, job.Duration, (outRateNum, outRateDen), job.EncodeMaxSide);
         string ffmpeg = FfmpegLocator.Find("ffmpeg.exe");
 
         // 5. Core session for NV12 frames, only when the frames are upscaled.
@@ -282,8 +284,8 @@ public sealed class FfmpegPipePipeline(ICore core) : IVideoPipeline
 
             VideoResult result = new(
                 OutputPath: outputFull,
-                Width: outWidth,
-                Height: outHeight,
+                Width: encWidth,
+                Height: encHeight,
                 Frames: frames,
                 Elapsed: clock.Elapsed,
                 AudioReencoded: info.HasAudio && !FfmpegArguments.AudioIsCopied(info),
@@ -371,6 +373,9 @@ public sealed class FfmpegPipePipeline(ICore core) : IVideoPipeline
             throw new EngineException("El inicio del segmento no puede ser negativo.");
         if (job.Duration is { } duration && duration <= TimeSpan.Zero)
             throw new EngineException("La duración del segmento debe ser mayor que cero.");
+
+        if (job.EncodeMaxSide is { } maxSide && maxSide < 2)
+            throw new EngineException("El tamaño máximo de codificación debe ser de al menos 2 píxeles.");
     }
 
     private static void CheckCodecLimit(VideoCodec codec, int width, int height)

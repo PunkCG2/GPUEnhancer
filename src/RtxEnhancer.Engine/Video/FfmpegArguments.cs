@@ -33,8 +33,10 @@ internal static class FfmpegArguments
 
     /// Encoder: raw NV12 frames on stdin (input 0) and the audio of the source (input 1), to a temporary MP4.
     /// outRate is the frame rate of the raw frames on stdin; null means the constant rate of the source.
+    /// encodeMaxSide, when set, scales the frames down to fit that side just before encoding (see EncodedSize).
     public static IReadOnlyList<string> Encoder(string inputPath, VideoInfo info, int outWidth, int outHeight,
-        VideoCodec codec, string outputPath, TimeSpan? start, TimeSpan? duration, (int Num, int Den)? outRate = null)
+        VideoCodec codec, string outputPath, TimeSpan? start, TimeSpan? duration, (int Num, int Den)? outRate = null,
+        int? encodeMaxSide = null)
     {
         (int rateNum, int rateDen) = outRate ?? (info.FpsNum, info.FpsDen);
         bool bt601 = info.ColorSpace.Matrix == ColorMatrix.Bt601;
@@ -56,6 +58,10 @@ internal static class FfmpegArguments
         AddSegment(a, start, duration);
         a.AddRange(["-i", inputPath, "-map", "0:v:0", "-map", "1:a?"]);
 
+        (int encWidth, int encHeight) = EncodedSize(outWidth, outHeight, encodeMaxSide);
+        if (encWidth != outWidth || encHeight != outHeight)
+            a.AddRange(["-vf", string.Create(CultureInfo.InvariantCulture, $"scale={encWidth}:{encHeight}:flags=lanczos")]);
+
         bool hevc = codec == VideoCodec.Hevc;
         a.AddRange(["-c:v", hevc ? "hevc_nvenc" : "h264_nvenc",
             "-preset", "p5", "-rc", "vbr", "-cq", "20", "-b:v", "0", "-pix_fmt", "yuv420p",
@@ -68,6 +74,18 @@ internal static class FfmpegArguments
         a.AddRange(["-sn", "-map_metadata", "1", "-movflags", "+faststart", "-f", "mp4", outputPath]);
         return a;
     }
+
+    /// Size of the encoded frames. The given size when maxSide is null or the size already fits in it; otherwise
+    /// scaled down to fit a maxSide square, aspect kept, both sides even.
+    internal static (int Width, int Height) EncodedSize(int width, int height, int? maxSide)
+    {
+        if (maxSide is not { } limit || Math.Max(width, height) <= limit) return (width, height);
+
+        double scale = limit / (double)Math.Max(width, height);
+        return (Even((int)Math.Floor(width * scale)), Even((int)Math.Floor(height * scale)));
+    }
+
+    private static int Even(int value) => Math.Max(2, value - value % 2);
 
     /// True when the audio of the source is copied; false when it is re-encoded to AAC (or absent).
     public static bool AudioIsCopied(VideoInfo info) =>
