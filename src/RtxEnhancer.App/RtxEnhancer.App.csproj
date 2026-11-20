@@ -10,6 +10,45 @@
     <RootNamespace>RtxEnhancer.App</RootNamespace>
     <Nullable>enable</Nullable>
     <ImplicitUsings>enable</ImplicitUsings>
+    <!-- Folder with the native build: rtxenh.dll, nvngx_vsr.dll, NvOFFRUC.dll and cudart64_110.dll for this configuration. -->
+    <NativeBuildDir>$(MSBuildThisFileDirectory)..\..\build\$(Configuration)\</NativeBuildDir>
+    <!-- Console build: its whole output folder becomes the FRUC worker folder (worker\rtxenh.exe fruc-worker). -->
+    <CliBuildDir>$(MSBuildThisFileDirectory)..\RtxEnhancer.Cli\bin\$(Configuration)\net10.0\win-x64\</CliBuildDir>
   </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\RtxEnhancer.Engine\RtxEnhancer.Engine.csproj" />
+    <!-- Built before the app, but not referenced: its managed rtxenh.dll would clash with the native rtxenh.dll. -->
+    <ProjectReference Include="..\RtxEnhancer.Cli\RtxEnhancer.Cli.csproj" ReferenceOutputAssembly="false" />
+  </ItemGroup>
+
+  <!-- Fail early with a clear message when the native core has not been built for this configuration. -->
+  <Target Name="CheckNativeBinaries" BeforeTargets="Build">
+    <Error Condition="!Exists('$(NativeBuildDir)rtxenh.dll')"
+           Text="Falta $(NativeBuildDir)rtxenh.dll. Compile primero el núcleo nativo en la configuración $(Configuration) (src\core\rtxenh.vcxproj)." />
+    <Error Condition="!Exists('$(NativeBuildDir)nvngx_vsr.dll')"
+           Text="Falta $(NativeBuildDir)nvngx_vsr.dll. Compile primero el núcleo nativo en la configuración $(Configuration) (src\core\rtxenh.vcxproj)." />
+    <Error Condition="!Exists('$(NativeBuildDir)NvOFFRUC.dll')"
+           Text="Falta $(NativeBuildDir)NvOFFRUC.dll. Sin él la interpolación FRUC no está disponible: compile el núcleo nativo completo." />
+    <Error Condition="!Exists('$(NativeBuildDir)cudart64_110.dll')"
+           Text="Falta $(NativeBuildDir)cudart64_110.dll. Compile el núcleo nativo completo en la configuración $(Configuration)." />
+  </Target>
+
+  <!-- The native core is loaded from the application folder; the managed assembly is RtxEnhancer.dll, so no name clash. -->
+  <ItemGroup>
+    <Content Include="$(NativeBuildDir)rtxenh.dll" Link="rtxenh.dll" CopyToOutputDirectory="PreserveNewest" />
+    <Content Include="$(NativeBuildDir)nvngx_vsr.dll" Link="nvngx_vsr.dll" CopyToOutputDirectory="PreserveNewest" />
+    <Content Include="$(NativeBuildDir)NvOFFRUC.dll" Link="NvOFFRUC.dll" CopyToOutputDirectory="PreserveNewest" />
+    <Content Include="$(NativeBuildDir)cudart64_110.dll" Link="cudart64_110.dll" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+
+  <!-- The FRUC worker is the whole console build (its own native\ subfolder and NVIDIA DLLs included). -->
+  <Target Name="StageFrucWorker" AfterTargets="Build">
+    <ItemGroup>
+      <CliBuildFile Include="$(CliBuildDir)**\*" />
+    </ItemGroup>
+    <Copy SourceFiles="@(CliBuildFile)" DestinationFiles="$(OutDir)worker\%(RecursiveDir)%(Filename)%(Extension)"
+          SkipUnchangedFiles="true" />
+  </Target>
 
 </Project>

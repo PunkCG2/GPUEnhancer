@@ -1,0 +1,275 @@
+using RtxEnhancer.App.Services;
+using Engine = RtxEnhancer.Engine;
+using Xunit;
+
+namespace RtxEnhancer.App.Tests;
+
+// Real engine, real GPU, generated media. Tests run one after another (see AssemblyInfo.cs).
+public sealed class EnhancerServiceTests
+{
+    private static readonly ScaleChoice TwoX = new(ScaleKind.Factor, 2);
+    private static readonly ScaleChoice NoScale = new(ScaleKind.None);
+
+    private static JobRequest Request(MediaInfo media, string output, ScaleChoice scale, int? fps = null,
+        CodecChoice codec = CodecChoice.Hevc, ImageFormatChoice format = ImageFormatChoice.Same, bool overwrite = false) =>
+        new(media, output, scale, 3, format, 92, codec, fps, overwrite);
+
+    private static MediaInfo Video(int width, int height, double fps, TimeSpan duration) =>
+        new(MediaKind.Video, @"C:\x\video.mp4", width, height, 1_000_000, "H.264", false, fps, false, duration,
+            (long)(fps * duration.TotalSeconds), "aac");
+
+    private static MediaInfo Image(int width, int height) =>
+        new(MediaKind.Image, @"C:\x\foto.png", width, height, 1_000_000, "PNG", false, 0, false, TimeSpan.Zero, 1, null);
+
+    // ---------- Startup ----------
+
+    [Fact]
+    public async Task Initialize()
+    {
+        var service = await SharedService.GetAsync();
+        StartupInfo info = await service.InitializeAsync(CancellationToken.None);
+
+        Assert.True(info.VsrAvailable, info.VsrReason);
+        Assert.True(info.FrucAvailable, info.FrucReason);
+        Assert.False(string.IsNullOrWhiteSpace(info.GpuName));
+        Assert.True(info.MaxScale >= 4);
+    }
+
+    // ---------- Probe ----------
+
+    [Fact]
+    public async Task Probe_image()
+    {
+        using var media = new AppMedia();
+        var service = await SharedService.GetAsync();
+
+        MediaInfo png = await service.ProbeAsync(media.Photo, CancellationToken.None);
+        MediaInfo alpha = await service.ProbeAsync(media.Alpha, CancellationToken.None);
+        MediaInfo jpg = await service.ProbeAsync(media.Jpeg, CancellationToken.None);
+
+        Assert.Equal(MediaKind.Image, png.Kind);
+        Assert.Equal(640, png.Width);
+        Assert.Equal(360, png.Height);
+        Assert.Equal("PNG", png.FormatName);
+        Assert.False(png.HasAlpha);
+        Assert.True(alpha.HasAlpha);
+        Assert.Equal("JPG", jpg.FormatName);
+    }
+
+    [Fact]
+    public async Task Probe_video()
+    {
+        using var media = new AppMedia();
+        var service = await SharedService.GetAsync();
+
+        MediaInfo info = await service.ProbeAsync(media.Basic, CancellationToken.None);
+
+        Assert.Equal(MediaKind.Video, info.Kind);
+        Assert.Equal(320, info.Width);
+        Assert.Equal(240, info.Height);
+        Assert.Equal(30, info.Fps, precision: 3);
+        Assert.False(info.IsVariableFps);
+        Assert.InRange(info.Duration.TotalSeconds, 1.9, 2.1);
+        Assert.Equal("aac", info.AudioCodec);
+        Assert.Equal("H.264", info.FormatName);
+    }
+
+    [Fact]
+    public async Task Probe_bad()
+    {
+        using var media = new AppMedia();
+        var service = await SharedService.GetAsync();
+
+        await Assert.ThrowsAsync<ServiceException>(() => service.ProbeAsync(media.NotMedia, CancellationToken.None));
+    }
+
+    // ---------- Rules ----------
+
+    [Fact]
+    public async Task ComputeSize_rules()
+    {
+        var service = await SharedService.GetAsync();
+
+        Assert.Equal((1280, 720), service.ComputeSize(Image(640, 360), TwoX));
+        Assert.Equal((1000, 562), service.ComputeSize(Video(640, 360, 30, TimeSpan.FromSeconds(2)),
+            new ScaleChoice(ScaleKind.Exact, 1, 1000, 1000)));
+        // A box that would shrink the source is refused (1920x1080 into 1000x1000).
+        Assert.Throws<ServiceException>(() => service.ComputeSize(Video(1920, 1080, 30, TimeSpan.FromSeconds(2)),
+            new ScaleChoice(ScaleKind.Exact, 1, 1000, 1000)));
+        Assert.Equal((1920, 1080), service.ComputeSize(Video(1920, 1080, 30, TimeSpan.FromSeconds(2)), NoScale));
+        Assert.Throws<ServiceException>(() => service.ComputeSize(Image(640, 360), new ScaleChoice(ScaleKind.Factor, 5)));
+    }
+
+    [Fact]
+    public async Task DescribeTargetFps_rules()
+    {
+        var service = await SharedService.GetAsync();
+
+        Assert.Equal("60", service.DescribeTargetFps(Video(640, 360, 30, TimeSpan.FromSeconds(2)), 60));
+        Assert.Equal("59.94", service.DescribeTargetFps(Video(640, 360, 30000.0 / 1001, TimeSpan.FromSeconds(2)), 60));
+        Assert.Throws<ServiceException>(() => service.DescribeTargetFps(Video(640, 360, 60, TimeSpan.FromSeconds(1)), 60));
+    }
+
+    [Fact]
+    public async Task Suggest_unique()
+    {
+        using var media = new AppMedia();
+        var service = await SharedService.GetAsync();
+        MediaInfo photo = await service.ProbeAsync(media.Photo, CancellationToken.None);
+        var request = Request(photo, string.Empty, TwoX, format: ImageFormatChoice.Png);
+
+        string first = service.SuggestOutputPath(request);
+        Assert.Equal(Path.Combine(media.Dir, "foto_2x.png"), first);
+
+        File.WriteAllBytes(first, []);
+        string second = service.SuggestOutputPath(request);
+        Assert.Equal(Path.Combine(media.Dir, "foto_2x (2).png"), second);
+    }
+
+    // ---------- Processing ----------
+
+    [Fact]
+    public async Task Process_image()
+    {
+        using var media = new AppMedia();
+        var service = await SharedService.GetAsync();
+        MediaInfo photo = await service.ProbeAsync(media.Photo, CancellationToken.None);
+        string output = Path.Combine(media.Dir, "salida.png");
+
+        ProcessResult result = await service.ProcessAsync(Request(photo, output, TwoX, format: ImageFormatChoice.Png),
+            new Progress<ProgressInfo>(), CancellationToken.None);
+
+        Assert.Equal(output, result.OutputPath);
+        Assert.Equal((1280, 720), (result.Width, result.Height));
+        MediaInfo written = await service.ProbeAsync(output, CancellationToken.None);
+        Assert.Equal((1280, 720), (written.Width, written.Height));
+    }
+
+    [Fact]
+    public async Task Process_video_fps()
+    {
+        using var media = new AppMedia();
+        var service = await SharedService.GetAsync();
+        MediaInfo smooth = await service.ProbeAsync(media.Smooth, CancellationToken.None);
+        string output = Path.Combine(media.Dir, "salida60.mp4");
+
+        ProcessResult result = await service.ProcessAsync(
+            Request(smooth, output, NoScale, fps: 60),
+            new Progress<ProgressInfo>(), CancellationToken.None);
+
+        Engine.VideoInfo info = Engine.VideoProbe.Probe(output);
+        Assert.Equal(60, info.FpsNum);
+        Assert.Equal(1, info.FpsDen);
+        Assert.True(result.InterpolatedFrames > 0, "No se interpolaron fotogramas.");
+        Assert.Equal(640, info.Width);
+    }
+
+    // ---------- Preview ----------
+
+    [Fact]
+    public async Task Preview_image()
+    {
+        using var media = new AppMedia();
+        var service = await SharedService.GetAsync();
+        MediaInfo photo = await service.ProbeAsync(media.Photo, CancellationToken.None);
+
+        PreviewResult preview = await service.PreviewAsync(Request(photo, string.Empty, TwoX), TimeSpan.Zero,
+            CancellationToken.None);
+
+        Assert.False(preview.IsVideo);
+        Assert.Equal(media.Photo, preview.OriginalPath);
+        Assert.Equal(".png", Path.GetExtension(preview.ProcessedPath));
+        MediaInfo processed = await service.ProbeAsync(preview.ProcessedPath, CancellationToken.None);
+        Assert.Equal((1280, 720), (processed.Width, processed.Height));
+    }
+
+    [Fact]
+    public async Task Preview_video()
+    {
+        using var media = new AppMedia();
+        var service = await SharedService.GetAsync();
+        MediaInfo longClip = await service.ProbeAsync(media.Long, CancellationToken.None);
+
+        PreviewResult preview = await service.PreviewAsync(Request(longClip, string.Empty, TwoX), TimeSpan.FromSeconds(20),
+            CancellationToken.None);
+
+        // 60 s: 15 % is 9 s, so the 5 s default applies.
+        Assert.True(preview.IsVideo);
+        Assert.InRange(preview.Length.TotalSeconds, 4.8, 5.2);
+        AssertPreviewFiles(preview, expectedLength: 5.0);
+    }
+
+    [Fact]
+    public async Task Preview_15_percent()
+    {
+        using var media = new AppMedia();
+        var service = await SharedService.GetAsync();
+        MediaInfo ten = await service.ProbeAsync(media.Ten, CancellationToken.None);
+
+        PreviewResult preview = await service.PreviewAsync(Request(ten, string.Empty, TwoX), TimeSpan.Zero,
+            CancellationToken.None);
+
+        AssertPreviewFiles(preview, expectedLength: 1.5);
+    }
+
+    // Both preview files: H.264, same size, no audio, length close to the plan.
+    private static void AssertPreviewFiles(PreviewResult preview, double expectedLength)
+    {
+        Engine.VideoInfo processed = Engine.VideoProbe.Probe(preview.ProcessedPath);
+        Engine.VideoInfo original = Engine.VideoProbe.Probe(preview.OriginalPath);
+
+        Assert.Equal("h264", processed.VideoCodec);
+        Assert.Equal("h264", original.VideoCodec);
+        Assert.Equal((original.Width, original.Height), (processed.Width, processed.Height));
+        Assert.False(processed.HasAudio);
+        Assert.False(original.HasAudio);
+        Assert.True(processed.Width <= 1920 && processed.Height <= 1920);
+        Assert.InRange(processed.Duration.TotalSeconds, expectedLength - 0.2, expectedLength + 0.2);
+        Assert.InRange(original.Duration.TotalSeconds, expectedLength - 0.2, expectedLength + 0.2);
+    }
+
+    [Fact]
+    public async Task Preview_then_process()
+    {
+        using var media = new AppMedia();
+        var service = await SharedService.GetAsync();
+        MediaInfo longClip = await service.ProbeAsync(media.Long, CancellationToken.None);
+        MediaInfo basic = await service.ProbeAsync(media.Basic, CancellationToken.None);
+        string output = Path.Combine(media.Dir, "tras-vista-previa.mp4");
+
+        Task<PreviewResult> preview = service.PreviewAsync(Request(longClip, string.Empty, TwoX), TimeSpan.Zero,
+            CancellationToken.None);
+        ProcessResult result = await service.ProcessAsync(Request(basic, output, TwoX), new Progress<ProgressInfo>(),
+            CancellationToken.None);
+
+        Assert.Equal(output, result.OutputPath);
+        Assert.True(File.Exists(output));
+        // The preview either finished before the process started or was cancelled by it; it never fails.
+        try
+        {
+            await preview;
+        }
+        catch (OperationCanceledException)
+        {
+            // Cancelled by the process: expected when it started while the preview was running.
+        }
+        Assert.True(preview.IsCompleted);
+        Assert.False(preview.IsFaulted);
+    }
+
+    // ---------- Disposal ----------
+
+    // The disposal test runs in its own process (see SelfTestEndToEndTests.Selftest_dispose_cleans).
+    [Fact]
+    public async Task Dispose_before_start_removes_preview_folder()
+    {
+        string root = Path.Combine(Path.GetTempPath(), "rtxenh-app-test-dispose-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(root);
+        File.WriteAllText(Path.Combine(root, "restos.tmp"), "x");
+        var service = new EnhancerService(TestTools.AppDirectory, root);
+
+        await service.DisposeAsync();
+
+        Assert.False(Directory.Exists(root));
+    }
+}

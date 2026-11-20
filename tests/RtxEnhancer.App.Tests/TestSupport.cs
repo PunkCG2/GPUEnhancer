@@ -109,9 +109,19 @@ internal sealed class QueueContext : SynchronizationContext
 
     public void Pump()
     {
-        while (_queue.TryDequeue(out var item))
+        // Like a real UI dispatcher: while a posted callback runs, this context is the current one.
+        SynchronizationContext? previous = Current;
+        SetSynchronizationContext(this);
+        try
         {
-            item.Callback(item.State);
+            while (_queue.TryDequeue(out var item))
+            {
+                item.Callback(item.State);
+            }
+        }
+        finally
+        {
+            SetSynchronizationContext(previous);
         }
     }
 }

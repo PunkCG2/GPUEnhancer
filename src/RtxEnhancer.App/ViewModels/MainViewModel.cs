@@ -665,10 +665,15 @@ public sealed class MainViewModel : ObservableObject, IAsyncDisposable
         RefreshFormatOptions();
         RefreshSuggestedPath();
         OnAllPropertiesChanged();
-        _processCommand.RaiseCanExecuteChanged();
-        _cancelCommand.RaiseCanExecuteChanged();
-        _previewCommand.RaiseCanExecuteChanged();
-        _resetPathCommand.RaiseCanExecuteChanged();
+        // Through the captured context, like PropertyChanged: WPF buttons react to CanExecuteChanged on
+        // the thread that raises it, and Refresh also runs from background continuations.
+        Dispatch(() =>
+        {
+            _processCommand.RaiseCanExecuteChanged();
+            _cancelCommand.RaiseCanExecuteChanged();
+            _previewCommand.RaiseCanExecuteChanged();
+            _resetPathCommand.RaiseCanExecuteChanged();
+        });
     }
 
     private string? VsrBlock()

@@ -8,6 +8,8 @@
     <IsPackable>false</IsPackable>
     <IsTestProject>true</IsTestProject>
     <RootNamespace>RtxEnhancer.App.Tests</RootNamespace>
+    <!-- Built application folder: RtxEnhancer.exe, the native core and the worker folder. -->
+    <AppBuildDir>$(MSBuildThisFileDirectory)..\..\src\RtxEnhancer.App\bin\$(Configuration)\net10.0-windows\win-x64\</AppBuildDir>
   </PropertyGroup>
 
   <ItemGroup>
@@ -19,5 +21,13 @@
   <ItemGroup>
     <ProjectReference Include="..\..\src\RtxEnhancer.App\RtxEnhancer.App.csproj" />
   </ItemGroup>
+
+  <!-- The GPU tests run the application from a copy of its build folder, so the native DLLs and the worker travel with it. -->
+  <Target Name="StageRtxenhApp" AfterTargets="Build">
+    <ItemGroup>
+      <AppBuildFile Include="$(AppBuildDir)**\*" />
+    </ItemGroup>
+    <Copy SourceFiles="@(AppBuildFile)" DestinationFiles="$(TargetDir)app\%(RecursiveDir)%(Filename)%(Extension)" SkipUnchangedFiles="true" />
+  </Target>
 
 </Project>
