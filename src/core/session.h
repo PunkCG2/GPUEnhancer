@@ -12,6 +12,7 @@
 #include "rtxenh.h"
 
 #include <d3d11.h>
+#include <d3d11_1.h>
 #include <dxgi.h>
 
 #include <cstdint>
@@ -59,6 +60,8 @@ struct rtxenh_session {
     ID3D11Device* device = nullptr;
     ID3D11DeviceContext* context = nullptr;
     ID3D10Multithread* multithread = nullptr;   // from context; device is set multithread-protected
+    ID3D11VideoDevice* video_device = nullptr;  // QueryInterface of device; nullptr if unsupported
+    ID3D11VideoContext1* video_context = nullptr;  // QueryInterface of context; nullptr if unsupported
     bool ngx_initialized = false;               // NVSDK_NGX_D3D11_Init succeeded
     NVSDK_NGX_Parameter* ngx_params = nullptr;  // capability parameters, owned by NGX
     bool vsr_available = false;

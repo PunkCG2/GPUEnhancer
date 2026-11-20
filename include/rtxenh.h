@@ -29,7 +29,7 @@ typedef enum rtxenh_status {
 } rtxenh_status;
 
 typedef enum rtxenh_mem { RTXENH_MEM_CPU = 0, RTXENH_MEM_D3D11 = 1 } rtxenh_mem;
-typedef enum rtxenh_format { RTXENH_FMT_RGBA8 = 0 } rtxenh_format;
+typedef enum rtxenh_format { RTXENH_FMT_RGBA8 = 0, RTXENH_FMT_NV12 = 1 } rtxenh_format;
 
 typedef struct rtxenh_session rtxenh_session;
 typedef struct rtxenh_vsr rtxenh_vsr;
@@ -73,6 +73,11 @@ RTXENH_API rtxenh_status rtxenh_vsr_create(rtxenh_session* session,
                                            uint32_t quality, rtxenh_vsr** out_vsr);
 RTXENH_API rtxenh_status rtxenh_vsr_process(rtxenh_vsr* vsr, const rtxenh_frame* in_frame, rtxenh_frame* out_frame);
 RTXENH_API void          rtxenh_vsr_destroy(rtxenh_vsr* vsr);
+
+typedef enum rtxenh_matrix { RTXENH_MATRIX_BT709 = 0, RTXENH_MATRIX_BT601 = 1 } rtxenh_matrix;
+
+/* Colour interpretation of NV12 frames, input and output alike. Default: BT.709, limited range. */
+RTXENH_API rtxenh_status rtxenh_vsr_set_colorspace(rtxenh_vsr* vsr, int32_t matrix, int32_t full_range);
 
 #ifdef __cplusplus
 }

@@ -110,6 +110,14 @@ void release_session(rtxenh_session* s) noexcept
         NVSDK_NGX_D3D11_DestroyParameters(s->ngx_params);
         s->ngx_params = nullptr;
     }
+    if (s->video_context) {
+        s->video_context->Release();
+        s->video_context = nullptr;
+    }
+    if (s->video_device) {
+        s->video_device->Release();
+        s->video_device = nullptr;
+    }
     if (s->multithread) {
         s->multithread->Release();
         s->multithread = nullptr;
@@ -196,6 +204,17 @@ RTXENH_API rtxenh_status rtxenh_session_create(const wchar_t* nvidia_dll_dir, rt
         if (SUCCEEDED(s->context->QueryInterface(__uuidof(ID3D10Multithread),
                                                  reinterpret_cast<void**>(&s->multithread)))) {
             s->multithread->SetMultithreadProtected(TRUE);
+        }
+
+        // Video processor interfaces for NV12 <-> RGBA conversion (convert.cpp). Optional: when absent,
+        // NV12 frames fail with RTXENH_ERR_DEVICE and RGBA frames still work.
+        if (FAILED(s->device->QueryInterface(__uuidof(ID3D11VideoDevice),
+                                             reinterpret_cast<void**>(&s->video_device)))) {
+            s->video_device = nullptr;
+        }
+        if (FAILED(s->context->QueryInterface(__uuidof(ID3D11VideoContext1),
+                                              reinterpret_cast<void**>(&s->video_context)))) {
+            s->video_context = nullptr;
         }
 
         // NGX: the DLL folder is both the application path and the feature search path.

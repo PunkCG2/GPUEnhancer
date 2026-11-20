@@ -367,6 +367,513 @@ static void test_reuse()
 
 // ---------------------------------------------------------------------------
 
+// ---------------------------------------------------------------------------
+// NV12 helpers and tests (M2 task 1). NV12 in CPU memory: Y plane of `height` rows, then the interleaved
+// UV plane of `height / 2` rows, both with the same `stride`. UV plane starts at stride * height.
+
+static rtxenh_frame make_nv12_frame(uint32_t w, uint32_t h, uint32_t stride, void* data)
+{
+    rtxenh_frame f = make_frame(w, h, stride, data);
+    f.format = RTXENH_FMT_NV12;
+    return f;
+}
+
+static size_t nv12_bytes(uint32_t stride, uint32_t h)
+{
+    return size_t(stride) * h * 3 / 2;
+}
+
+// Limited-range YCbCr of an RGB colour (r, g, b in 0..1), BT.709, before rounding to 8 bits.
+struct Ycc { double y, cb, cr; };
+
+static Ycc rgb_to_nv12_709_limited(double r, double g, double b)
+{
+    const double yn = 0.2126 * r + 0.7152 * g + 0.0722 * b;
+    Ycc out;
+    out.y = 16.0 + 219.0 * yn;
+    out.cb = 128.0 + 224.0 * (b - yn) / 1.8556;
+    out.cr = 128.0 + 224.0 * (r - yn) / 1.5748;
+    return out;
+}
+
+static uint8_t to_u8(double v)
+{
+    double c = v < 0.0 ? 0.0 : (v > 255.0 ? 255.0 : v);
+    return static_cast<uint8_t>(std::lround(c));
+}
+
+// Solid NV12 colour with the given stride; padding bytes between row pixels and stride are 0.
+static std::vector<uint8_t> make_nv12_solid(uint32_t w, uint32_t h, uint32_t stride, uint8_t y, uint8_t cb, uint8_t cr)
+{
+    std::vector<uint8_t> px(nv12_bytes(stride, h), 0);
+    for (uint32_t row = 0; row < h; ++row)
+        std::memset(&px[size_t(row) * stride], y, w);
+    for (uint32_t row = 0; row < h / 2; ++row) {
+        uint8_t* uv = &px[size_t(stride) * h + size_t(row) * stride];
+        for (uint32_t x = 0; x < w; x += 2) {
+            uv[x] = cb;
+            uv[x + 1] = cr;
+        }
+    }
+    return px;
+}
+
+// Smooth NV12 gradient. Padding bytes between row pixels and stride are set to `pad`.
+static std::vector<uint8_t> make_nv12_gradient(uint32_t w, uint32_t h, uint32_t stride, uint8_t pad)
+{
+    std::vector<uint8_t> px(nv12_bytes(stride, h), pad);
+    for (uint32_t y = 0; y < h; ++y)
+        for (uint32_t x = 0; x < w; ++x)
+            px[size_t(y) * stride + x] = static_cast<uint8_t>(16 + ((x + y) * 219) / (w + h - 2));
+    for (uint32_t row = 0; row < h / 2; ++row)
+        for (uint32_t x = 0; x < w; x += 2) {
+            uint8_t* uv = &px[size_t(stride) * h + size_t(row) * stride + x];
+            uv[0] = static_cast<uint8_t>(100 + (x * 40) / w);
+            uv[1] = static_cast<uint8_t>(150 - (row * 40) / (h / 2));
+        }
+    return px;
+}
+
+// Solid RGBA8 colour, tight stride.
+static std::vector<uint8_t> make_rgba_solid(uint32_t w, uint32_t h, uint8_t r, uint8_t g, uint8_t b)
+{
+    std::vector<uint8_t> px(size_t(w) * h * 4, 255);
+    for (size_t i = 0; i < size_t(w) * h; ++i) {
+        px[i * 4 + 0] = r;
+        px[i * 4 + 1] = g;
+        px[i * 4 + 2] = b;
+    }
+    return px;
+}
+
+static double mean_channel(const std::vector<uint8_t>& px, uint32_t w, uint32_t h, uint32_t stride, uint32_t c)
+{
+    double sum = 0.0;
+    for (uint32_t y = 0; y < h; ++y)
+        for (uint32_t x = 0; x < w; ++x)
+            sum += px[size_t(y) * stride + size_t(x) * 4 + c];
+    return sum / (double(w) * double(h));
+}
+
+// Mean of the Y plane of an NV12 buffer.
+static double mean_y(const std::vector<uint8_t>& px, uint32_t w, uint32_t h, uint32_t stride)
+{
+    double sum = 0.0;
+    for (uint32_t y = 0; y < h; ++y)
+        for (uint32_t x = 0; x < w; ++x)
+            sum += px[size_t(y) * stride + x];
+    return sum / (double(w) * double(h));
+}
+
+// Mean of Cb (parity 0) or Cr (parity 1) of an NV12 buffer. One chroma sample per 2x2 luma block.
+static double mean_chroma(const std::vector<uint8_t>& px, uint32_t w, uint32_t h, uint32_t stride, uint32_t parity)
+{
+    double sum = 0.0;
+    const size_t uv = size_t(stride) * h;
+    for (uint32_t row = 0; row < h / 2; ++row)
+        for (uint32_t x = 0; x < w; x += 2)
+            sum += px[uv + size_t(row) * stride + x + parity];
+    return sum / (double(w / 2) * double(h / 2));
+}
+
+static double stddev_y(const std::vector<uint8_t>& px, uint32_t w, uint32_t h, uint32_t stride)
+{
+    const double m = mean_y(px, w, h, stride);
+    double sum = 0.0;
+    for (uint32_t y = 0; y < h; ++y)
+        for (uint32_t x = 0; x < w; ++x) {
+            const double d = px[size_t(y) * stride + x] - m;
+            sum += d * d;
+        }
+    return std::sqrt(sum / (double(w) * double(h)));
+}
+
+static void test_nv12_to_rgba_709()
+{
+    rtxenh_session* s = open_session();
+    if (!s) return;
+
+    const uint32_t w = 640, h = 360;
+    const Ycc red = rgb_to_nv12_709_limited(1.0, 0.0, 0.0);
+    const Ycc green = rgb_to_nv12_709_limited(0.0, 1.0, 0.0);
+    const Ycc blue = rgb_to_nv12_709_limited(0.0, 0.0, 1.0);
+
+    struct Case { const char* name; uint8_t y, cb, cr; double r, g, b; };
+    const Case cases[] = {
+        { "red",   to_u8(red.y),   to_u8(red.cb),   to_u8(red.cr),   255.0, 0.0,   0.0   },
+        { "green", to_u8(green.y), to_u8(green.cb), to_u8(green.cr), 0.0,   255.0, 0.0   },
+        { "blue",  to_u8(blue.y),  to_u8(blue.cb),  to_u8(blue.cr),  0.0,   0.0,   255.0 },
+        { "white", 235, 128, 128, 255.0, 255.0, 255.0 },
+        { "black", 16,  128, 128, 0.0,   0.0,   0.0   },
+        { "gray",  126, 128, 128, 128.0, 128.0, 128.0 },
+    };
+
+    rtxenh_vsr* v = nullptr;
+    CHECK(rtxenh_vsr_create(s, w, h, w, h, 1, &v) == RTXENH_OK);
+    if (v) {
+        std::vector<uint8_t> out(size_t(w) * h * 4, 0);
+        for (const Case& c : cases) {
+            std::vector<uint8_t> in = make_nv12_solid(w, h, w, c.y, c.cb, c.cr);
+            rtxenh_frame fi = make_nv12_frame(w, h, w, in.data());
+            rtxenh_frame fo = make_frame(w, h, w * 4, out.data());
+            const rtxenh_status pst = rtxenh_vsr_process(v, &fi, &fo);
+            if (pst != RTXENH_OK) std::printf("  info: process status=%d error=\"%s\"\n", (int)pst, rtxenh_last_error_message());
+            CHECK(pst == RTXENH_OK);
+            const double mr = mean_channel(out, w, h, w * 4, 0);
+            const double mg = mean_channel(out, w, h, w * 4, 1);
+            const double mb = mean_channel(out, w, h, w * 4, 2);
+            std::printf("  info: %s nv12=(%u,%u,%u) mean RGB=(%.2f,%.2f,%.2f)\n", c.name,
+                        (unsigned)c.y, (unsigned)c.cb, (unsigned)c.cr, mr, mg, mb);
+            CHECK(std::fabs(mr - c.r) <= 6.0);
+            CHECK(std::fabs(mg - c.g) <= 6.0);
+            CHECK(std::fabs(mb - c.b) <= 6.0);
+        }
+    }
+    rtxenh_vsr_destroy(v);
+    rtxenh_session_destroy(s);
+}
+
+static void test_rgba_to_nv12_709()
+{
+    rtxenh_session* s = open_session();
+    if (!s) return;
+
+    const uint32_t w = 640, h = 360;
+    struct Case { const char* name; double r, g, b; uint8_t R, G, B; };
+    const Case cases[] = {
+        { "red",   1.0, 0.0, 0.0, 255, 0,   0   },
+        { "green", 0.0, 1.0, 0.0, 0,   255, 0   },
+        { "blue",  0.0, 0.0, 1.0, 0,   0,   255 },
+        { "white", 1.0, 1.0, 1.0, 255, 255, 255 },
+        { "black", 0.0, 0.0, 0.0, 0,   0,   0   },
+        { "gray",  128.0 / 255.0, 128.0 / 255.0, 128.0 / 255.0, 128, 128, 128 },
+    };
+
+    rtxenh_vsr* v = nullptr;
+    CHECK(rtxenh_vsr_create(s, w, h, w, h, 1, &v) == RTXENH_OK);
+    if (v) {
+        std::vector<uint8_t> out(nv12_bytes(w, h), 0);
+        for (const Case& c : cases) {
+            std::vector<uint8_t> in = make_rgba_solid(w, h, c.R, c.G, c.B);
+            rtxenh_frame fi = make_frame(w, h, w * 4, in.data());
+            rtxenh_frame fo = make_nv12_frame(w, h, w, out.data());
+            CHECK(rtxenh_vsr_process(v, &fi, &fo) == RTXENH_OK);
+            const Ycc e = rgb_to_nv12_709_limited(c.r, c.g, c.b);
+            const double my = mean_y(out, w, h, w);
+            const double mcb = mean_chroma(out, w, h, w, 0);
+            const double mcr = mean_chroma(out, w, h, w, 1);
+            std::printf("  info: %s mean YCbCr=(%.2f,%.2f,%.2f) expected=(%.2f,%.2f,%.2f)\n", c.name,
+                        my, mcb, mcr, e.y, e.cb, e.cr);
+            CHECK(std::fabs(my - e.y) <= 6.0);
+            CHECK(std::fabs(mcb - e.cb) <= 6.0);
+            CHECK(std::fabs(mcr - e.cr) <= 6.0);
+        }
+    }
+    rtxenh_vsr_destroy(v);
+    rtxenh_session_destroy(s);
+}
+
+static void test_nv12_roundtrip()
+{
+    rtxenh_session* s = open_session();
+    if (!s) return;
+
+    const uint32_t iw = 640, ih = 360, ow = 1280, oh = 720;
+    std::vector<uint8_t> in = make_nv12_solid(iw, ih, iw, 63, 102, 240);
+    // Output buffer of exactly the NV12 size for ow x oh, pre-filled with 0.
+    std::vector<uint8_t> out(nv12_bytes(ow, oh), 0);
+
+    rtxenh_vsr* v = nullptr;
+    CHECK(rtxenh_vsr_create(s, iw, ih, ow, oh, 4, &v) == RTXENH_OK);
+    if (v) {
+        rtxenh_frame fi = make_nv12_frame(iw, ih, iw, in.data());
+        rtxenh_frame fo = make_nv12_frame(ow, oh, ow, out.data());
+        CHECK(rtxenh_vsr_process(v, &fi, &fo) == RTXENH_OK);
+        CHECK(out.size() == size_t(ow) * oh * 3 / 2);
+        CHECK(out.back() != 0);                       // last chroma byte was written
+        const double my = mean_y(out, ow, oh, ow);
+        const double mcb = mean_chroma(out, ow, oh, ow, 0);
+        const double mcr = mean_chroma(out, ow, oh, ow, 1);
+        std::printf("  info: roundtrip mean YCbCr=(%.2f,%.2f,%.2f)\n", my, mcb, mcr);
+        CHECK(std::fabs(my - 63.0) <= 6.0);
+        CHECK(std::fabs(mcb - 102.0) <= 6.0);
+        CHECK(std::fabs(mcr - 240.0) <= 6.0);
+    }
+    rtxenh_vsr_destroy(v);
+    rtxenh_session_destroy(s);
+}
+
+static void test_nv12_matrix_601()
+{
+    rtxenh_session* s = open_session();
+    if (!s) return;
+
+    const uint32_t w = 640, h = 360;
+    std::vector<uint8_t> in = make_nv12_solid(w, h, w, 81, 90, 240);
+    std::vector<uint8_t> out(size_t(w) * h * 4, 0);
+    rtxenh_frame fi = make_nv12_frame(w, h, w, in.data());
+    rtxenh_frame fo = make_frame(w, h, w * 4, out.data());
+
+    rtxenh_vsr* v601 = nullptr;
+    CHECK(rtxenh_vsr_create(s, w, h, w, h, 1, &v601) == RTXENH_OK);
+    if (v601) {
+        CHECK(rtxenh_vsr_set_colorspace(v601, RTXENH_MATRIX_BT601, 0) == RTXENH_OK);
+        CHECK(rtxenh_vsr_process(v601, &fi, &fo) == RTXENH_OK);
+        const double mr = mean_channel(out, w, h, w * 4, 0);
+        const double mg = mean_channel(out, w, h, w * 4, 1);
+        const double mb = mean_channel(out, w, h, w * 4, 2);
+        std::printf("  info: BT601 NV12 (81,90,240) mean RGB=(%.2f,%.2f,%.2f)\n", mr, mg, mb);
+        CHECK(std::fabs(mr - 255.0) <= 6.0);
+        CHECK(std::fabs(mg - 0.0) <= 6.0);
+        CHECK(std::fabs(mb - 0.0) <= 6.0);
+    }
+    rtxenh_vsr_destroy(v601);
+
+    // Same input with the default (BT.709): must not look like pure red.
+    rtxenh_vsr* v709 = nullptr;
+    CHECK(rtxenh_vsr_create(s, w, h, w, h, 1, &v709) == RTXENH_OK);
+    if (v709) {
+        CHECK(rtxenh_vsr_process(v709, &fi, &fo) == RTXENH_OK);
+        const double mg = mean_channel(out, w, h, w * 4, 1);
+        const double mb = mean_channel(out, w, h, w * 4, 2);
+        std::printf("  info: BT709 NV12 (81,90,240) mean G=%.2f B=%.2f\n", mg, mb);
+        CHECK(std::fabs(mg) > 8.0 || std::fabs(mb) > 8.0);
+    }
+    rtxenh_vsr_destroy(v709);
+    rtxenh_session_destroy(s);
+}
+
+static void test_nv12_full_range()
+{
+    rtxenh_session* s = open_session();
+    if (!s) return;
+
+    const uint32_t w = 640, h = 360;
+    std::vector<uint8_t> in = make_nv12_solid(w, h, w, 16, 128, 128);
+    std::vector<uint8_t> out(size_t(w) * h * 4, 0);
+    rtxenh_frame fi = make_nv12_frame(w, h, w, in.data());
+    rtxenh_frame fo = make_frame(w, h, w * 4, out.data());
+
+    rtxenh_vsr* v = nullptr;
+    CHECK(rtxenh_vsr_create(s, w, h, w, h, 1, &v) == RTXENH_OK);
+    if (v) {
+        CHECK(rtxenh_vsr_set_colorspace(v, RTXENH_MATRIX_BT709, 1) == RTXENH_OK);
+        CHECK(rtxenh_vsr_process(v, &fi, &fo) == RTXENH_OK);
+        const double full = mean_channel(out, w, h, w * 4, 0);
+        std::printf("  info: full range NV12 (16,128,128) mean R=%.2f G=%.2f B=%.2f\n", full,
+                    mean_channel(out, w, h, w * 4, 1), mean_channel(out, w, h, w * 4, 2));
+        CHECK(std::fabs(full - 16.0) <= 3.0);
+        CHECK(std::fabs(mean_channel(out, w, h, w * 4, 1) - 16.0) <= 3.0);
+        CHECK(std::fabs(mean_channel(out, w, h, w * 4, 2) - 16.0) <= 3.0);
+
+        CHECK(rtxenh_vsr_set_colorspace(v, RTXENH_MATRIX_BT709, 0) == RTXENH_OK);
+        CHECK(rtxenh_vsr_process(v, &fi, &fo) == RTXENH_OK);
+        const double limited = mean_channel(out, w, h, w * 4, 0);
+        std::printf("  info: limited range NV12 (16,128,128) mean R=%.2f\n", limited);
+        CHECK(std::fabs(limited - 0.0) <= 3.0);
+    }
+    rtxenh_vsr_destroy(v);
+    rtxenh_session_destroy(s);
+}
+
+static void test_nv12_stride()
+{
+    rtxenh_session* s = open_session();
+    if (!s) return;
+
+    const uint32_t w = 640, h = 360, ow = 1280, oh = 720, ostride = 1344;
+    std::vector<uint8_t> in_tight = make_nv12_gradient(w, h, w, 0);
+    std::vector<uint8_t> in_padded = make_nv12_gradient(w, h, 704, 0xFF);
+    std::vector<uint8_t> out_tight(nv12_bytes(ow, oh), 0);
+    std::vector<uint8_t> out_padded(nv12_bytes(ostride, oh), 0xAA);
+
+    rtxenh_vsr* v = nullptr;
+    CHECK(rtxenh_vsr_create(s, w, h, ow, oh, 4, &v) == RTXENH_OK);
+    if (v) {
+        rtxenh_frame fi1 = make_nv12_frame(w, h, w, in_tight.data());
+        rtxenh_frame fo1 = make_nv12_frame(ow, oh, ow, out_tight.data());
+        CHECK(rtxenh_vsr_process(v, &fi1, &fo1) == RTXENH_OK);
+
+        rtxenh_frame fi2 = make_nv12_frame(w, h, 704, in_padded.data());
+        rtxenh_frame fo2 = make_nv12_frame(ow, oh, ostride, out_padded.data());
+        CHECK(rtxenh_vsr_process(v, &fi2, &fo2) == RTXENH_OK);
+
+        // Visible pixels: identical bytes. Padding of the output (1280..1343 in each row): untouched.
+        bool same = true;
+        bool pad_ok = true;
+        for (uint32_t y = 0; y < oh; ++y) {
+            for (uint32_t x = 0; x < ow; ++x)
+                if (out_tight[size_t(y) * ow + x] != out_padded[size_t(y) * ostride + x]) same = false;
+            for (uint32_t x = ow; x < ostride; ++x)
+                if (out_padded[size_t(y) * ostride + x] != 0xAA) pad_ok = false;
+        }
+        for (uint32_t row = 0; row < oh / 2; ++row) {
+            const size_t t = size_t(ow) * oh + size_t(row) * ow;
+            const size_t p = size_t(ostride) * oh + size_t(row) * ostride;
+            for (uint32_t x = 0; x < ow; ++x)
+                if (out_tight[t + x] != out_padded[p + x]) same = false;
+            for (uint32_t x = ow; x < ostride; ++x)
+                if (out_padded[p + x] != 0xAA) pad_ok = false;
+        }
+        CHECK(same);
+        CHECK(pad_ok);
+    }
+    rtxenh_vsr_destroy(v);
+    rtxenh_session_destroy(s);
+}
+
+static void test_nv12_odd_rejected()
+{
+    rtxenh_session* s = open_session();
+    if (!s) return;
+
+    rtxenh_vsr* v = nullptr;
+    CHECK(rtxenh_vsr_create(s, 101, 57, 333, 211, 4, &v) == RTXENH_OK);
+    if (v) {
+        std::vector<uint8_t> in(101 * 57 * 2, 0);
+        std::vector<uint8_t> out_rgba(size_t(333) * 211 * 4, 0);
+        std::vector<uint8_t> out_nv12(333 * 211 * 2, 0);
+        std::vector<uint8_t> in_rgba(size_t(101) * 57 * 4, 0);
+
+        rtxenh_frame fi = make_nv12_frame(101, 57, 101, in.data());
+        rtxenh_frame fo = make_frame(333, 211, 333 * 4, out_rgba.data());
+        CHECK(rtxenh_vsr_process(v, &fi, &fo) == RTXENH_ERR_INVALID_ARG);
+
+        rtxenh_frame ri = make_frame(101, 57, 101 * 4, in_rgba.data());
+        rtxenh_frame no = make_nv12_frame(333, 211, 333, out_nv12.data());
+        CHECK(rtxenh_vsr_process(v, &ri, &no) == RTXENH_ERR_INVALID_ARG);
+    }
+    rtxenh_vsr_destroy(v);
+    rtxenh_session_destroy(s);
+}
+
+static void test_nv12_small_stride()
+{
+    rtxenh_session* s = open_session();
+    if (!s) return;
+
+    const uint32_t w = 640, h = 360;
+    std::vector<uint8_t> in(size_t(600) * h * 2, 0);
+    std::vector<uint8_t> out(size_t(w) * h * 4, 0);
+    rtxenh_vsr* v = nullptr;
+    CHECK(rtxenh_vsr_create(s, w, h, w, h, 1, &v) == RTXENH_OK);
+    if (v) {
+        rtxenh_frame fi = make_nv12_frame(w, h, 600, in.data());   // stride 600 < width 640
+        rtxenh_frame fo = make_frame(w, h, w * 4, out.data());
+        CHECK(rtxenh_vsr_process(v, &fi, &fo) == RTXENH_ERR_INVALID_ARG);
+    }
+    rtxenh_vsr_destroy(v);
+    rtxenh_session_destroy(s);
+}
+
+static void test_colorspace_bad_args()
+{
+    rtxenh_session* s = open_session();
+    if (!s) return;
+
+    rtxenh_vsr* v = nullptr;
+    CHECK(rtxenh_vsr_create(s, 640, 360, 640, 360, 1, &v) == RTXENH_OK);
+    if (v) {
+        CHECK(rtxenh_vsr_set_colorspace(nullptr, 0, 0) == RTXENH_ERR_INVALID_ARG);
+        CHECK(rtxenh_vsr_set_colorspace(v, 2, 0) == RTXENH_ERR_INVALID_ARG);
+        CHECK(rtxenh_vsr_set_colorspace(v, 0, 2) == RTXENH_ERR_INVALID_ARG);
+        CHECK(rtxenh_vsr_set_colorspace(v, -1, 0) == RTXENH_ERR_INVALID_ARG);
+        CHECK(rtxenh_vsr_set_colorspace(v, 0, -1) == RTXENH_ERR_INVALID_ARG);
+        CHECK(rtxenh_vsr_set_colorspace(v, RTXENH_MATRIX_BT601, 1) == RTXENH_OK);
+    }
+    rtxenh_vsr_destroy(v);
+    rtxenh_session_destroy(s);
+}
+
+static void test_mixed_formats()
+{
+    rtxenh_session* s = open_session();
+    if (!s) return;
+
+    const uint32_t w = 640, h = 360, ow = 1280, oh = 720;
+    std::vector<uint8_t> nv12_in = make_nv12_solid(w, h, w, 63, 102, 240);
+    std::vector<uint8_t> rgba_in = make_gradient(w, h, w * 4, 0);
+    std::vector<uint8_t> rgba_out(size_t(ow) * oh * 4, 0);
+    std::vector<uint8_t> nv12_out(nv12_bytes(ow, oh), 0);
+
+    rtxenh_vsr* v = nullptr;
+    CHECK(rtxenh_vsr_create(s, w, h, ow, oh, 4, &v) == RTXENH_OK);
+    if (v) {
+        for (int i = 0; i < 6; ++i) {
+            rtxenh_frame fi = make_nv12_frame(w, h, w, nv12_in.data());
+            rtxenh_frame fo = make_frame(ow, oh, ow * 4, rgba_out.data());
+            CHECK(rtxenh_vsr_process(v, &fi, &fo) == RTXENH_OK);
+
+            rtxenh_frame ri = make_frame(w, h, w * 4, rgba_in.data());
+            rtxenh_frame no = make_nv12_frame(ow, oh, ow, nv12_out.data());
+            CHECK(rtxenh_vsr_process(v, &ri, &no) == RTXENH_OK);
+        }
+    }
+    rtxenh_vsr_destroy(v);
+    rtxenh_session_destroy(s);
+}
+
+static void test_nv12_detail_kept()
+{
+    rtxenh_session* s = open_session();
+    if (!s) return;
+
+    const uint32_t w = 640, h = 360, ow = 1280, oh = 720;
+    std::vector<uint8_t> in = make_nv12_solid(w, h, w, 128, 128, 128);
+    for (uint32_t y = 0; y < h; ++y)
+        for (uint32_t x = 0; x < w; ++x)
+            in[size_t(y) * w + x] = ((x / 8 + y / 8) % 2 == 0) ? 40 : 200;
+    std::vector<uint8_t> out(nv12_bytes(ow, oh), 0);
+
+    rtxenh_vsr* v = nullptr;
+    CHECK(rtxenh_vsr_create(s, w, h, ow, oh, 4, &v) == RTXENH_OK);
+    if (v) {
+        rtxenh_frame fi = make_nv12_frame(w, h, w, in.data());
+        rtxenh_frame fo = make_nv12_frame(ow, oh, ow, out.data());
+        CHECK(rtxenh_vsr_process(v, &fi, &fo) == RTXENH_OK);
+        const double sd = stddev_y(out, ow, oh, ow);
+        std::printf("  info: checkerboard output Y stddev=%.2f\n", sd);
+        CHECK(sd > 60.0);
+    }
+    rtxenh_vsr_destroy(v);
+    rtxenh_session_destroy(s);
+}
+
+// The RGBA path must still work on a session that has already converted NV12.
+static void test_rgba_after_nv12()
+{
+    rtxenh_session* s = open_session();
+    if (!s) return;
+
+    const uint32_t w = 640, h = 360, ow = 1280, oh = 720;
+    std::vector<uint8_t> nv12_in = make_nv12_solid(w, h, w, 63, 102, 240);
+    std::vector<uint8_t> nv12_out(nv12_bytes(ow, oh), 0);
+    rtxenh_vsr* vn = nullptr;
+    CHECK(rtxenh_vsr_create(s, w, h, ow, oh, 4, &vn) == RTXENH_OK);
+    if (vn) {
+        rtxenh_frame fi = make_nv12_frame(w, h, w, nv12_in.data());
+        rtxenh_frame fo = make_nv12_frame(ow, oh, ow, nv12_out.data());
+        CHECK(rtxenh_vsr_process(vn, &fi, &fo) == RTXENH_OK);
+    }
+    rtxenh_vsr_destroy(vn);
+
+    std::vector<uint8_t> in = make_gradient(w, h, w * 4, 0);
+    std::vector<uint8_t> out(size_t(ow) * oh * 4, 0);
+    rtxenh_vsr* v = nullptr;
+    CHECK(rtxenh_vsr_create(s, w, h, ow, oh, 4, &v) == RTXENH_OK);
+    if (v) {
+        rtxenh_frame fi = make_frame(w, h, w * 4, in.data());
+        rtxenh_frame fo = make_frame(ow, oh, ow * 4, out.data());
+        CHECK(rtxenh_vsr_process(v, &fi, &fo) == RTXENH_OK);
+        const double mi = mean_r(in, w, h, w * 4);
+        const double mo = mean_r(out, ow, oh, ow * 4);
+        std::printf("  info: after nv12 mean R in=%.2f out=%.2f\n", mi, mo);
+        CHECK(std::fabs(mi - mo) <= 3.0);
+    }
+    rtxenh_vsr_destroy(v);
+    rtxenh_session_destroy(s);
+}
+
 struct TestCase {
     const char* name;
     void (*fn)();
@@ -386,6 +893,18 @@ static const TestCase kTests[] = {
     { "vsr_d3d11_mem",      test_vsr_d3d11_mem },
     { "error_message",      test_error_message },
     { "reuse",              test_reuse },
+    { "nv12_to_rgba_709",   test_nv12_to_rgba_709 },
+    { "rgba_to_nv12_709",   test_rgba_to_nv12_709 },
+    { "nv12_roundtrip",     test_nv12_roundtrip },
+    { "nv12_matrix_601",    test_nv12_matrix_601 },
+    { "nv12_full_range",    test_nv12_full_range },
+    { "nv12_stride",        test_nv12_stride },
+    { "nv12_odd_rejected",  test_nv12_odd_rejected },
+    { "nv12_small_stride",  test_nv12_small_stride },
+    { "colorspace_bad_args", test_colorspace_bad_args },
+    { "mixed_formats",      test_mixed_formats },
+    { "nv12_detail_kept",   test_nv12_detail_kept },
+    { "rgba_after_nv12",    test_rgba_after_nv12 },
 };
 
 int main()

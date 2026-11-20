@@ -104,8 +104,10 @@
     </PostBuildEvent>
   </ItemDefinitionGroup>
   <ItemGroup>
+    <ClInclude Include="convert.h" />
     <ClInclude Include="error.h" />
     <ClInclude Include="session.h" />
+    <ClCompile Include="convert.cpp" />
     <ClCompile Include="error.cpp" />
     <ClCompile Include="session.cpp" />
     <ClCompile Include="vsr.cpp" />
