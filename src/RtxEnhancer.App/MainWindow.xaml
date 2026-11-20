@@ -17,21 +17,22 @@
             <Setter Property="ToolTip" Value="{Binding DisabledReason}"/>
             <Setter Property="ToolTipService.ShowOnDisabled" Value="True"/>
             <Setter Property="Visibility" Value="{Binding IsVisible, Converter={StaticResource BoolToVisibility}}"/>
+            <Setter Property="AutomationProperties.Name" Value="{Binding Label}"/>
             <Setter Property="Margin" Value="0,0,6,6"/>
             <Setter Property="Padding" Value="0"/>
             <Setter Property="Template">
                 <Setter.Value>
                     <ControlTemplate TargetType="ListBoxItem">
                         <Border x:Name="Frame" CornerRadius="4" Padding="12,5" BorderThickness="1"
-                                BorderBrush="{DynamicResource {x:Static SystemColors.ControlDarkBrushKey}}"
-                                Background="{DynamicResource {x:Static SystemColors.ControlBrushKey}}">
+                                BorderBrush="{DynamicResource ControlStrokeColorDefaultBrush}"
+                                Background="{DynamicResource ControlFillColorDefaultBrush}">
                             <TextBlock x:Name="Text" Text="{Binding Label}"
-                                       Foreground="{DynamicResource {x:Static SystemColors.ControlTextBrushKey}}"/>
+                                       Foreground="{DynamicResource TextFillColorPrimaryBrush}"/>
                         </Border>
                         <ControlTemplate.Triggers>
                             <Trigger Property="IsSelected" Value="True">
-                                <Setter TargetName="Frame" Property="Background" Value="{DynamicResource {x:Static SystemColors.HighlightBrushKey}}"/>
-                                <Setter TargetName="Text" Property="Foreground" Value="{DynamicResource {x:Static SystemColors.HighlightTextBrushKey}}"/>
+                                <Setter TargetName="Frame" Property="Background" Value="{DynamicResource AccentFillColorDefaultBrush}"/>
+                                <Setter TargetName="Text" Property="Foreground" Value="{DynamicResource TextOnAccentFillColorPrimaryBrush}"/>
                             </Trigger>
                             <Trigger Property="IsEnabled" Value="False">
                                 <Setter TargetName="Text" Property="Opacity" Value="0.45"/>
@@ -147,7 +148,11 @@
                 </StackPanel>
 
                 <StackPanel Grid.Row="2" Margin="0,8,0,0">
-                    <TextBlock Text="{Binding FileInfoText}" Style="{StaticResource Secondary}"/>
+                    <DockPanel Visibility="{Binding HasMedia, Converter={StaticResource BoolToVisibility}}">
+                        <Button DockPanel.Dock="Right" Content="Abrir otro…" Padding="12,4" Margin="8,0,0,0" Click="Open_Click"/>
+                        <TextBlock Text="{Binding FileInfoText}" Style="{StaticResource Secondary}" VerticalAlignment="Center"
+                                   TextTrimming="CharacterEllipsis"/>
+                    </DockPanel>
                     <TextBlock Text="{Binding AlphaWarning}" Style="{StaticResource Secondary}" Margin="0,4,0,0"
                                Visibility="{Binding AlphaWarning, Converter={StaticResource TextToVisibility}}"/>
                 </StackPanel>
@@ -256,7 +261,7 @@
                             <ColumnDefinition Width="Auto"/>
                         </Grid.ColumnDefinitions>
                         <TextBox Grid.Column="0" Text="{Binding OutputPath, UpdateSourceTrigger=PropertyChanged}"
-                                 VerticalContentAlignment="Center"/>
+                                 VerticalContentAlignment="Center" ToolTip="{Binding OutputPath}"/>
                         <Button Grid.Column="1" Content="…" Width="32" Margin="6,0,0,0" ToolTip="Elegir la carpeta y el nombre"
                                 Click="Browse_Click"/>
                         <Button Grid.Column="2" Content="↺" Width="32" Margin="6,0,0,0" ToolTip="Volver al nombre sugerido"
@@ -287,12 +292,12 @@
                               Visibility="{Binding NeedsOverwriteConfirmation, Converter={StaticResource BoolToVisibility}}"/>
                 </StackPanel>
 
-                <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center"
-                            Visibility="{Binding IsBusy, Converter={StaticResource BoolToVisibility}}">
-                    <TextBlock Text="{Binding ProgressText}" VerticalAlignment="Center" Margin="0,0,12,0"/>
-                    <ProgressBar Width="260" Height="10" Minimum="0" Maximum="1" Value="{Binding ProgressFraction, Mode=OneWay}"
+                <DockPanel VerticalAlignment="Center" Margin="16,0,0,0"
+                           Visibility="{Binding IsBusy, Converter={StaticResource BoolToVisibility}}">
+                    <TextBlock DockPanel.Dock="Right" Text="{Binding ProgressText}" VerticalAlignment="Center" Margin="12,0,0,0"/>
+                    <ProgressBar Height="10" MinWidth="80" Minimum="0" Maximum="1" Value="{Binding ProgressFraction, Mode=OneWay}"
                                  IsIndeterminate="{Binding IsImage}"/>
-                </StackPanel>
+                </DockPanel>
             </DockPanel>
 
             <StackPanel Grid.Row="1" Margin="0,8,0,0">

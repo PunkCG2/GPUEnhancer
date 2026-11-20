@@ -29,5 +29,9 @@ public partial class App : Application
         MainWindow = window;
         window.Show();
         _ = viewModel.InitializeAsync();
+
+        // "Open with": a file given on the command line is loaded at start.
+        if (e.Args.Length > 0 && File.Exists(e.Args[0]))
+            _ = viewModel.OpenAsync(Path.GetFullPath(e.Args[0]));
     }
 }
