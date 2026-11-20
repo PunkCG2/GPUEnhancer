@@ -19,3 +19,7 @@ spikes/out/
 
 # Medios de prueba del usuario: no se versionan
 tests/media/
+
+# Resultados y volcados de pruebas
+TestResults/
+*.dmp
