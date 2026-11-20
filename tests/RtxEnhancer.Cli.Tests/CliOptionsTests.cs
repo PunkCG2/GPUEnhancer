@@ -106,4 +106,72 @@ public class CliOptionsTests
 
         Assert.Equal(@"C:\x\foto_3840x2160.webp", path);
     }
+
+    [Fact]
+    public void Video_defaults()
+    {
+        CliOptions o = CliOptions.Parse(new[] { "video", "a.mp4" });
+
+        Assert.Equal("video", o.Command);
+        Assert.Equal("a.mp4", o.Input);
+        Assert.Equal(new ScaleRequest.Factor(2), o.Scale);
+        Assert.Equal(4, o.Quality);
+        Assert.Equal(VideoCodec.Hevc, o.Codec);
+        Assert.Null(o.Start);
+        Assert.Null(o.Duration);
+    }
+
+    [Fact]
+    public void Video_codec()
+    {
+        CliOptions o = CliOptions.Parse(new[] { "video", "a.mp4", "--codec", "h264" });
+
+        Assert.Equal(VideoCodec.H264, o.Codec);
+        Assert.Throws<UsageException>(() => CliOptions.Parse(new[] { "video", "a.mp4", "--codec", "vp9" }));
+    }
+
+    [Fact]
+    public void Video_segment()
+    {
+        CliOptions o = CliOptions.Parse(new[] { "video", "a.mp4", "--start", "1.5", "--duration", "2" });
+
+        Assert.Equal(TimeSpan.FromSeconds(1.5), o.Start);
+        Assert.Equal(TimeSpan.FromSeconds(2), o.Duration);
+    }
+
+    public static TheoryData<string[]> BadVideoSegmentArgs => new()
+    {
+        new[] { "video", "a.mp4", "--start", "-1" },
+        new[] { "video", "a.mp4", "--duration", "0" },
+        new[] { "video", "a.mp4", "--duration", "abc" },
+    };
+
+    [Theory]
+    [MemberData(nameof(BadVideoSegmentArgs))]
+    public void Video_bad_segment(string[] args)
+    {
+        Assert.Throws<UsageException>(() => CliOptions.Parse(args));
+    }
+
+    [Fact]
+    public void Video_no_format()
+    {
+        Assert.Throws<UsageException>(() =>
+            CliOptions.Parse(new[] { "video", "a.mp4", "--format", "png" }));
+    }
+
+    [Fact]
+    public void Image_no_codec()
+    {
+        Assert.Throws<UsageException>(() =>
+            CliOptions.Parse(new[] { "image", "a.png", "--codec", "hevc" }));
+    }
+
+    [Fact]
+    public void Video_default_out()
+    {
+        string path = CliOptions.DefaultVideoOutputPath(@"C:\x\clip.avi", 640, 480, new ScaleRequest.Factor(2));
+
+        Assert.Equal(@"C:\x\clip_2x.mp4", path);
+    }
 }

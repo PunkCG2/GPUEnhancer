@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using System.Globalization;
 using System.Reflection;
 using System.Runtime.InteropServices;
@@ -18,8 +19,12 @@ internal static class Program
           rtxenh info
           rtxenh image <entrada> [-o <salida>] [--scale 1|1.5|2|3|4 | --size <ancho>x<alto>]
                        [--quality 1-4] [--format same|png|jpg|webp] [--compression 1-100] [--overwrite]
+          rtxenh video <entrada> [-o <salida.mp4>] [--scale 1|1.5|2|3|4 | --size <ancho>x<alto>]
+                       [--quality 1-4] [--codec hevc|h264] [--start <segundos>] [--duration <segundos>] [--overwrite]
+          rtxenh probe <entrada>
 
-        Valores por defecto: --scale 2, --quality 4, --format same, --compression 92.
+        Valores por defecto: image --scale 2, --quality 4, --format same, --compression 92;
+                             video --scale 2, --quality 4, --codec hevc.
         """;
 
     private static int Main(string[] args)
@@ -46,7 +51,13 @@ internal static class Program
 
         try
         {
-            return options.Command == "info" ? RunInfo() : RunImage(options, cancel.Token);
+            return options.Command switch
+            {
+                "info" => RunInfo(),
+                "image" => RunImage(options, cancel.Token),
+                "video" => RunVideo(options, cancel.Token),
+                _ => RunProbe(options, cancel.Token),
+            };
         }
         catch (UsageException ex)
         {
@@ -119,6 +130,65 @@ internal static class Program
         return CliOptions.DefaultOutputPath(input, width, height, options.Scale, format);
     }
 
+    private static int RunVideo(CliOptions options, CancellationToken cancel)
+    {
+        string input = Path.GetFullPath(options.Input!);
+        using var core = new NativeCore(AppContext.BaseDirectory);
+        CoreCapabilities caps = core.Capabilities;
+
+        VideoInfo info = VideoProbe.Probe(input, cancel);
+        string output = options.Output ?? DefaultVideoOutput(input, info, options, caps);
+
+        var job = new VideoJob(input, output, options.Scale, options.Quality, options.Codec,
+            options.Start, options.Duration, options.Overwrite);
+        using var progress = new VideoProgressWriter();
+        VideoResult result = new FfmpegPipePipeline(core).Run(job, progress, cancel);
+        progress.Finish();
+
+        if (result.FrameRateNormalized)
+            Console.WriteLine($"Aviso: fotogramas por segundo variables; se normalizó a {info.FpsNum.ToString(CultureInfo.InvariantCulture)}/{info.FpsDen.ToString(CultureInfo.InvariantCulture)}.");
+        if (result.AudioReencoded)
+            Console.WriteLine("Aviso: el audio se recodificó a AAC.");
+
+        double seconds = result.Elapsed.TotalSeconds;
+        double fps = seconds > 0 ? result.Frames / seconds : 0;
+        Console.WriteLine(string.Create(CultureInfo.InvariantCulture,
+            $"Listo: {result.OutputPath} ({result.Width}x{result.Height}, {result.Frames} fotogramas, {seconds:0.00} s, {fps:0.0} fps)"));
+        return ExitOk;
+    }
+
+    // Output name uses the size the pipeline will actually produce: the displayed size rounded down to even,
+    // then the scale rules of the core.
+    private static string DefaultVideoOutput(string input, VideoInfo info, CliOptions options, CoreCapabilities caps)
+    {
+        int inWidth = info.Width - info.Width % 2;
+        int inHeight = info.Height - info.Height % 2;
+        (int width, int height) = SizeCalculator.Compute(inWidth, inHeight, options.Scale,
+            caps.VsrMaxScale, caps.MaxDimension, requireEven: true);
+        return CliOptions.DefaultVideoOutputPath(input, width, height, options.Scale);
+    }
+
+    private static int RunProbe(CliOptions options, CancellationToken cancel)
+    {
+        VideoInfo info = VideoProbe.Probe(Path.GetFullPath(options.Input!), cancel);
+
+        string rate = (info.FpsNum / (double)info.FpsDen).ToString("0.###", CultureInfo.InvariantCulture);
+        string seconds = info.Duration.TotalSeconds.ToString("0.000", CultureInfo.InvariantCulture);
+        string matrix = info.ColorSpace.Matrix == ColorMatrix.Bt709 ? "BT.709" : "BT.601";
+        string range = info.ColorSpace.FullRange ? "completo" : "limitado";
+
+        Console.WriteLine($"Resolución: {info.Width.ToString(CultureInfo.InvariantCulture)}x{info.Height.ToString(CultureInfo.InvariantCulture)}");
+        Console.WriteLine($"FPS: {rate}{(info.IsVariableFrameRate ? " (variable)" : "")}");
+        Console.WriteLine($"Duración: {seconds} s");
+        Console.WriteLine($"Fotogramas: {info.EstimatedFrames.ToString(CultureInfo.InvariantCulture)}");
+        Console.WriteLine($"Códec: {info.VideoCodec}");
+        Console.WriteLine($"Color: {matrix}, {range}");
+        Console.WriteLine($"Rotación: {info.Rotation.ToString(CultureInfo.InvariantCulture)}°");
+        Console.WriteLine($"Audio: {(info.HasAudio ? info.AudioCodec ?? "desconocido" : "sin audio")}");
+        Console.WriteLine($"HDR: {(info.IsHdr ? "sí" : "no")}");
+        return ExitOk;
+    }
+
     // The managed assembly of this program is also named rtxenh.dll, so the native core is loaded
     // from the native subfolder. Any other library name uses the default lookup.
     private static nint ResolveNative(string libraryName, Assembly assembly, DllImportSearchPath? searchPath)
@@ -142,5 +212,66 @@ internal static class Program
     {
         Console.Error.WriteLine("Error: " + message);
         return ExitFailure;
+    }
+
+    /// Progress on stderr: one line rewritten in place with '\r', or, when stderr is redirected, a new line every 5 s.
+    private sealed class VideoProgressWriter : IProgress<VideoProgress>, IDisposable
+    {
+        private static readonly TimeSpan RedirectedInterval = TimeSpan.FromSeconds(5);
+
+        private readonly bool inPlace = !Console.IsErrorRedirected;
+        private readonly Stopwatch sinceLine = Stopwatch.StartNew();
+        private int lastLength;
+        private bool linePending;
+        private bool reportedAny;
+
+        public void Report(VideoProgress progress)
+        {
+            bool done = progress.FramesTotal > 0 && progress.FramesDone >= progress.FramesTotal;
+            if (inPlace)
+            {
+                string text = Format(progress);
+                Console.Error.Write("\r" + text.PadRight(lastLength));
+                lastLength = text.Length;
+                linePending = true;
+                return;
+            }
+
+            if (!reportedAny || done || sinceLine.Elapsed >= RedirectedInterval)
+            {
+                Console.Error.WriteLine(Format(progress));
+                sinceLine.Restart();
+                reportedAny = true;
+            }
+        }
+
+        // Ends the in-place line so the next message starts on its own line.
+        public void Finish()
+        {
+            if (!linePending) return;
+            Console.Error.WriteLine();
+            linePending = false;
+        }
+
+        public void Dispose() => Finish();
+
+        private static string Format(VideoProgress p)
+        {
+            long total = Math.Max(p.FramesTotal, p.FramesDone);
+            int percent = total > 0 ? (int)Math.Clamp(p.FramesDone * 100.0 / total, 0, 100) : 0;
+            string fps = p.FramesPerSecond.ToString("0.0", CultureInfo.InvariantCulture);
+
+            string eta = "--:--";
+            if (p.FramesPerSecond > 0 && total > p.FramesDone)
+            {
+                var remaining = TimeSpan.FromSeconds((total - p.FramesDone) / p.FramesPerSecond);
+                eta = remaining.TotalHours >= 1
+                    ? remaining.ToString(@"h\:mm\:ss", CultureInfo.InvariantCulture)
+                    : remaining.ToString(@"mm\:ss", CultureInfo.InvariantCulture);
+            }
+
+            return string.Create(CultureInfo.InvariantCulture,
+                $"  {percent,3} %  {p.FramesDone}/{total} fotogramas  {fps} fps  quedan {eta}");
+        }
     }
 }

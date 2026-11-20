@@ -1,0 +1,308 @@
+using System.Diagnostics;
+using System.Globalization;
+using System.Text;
+using RtxEnhancer.Engine;
+using Xunit;
+
+namespace RtxEnhancer.Cli.Tests;
+
+/// Runs the built rtxenh.exe against the real core, the real GPU and generated clips (see CliVideoTestMedia).
+public class VideoEndToEndTests
+{
+    private static readonly string ExePath = Path.Combine(AppContext.BaseDirectory, "cli", "rtxenh.exe");
+
+    [Fact]
+    public void Mp4_2x()
+    {
+        using var media = new CliVideoTestMedia();
+
+        CliResult r = Run("video", media.Basic);
+
+        AssertOk(r);
+        Assert.StartsWith("Listo:", r.Stdout, StringComparison.Ordinal);
+        VideoInfo info = VideoProbe.Probe(Path.Combine(media.Dir, "basic_2x.mp4"));
+        Assert.Equal(640, info.Width);
+        Assert.Equal(480, info.Height);
+        Assert.Equal("hevc", info.VideoCodec);
+        Assert.True(Math.Abs(CliVideoTestMedia.CountFrames(Path.Combine(media.Dir, "basic_2x.mp4"))
+                             - CliVideoTestMedia.CountFrames(media.Basic)) <= 1, "Fotogramas distintos.");
+        Assert.True(Math.Abs(info.Duration.TotalSeconds - VideoProbe.Probe(media.Basic).Duration.TotalSeconds) <= 0.05,
+            $"Duración de salida: {info.Duration.TotalSeconds.ToString(CultureInfo.InvariantCulture)} s.");
+        Assert.True(info.HasAudio);
+        Assert.Equal("aac", info.AudioCodec);
+    }
+
+    [Fact]
+    public void Containers()
+    {
+        using var media = new CliVideoTestMedia();
+        var inputs = new[]
+        {
+            (Input: media.ClipAvi, Output: "de_avi.mp4"),
+            (Input: media.ClipMkv, Output: "de_mkv.mp4"),
+            (Input: media.ClipFlv, Output: "de_flv.mp4"),
+        };
+
+        foreach ((string input, string name) in inputs)
+        {
+            string output = Path.Combine(media.Dir, name);
+            CliResult r = Run("video", input, "-o", output);
+
+            AssertOk(r);
+            VideoInfo info = VideoProbe.Probe(output);
+            Assert.Equal(640, info.Width);
+            Assert.Equal(480, info.Height);
+            Assert.True(info.HasAudio, $"Sin audio en {name}.");
+        }
+    }
+
+    [Fact]
+    public void H264()
+    {
+        using var media = new CliVideoTestMedia();
+
+        CliResult r = Run("video", media.Basic, "--codec", "h264");
+
+        AssertOk(r);
+        Assert.Equal("h264", VideoProbe.Probe(Path.Combine(media.Dir, "basic_2x.mp4")).VideoCodec);
+    }
+
+    [Fact]
+    public void Exact_size()
+    {
+        using var media = new CliVideoTestMedia();
+
+        CliResult r = Run("video", media.Basic, "--size", "500x500");
+
+        AssertOk(r);
+        VideoInfo info = VideoProbe.Probe(Path.Combine(media.Dir, "basic_500x374.mp4"));
+        Assert.Equal(500, info.Width);
+        Assert.Equal(374, info.Height);
+    }
+
+    [Fact]
+    public void Vfr()
+    {
+        using var media = new CliVideoTestMedia();
+
+        CliResult r = Run("video", media.Vfr);
+
+        AssertOk(r);
+        Assert.Contains("Aviso: fotogramas por segundo variables", r.Stdout, StringComparison.Ordinal);
+        VideoInfo output = VideoProbe.Probe(Path.Combine(media.Dir, "vfr_2x.mp4"));
+        Assert.True(Math.Abs(output.Duration.TotalSeconds - VideoProbe.Probe(media.Vfr).Duration.TotalSeconds) <= 0.1,
+            $"Duración de salida: {output.Duration.TotalSeconds.ToString(CultureInfo.InvariantCulture)} s.");
+    }
+
+    [Fact]
+    public void Rotated()
+    {
+        using var media = new CliVideoTestMedia();
+
+        CliResult r = Run("video", media.Rotated);
+
+        AssertOk(r);
+        VideoInfo info = VideoProbe.Probe(Path.Combine(media.Dir, "rotated_2x.mp4"));
+        Assert.Equal(480, info.Width);
+        Assert.Equal(640, info.Height);
+        Assert.Equal(0, info.Rotation);
+    }
+
+    [Fact]
+    public void Pcm_audio()
+    {
+        using var media = new CliVideoTestMedia();
+
+        CliResult r = Run("video", media.PcmAvi);
+
+        AssertOk(r);
+        Assert.Contains("Aviso: el audio se recodificó a AAC.", r.Stdout, StringComparison.Ordinal);
+        Assert.Equal("aac", VideoProbe.Probe(Path.Combine(media.Dir, "pcm_2x.mp4")).AudioCodec);
+    }
+
+    [Fact]
+    public void Silent()
+    {
+        using var media = new CliVideoTestMedia();
+
+        CliResult r = Run("video", media.Silent);
+
+        AssertOk(r);
+        Assert.False(VideoProbe.Probe(Path.Combine(media.Dir, "silent_2x.mp4")).HasAudio);
+    }
+
+    [Fact]
+    public void Segment()
+    {
+        using var media = new CliVideoTestMedia();
+
+        CliResult r = Run("video", media.Basic, "--start", "0.5", "--duration", "1");
+
+        AssertOk(r);
+        VideoInfo info = VideoProbe.Probe(Path.Combine(media.Dir, "basic_2x.mp4"));
+        Assert.True(Math.Abs(info.Duration.TotalSeconds - 1.0) <= 0.1,
+            $"Duración de salida: {info.Duration.TotalSeconds.ToString(CultureInfo.InvariantCulture)} s.");
+    }
+
+    [Fact]
+    public void Real_colors()
+    {
+        using var media = new CliVideoTestMedia();
+
+        CliResult r = Run("video", media.Colors);
+
+        AssertOk(r);
+        (double R, double G, double B) = CliVideoTestMedia.MeanRgbOfFirstFrame(Path.Combine(media.Dir, "colors_2x.mp4"));
+        string measured = Measured(R, G, B);
+        Assert.True(R > 200, measured);
+        Assert.True(G < 40, measured);
+        Assert.True(B < 40, measured);
+    }
+
+    [Fact]
+    public void Real_colors_601()
+    {
+        using var media = new CliVideoTestMedia();
+
+        CliResult r = Run("video", media.Colors601);
+
+        AssertOk(r);
+        (double R, double G, double B) = CliVideoTestMedia.MeanRgbOfFirstFrame(Path.Combine(media.Dir, "colors601_2x.mp4"));
+        string measured = Measured(R, G, B);
+        Assert.True(R > 200, measured);
+        Assert.True(G < 40, measured);
+        Assert.True(B < 40, measured);
+    }
+
+    [Fact]
+    public void Real_not_nearest()
+    {
+        using var media = new CliVideoTestMedia();
+        const int row = 120;   // source row; the output row is 4 * row
+
+        CliResult r = Run("video", media.Gradient, "--scale", "4");
+
+        AssertOk(r);
+        string output = Path.Combine(media.Dir, "gradient_4x.mp4");
+        VideoInfo info = VideoProbe.Probe(output);
+        Assert.Equal(1280, info.Width);
+        Assert.Equal(960, info.Height);
+
+        // Nearest-neighbour cannot create a value the source row does not have, so the source row's
+        // distinct count is the ceiling for it. A real upscaler must go above that ceiling.
+        int sourceDistinct = CliVideoTestMedia.DistinctLumaInRow(
+            CliVideoTestMedia.LumaOfFirstFrame(media.Gradient, 320, 240), 320, row);
+        int outputDistinct = CliVideoTestMedia.DistinctLumaInRow(
+            CliVideoTestMedia.LumaOfFirstFrame(output, 1280, 960), 1280, row * 4);
+        Assert.True(outputDistinct > sourceDistinct,
+            $"Fila {row * 4}: {outputDistinct} valores distintos; el origen tiene {sourceDistinct}.");
+    }
+
+    [Fact]
+    public void Unicode_path()
+    {
+        using var media = new CliVideoTestMedia();
+
+        CliResult r = Run("video", media.Unicode);
+
+        AssertOk(r);
+        Assert.True(File.Exists(Path.Combine(media.Dir, "carpeta ñ", "vídeo año_2x.mp4")), r.Stderr);
+    }
+
+    [Fact]
+    public void Refuses_overwrite()
+    {
+        using var media = new CliVideoTestMedia();
+        string output = Path.Combine(media.Dir, "basic_2x.mp4");
+
+        AssertOk(Run("video", media.Basic));
+        byte[] before = File.ReadAllBytes(output);
+
+        CliResult second = Run("video", media.Basic);
+
+        Assert.Equal(1, second.ExitCode);
+        Assert.StartsWith("Error:", second.Stderr, StringComparison.Ordinal);
+        Assert.Equal(before, File.ReadAllBytes(output));
+    }
+
+    [Fact]
+    public void Hdr_rejected()
+    {
+        using var media = new CliVideoTestMedia();
+
+        CliResult r = Run("video", media.Hdr);
+
+        Assert.Equal(1, r.ExitCode);
+        Assert.Contains("HDR", r.Stderr, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void Not_a_video()
+    {
+        using var media = new CliVideoTestMedia();
+
+        CliResult r = Run("video", media.NotVideoText);
+
+        Assert.Equal(1, r.ExitCode);
+        Assert.StartsWith("Error:", r.Stderr, StringComparison.Ordinal);
+        Assert.False(File.Exists(Path.Combine(media.Dir, "texto_2x.mp4")));
+    }
+
+    [Fact]
+    public void Probe()
+    {
+        using var media = new CliVideoTestMedia();
+
+        CliResult r = Run("probe", media.Basic);
+
+        Assert.Equal(0, r.ExitCode);
+        string[] lines = r.Stdout.Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+        Assert.Contains("Resolución: 320x240", lines);
+        Assert.Contains(lines, l => l.StartsWith("FPS: 30", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public void Image_still_works()
+    {
+        using CliTestMedia media = CliTestMedia.Create();
+
+        CliResult r = Run("image", media.OpaquePng, "--scale", "2");
+
+        AssertOk(r);
+        Assert.Equal(128, ImageIo.Probe(Path.Combine(media.Dir, "opaque_2x.png")).Width);
+    }
+
+    private static string Measured(double r, double g, double b) =>
+        string.Create(CultureInfo.InvariantCulture, $"Media medida R={r:0.0} G={g:0.0} B={b:0.0}.");
+
+    private static void AssertOk(CliResult r) =>
+        Assert.True(r.ExitCode == 0, $"Código de salida {r.ExitCode}. stderr: {r.Stderr}");
+
+    private static CliResult Run(params string[] args)
+    {
+        Assert.True(File.Exists(ExePath), $"No se encuentra rtxenh.exe en: {ExePath}");
+
+        var psi = new ProcessStartInfo(ExePath)
+        {
+            UseShellExecute = false,
+            RedirectStandardOutput = true,
+            RedirectStandardError = true,
+            StandardOutputEncoding = Encoding.UTF8,
+            StandardErrorEncoding = Encoding.UTF8,
+            CreateNoWindow = true,
+        };
+        foreach (string a in args) psi.ArgumentList.Add(a);
+
+        using Process p = Process.Start(psi) ?? throw new InvalidOperationException("No se pudo iniciar rtxenh.exe.");
+        Task<string> stdout = p.StandardOutput.ReadToEndAsync();
+        Task<string> stderr = p.StandardError.ReadToEndAsync();
+        if (!p.WaitForExit(TimeSpan.FromMinutes(10)))
+        {
+            p.Kill(entireProcessTree: true);
+            throw new TimeoutException("rtxenh.exe no terminó en 10 minutos.");
+        }
+        return new CliResult(p.ExitCode, stdout.Result, stderr.Result);
+    }
+
+    private sealed record CliResult(int ExitCode, string Stdout, string Stderr);
+}

@@ -7,22 +7,30 @@ namespace RtxEnhancer.Cli;
 public sealed class UsageException(string message) : Exception(message);
 
 public sealed record CliOptions(string Command, string? Input, string? Output, ScaleRequest Scale,
-    int Quality, ImageFormat? Format, int Compression, bool Overwrite)
+    int Quality, ImageFormat? Format, int Compression, bool Overwrite,
+    VideoCodec Codec = VideoCodec.Hevc, TimeSpan? Start = null, TimeSpan? Duration = null)
 {
     private static readonly double[] AllowedScales = [1, 1.5, 2, 3, 4];
+
+    // Options shared by 'image' and 'video'.
+    private static readonly string[] SharedOptions = ["-o", "--scale", "--size", "--quality", "--overwrite"];
+    private static readonly string[] ImageOnlyOptions = ["--format", "--compression"];
+    private static readonly string[] VideoOnlyOptions = ["--codec", "--start", "--duration"];
 
     // Parses the arguments after the executable. Throws UsageException on any invalid or contradictory argument.
     public static CliOptions Parse(string[] args)
     {
         ArgumentNullException.ThrowIfNull(args);
         if (args.Length == 0)
-            throw new UsageException("Falta el comando. Use 'info' o 'image'.");
+            throw new UsageException("Falta el comando. Use 'info', 'image', 'video' o 'probe'.");
 
         return args[0] switch
         {
             "info" => ParseInfo(args),
-            "image" => ParseImage(args),
-            _ => throw new UsageException($"Comando desconocido: '{args[0]}'. Use 'info' o 'image'."),
+            "image" => ParseMedia(args, "image"),
+            "video" => ParseMedia(args, "video"),
+            "probe" => ParseProbe(args),
+            _ => throw new UsageException($"Comando desconocido: '{args[0]}'. Use 'info', 'image', 'video' o 'probe'."),
         };
     }
 
@@ -31,14 +39,6 @@ public sealed record CliOptions(string Command, string? Input, string? Output, S
         ScaleRequest scale, ImageFormat format)
     {
         ArgumentNullException.ThrowIfNull(input);
-        ArgumentNullException.ThrowIfNull(scale);
-
-        string label = scale switch
-        {
-            ScaleRequest.Factor f => f.Value.ToString("0.###", CultureInfo.InvariantCulture) + "x",
-            ScaleRequest.Exact => $"{outWidth.ToString(CultureInfo.InvariantCulture)}x{outHeight.ToString(CultureInfo.InvariantCulture)}",
-            _ => throw new UsageException("Tipo de escala no admitido."),
-        };
 
         string extension = format switch
         {
@@ -46,6 +46,27 @@ public sealed record CliOptions(string Command, string? Input, string? Output, S
             ImageFormat.Jpg => "jpg",
             ImageFormat.WebP => "webp",
             _ => throw new UsageException("Formato de salida no admitido."),
+        };
+
+        return WithLabel(input, outWidth, outHeight, scale, extension);
+    }
+
+    // Default video output name: always MP4, same label rules as the images.
+    public static string DefaultVideoOutputPath(string input, int outWidth, int outHeight, ScaleRequest scale)
+    {
+        ArgumentNullException.ThrowIfNull(input);
+        return WithLabel(input, outWidth, outHeight, scale, "mp4");
+    }
+
+    private static string WithLabel(string input, int outWidth, int outHeight, ScaleRequest scale, string extension)
+    {
+        ArgumentNullException.ThrowIfNull(scale);
+
+        string label = scale switch
+        {
+            ScaleRequest.Factor f => f.Value.ToString("0.###", CultureInfo.InvariantCulture) + "x",
+            ScaleRequest.Exact => $"{outWidth.ToString(CultureInfo.InvariantCulture)}x{outHeight.ToString(CultureInfo.InvariantCulture)}",
+            _ => throw new UsageException("Tipo de escala no admitido."),
         };
 
         string folder = Path.GetDirectoryName(input) ?? "";
@@ -61,8 +82,26 @@ public sealed record CliOptions(string Command, string? Input, string? Output, S
         return new CliOptions("info", null, null, new ScaleRequest.Factor(2), 4, null, 92, false);
     }
 
-    private static CliOptions ParseImage(string[] args)
+    private static CliOptions ParseProbe(string[] args)
     {
+        if (args.Length < 2)
+            throw new UsageException("Falta el video de entrada.");
+        if (args[1].StartsWith('-'))
+            throw new UsageException($"Opción desconocida: '{args[1]}'.");
+        if (args.Length > 2)
+            throw new UsageException($"Demasiados argumentos: '{args[2]}'.");
+
+        return new CliOptions("probe", args[1], null, new ScaleRequest.Factor(2), 4, null, 92, false);
+    }
+
+    // 'image' and 'video' take the same kind of arguments; each one rejects the options of the other.
+    private static CliOptions ParseMedia(string[] args, string command)
+    {
+        bool video = command == "video";
+        string[] own = video ? VideoOnlyOptions : ImageOnlyOptions;
+        string[] other = video ? ImageOnlyOptions : VideoOnlyOptions;
+        string otherCommand = video ? "image" : "video";
+
         string? input = null;
         string? output = null;
         ScaleRequest? scale = null;
@@ -71,6 +110,9 @@ public sealed record CliOptions(string Command, string? Input, string? Output, S
         ImageFormat? format = null;
         int compression = 92;
         bool overwrite = false;
+        VideoCodec codec = VideoCodec.Hevc;
+        TimeSpan? start = null;
+        TimeSpan? duration = null;
 
         var seen = new HashSet<string>(StringComparer.Ordinal);
 
@@ -85,8 +127,12 @@ public sealed record CliOptions(string Command, string? Input, string? Output, S
                 continue;
             }
 
-            if (arg is not ("-o" or "--scale" or "--size" or "--quality" or "--format" or "--compression" or "--overwrite"))
+            if (!SharedOptions.Contains(arg) && !own.Contains(arg))
+            {
+                if (other.Contains(arg))
+                    throw new UsageException($"La opción '{arg}' solo se admite con '{otherCommand}'.");
                 throw new UsageException($"Opción desconocida: '{arg}'.");
+            }
 
             if (!seen.Add(arg))
                 throw new UsageException($"La opción '{arg}' aparece más de una vez.");
@@ -116,16 +162,27 @@ public sealed record CliOptions(string Command, string? Input, string? Output, S
                 case "--overwrite":
                     overwrite = true;
                     break;
+                case "--codec":
+                    codec = ParseCodec(NextValue(args, ref i, arg));
+                    break;
+                case "--start":
+                    start = ParseSeconds(NextValue(args, ref i, arg), allowZero: true,
+                        "El inicio debe ser un número de segundos mayor o igual que 0.");
+                    break;
+                case "--duration":
+                    duration = ParseSeconds(NextValue(args, ref i, arg), allowZero: false,
+                        "La duración debe ser un número de segundos mayor que 0.");
+                    break;
             }
         }
 
         if (input is null)
-            throw new UsageException("Falta la imagen de entrada.");
+            throw new UsageException(video ? "Falta el video de entrada." : "Falta la imagen de entrada.");
         if (scale is not null && size is not null)
             throw new UsageException("--scale y --size son excluyentes; use solo una.");
 
-        return new CliOptions("image", input, output, size ?? scale ?? new ScaleRequest.Factor(2),
-            quality, format, compression, overwrite);
+        return new CliOptions(command, input, output, size ?? scale ?? new ScaleRequest.Factor(2),
+            quality, format, compression, overwrite, codec, start, duration);
     }
 
     private static string NextValue(string[] args, ref int i, string flag)
@@ -171,4 +228,21 @@ public sealed record CliOptions(string Command, string? Input, string? Output, S
         "webp" => ImageFormat.WebP,
         _ => throw new UsageException("El formato debe ser same, png, jpg o webp."),
     };
+
+    private static VideoCodec ParseCodec(string text) => text.ToLowerInvariant() switch
+    {
+        "hevc" => VideoCodec.Hevc,
+        "h264" => VideoCodec.H264,
+        _ => throw new UsageException("El códec debe ser hevc o h264."),
+    };
+
+    // Seconds with a decimal point, read with the invariant culture.
+    private static TimeSpan ParseSeconds(string text, bool allowZero, string message)
+    {
+        if (!double.TryParse(text, NumberStyles.Float, CultureInfo.InvariantCulture, out double value)
+            || !double.IsFinite(value)
+            || value < 0 || (value == 0 && !allowZero))
+            throw new UsageException(message);
+        return TimeSpan.FromSeconds(value);
+    }
 }
