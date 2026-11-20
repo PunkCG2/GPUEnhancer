@@ -10,9 +10,18 @@ public abstract class ObservableObject : INotifyPropertyChanged
     private readonly SynchronizationContext? _context;
 
     protected ObservableObject()
+        : this(SynchronizationContext.Current)
     {
-        _context = SynchronizationContext.Current;
     }
+
+    // For objects created on behalf of another view model: they share its captured context.
+    protected ObservableObject(SynchronizationContext? context)
+    {
+        _context = context;
+    }
+
+    // The context every notification of this object goes through.
+    protected SynchronizationContext? CapturedContext => _context;
 
     public event PropertyChangedEventHandler? PropertyChanged;
 

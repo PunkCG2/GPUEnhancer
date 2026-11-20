@@ -126,10 +126,9 @@ public sealed class FakeEnhancerService : IEnhancerService
         return targetFps.ToString(CultureInfo.InvariantCulture);
     }
 
-    public string SuggestOutputPath(JobRequest request)
+    public string SuggestOutputName(JobRequest request)
     {
         var media = request.Media;
-        string directory = Path.GetDirectoryName(media.Path) ?? string.Empty;
         string name = Path.GetFileNameWithoutExtension(media.Path);
 
         var parts = new List<string>();
@@ -156,7 +155,7 @@ public sealed class FakeEnhancerService : IEnhancerService
             ImageFormatChoice.WebP => "webp",
             _ => Path.GetExtension(media.Path).TrimStart('.'),
         };
-        return Path.Combine(directory, $"{stem}.{extension}");
+        return $"{stem}.{extension}";
     }
 
     public Task<ProcessResult> ProcessAsync(JobRequest request, IProgress<ProgressInfo> progress, CancellationToken cancel)

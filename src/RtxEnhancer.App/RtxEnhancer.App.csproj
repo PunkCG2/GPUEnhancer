@@ -22,6 +22,13 @@
     <ProjectReference Include="..\RtxEnhancer.Cli\RtxEnhancer.Cli.csproj" ReferenceOutputAssembly="false" />
   </ItemGroup>
 
+  <!-- M5 task 1: the single-file view model and its UiCommands workaround are replaced by QueueItemViewModel /
+       QueueViewModel. The files could not be deleted in this session; delete them and remove this item. -->
+  <ItemGroup>
+    <Compile Remove="ViewModels\MainViewModel.cs" />
+    <Compile Remove="UiCommands.cs" />
+  </ItemGroup>
+
   <!-- Fail early with a clear message when the native core has not been built for this configuration. -->
   <Target Name="CheckNativeBinaries" BeforeTargets="Build">
     <Error Condition="!Exists('$(NativeBuildDir)rtxenh.dll')"

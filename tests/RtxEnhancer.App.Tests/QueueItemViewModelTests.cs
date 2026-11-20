@@ -1,0 +1,816 @@
+using System.Collections.Concurrent;
+using System.Text.RegularExpressions;
+using RtxEnhancer.App.Services;
+using RtxEnhancer.App.ViewModels;
+using Xunit;
+
+namespace RtxEnhancer.App.Tests;
+
+// Rules of one queue row: options, size, FPS, codec, format, compression, output name, preview, state.
+// Migrated from the former single-file tests (MainViewModelTests and CommandThreadTests).
+public sealed class QueueItemViewModelTests
+{
+    private static readonly PreviewResult SomePreview =
+        new(Samples.Photo, @"C:\x\proceso.png", false, TimeSpan.Zero, TimeSpan.Zero);
+
+    // ---------- Row state ----------
+
+    [Fact]
+    public async Task Probing_then_queued()
+    {
+        var fake = Samples.NewFake();
+        await using var queue = await Harness.ReadyAsync(fake);
+
+        var item = await Harness.AddAsync(queue, Samples.Clip);
+
+        Assert.Equal(QueueItemState.Queued, item.State);
+        Assert.Equal("En cola", item.StateText);
+        Assert.True(item.IsEditable);
+        Assert.True(item.IsValid);
+        Assert.Equal("clip.mp4", item.DisplayName);
+    }
+
+    [Fact]
+    public async Task Unsupported_has_reason()
+    {
+        var fake = Samples.NewFake();
+        await using var queue = await Harness.ReadyAsync(fake);
+
+        var item = await Harness.AddAsync(queue, Samples.Text);
+
+        Assert.Equal(QueueItemState.Unsupported, item.State);
+        Assert.NotNull(item.ErrorText);
+        Assert.Equal(item.ErrorText, item.InvalidReason);
+        Assert.False(item.IsValid);
+        Assert.False(item.IsEditable);
+        Assert.Equal("No admitido", item.StateText);
+        Assert.All(item.ScaleOptions, o => Assert.False(o.IsVisible));
+    }
+
+    [Fact]
+    public async Task Unsupported_keeps_other_rows()
+    {
+        var fake = Samples.NewFake();
+        await using var queue = await Harness.ReadyAsync(fake);
+        var clip = await Harness.AddAsync(queue, Samples.Clip);
+        clip.SelectedScale = Pick.ScaleFactor(clip, 3);
+        clip.GeneratePreviewCommand.Execute(null);
+        await Wait.UntilAsync(() => fake.PreviewCalls.Count == 1, "vista previa");
+
+        await Harness.AddAsync(queue, Samples.Text);
+
+        Assert.Same(clip, queue.Items[0]);
+        Assert.Equal(Samples.Clip, clip.InputPath);
+        Assert.Equal(3, clip.SelectedScale.Value.Factor);
+        Assert.True(clip.IsPreviewBusy);
+        Assert.Equal(2, queue.Items.Count);
+    }
+
+    [Fact]
+    public async Task Open_image()
+    {
+        var fake = Samples.NewFake();
+        await using var queue = await Harness.ReadyAsync(fake);
+
+        var item = await Harness.AddAsync(queue, Samples.Photo);
+
+        Assert.True(item.IsImage);
+        Assert.False(item.IsVideo);
+        Assert.All(item.FpsOptions, o => Assert.False(o.IsVisible));
+        Assert.All(item.CodecOptions, o => Assert.False(o.IsVisible));
+        Assert.All(item.FormatOptions, o => Assert.True(o.IsVisible));
+        Assert.Contains("1920×1080", item.FileInfoText);
+    }
+
+    [Fact]
+    public async Task Open_video()
+    {
+        var fake = Samples.NewFake();
+        await using var queue = await Harness.ReadyAsync(fake);
+
+        var item = await Harness.AddAsync(queue, Samples.Clip);
+
+        Assert.True(item.IsVideo);
+        Assert.All(item.FormatOptions, o => Assert.False(o.IsVisible));
+        Assert.All(item.FpsOptions, o => Assert.True(o.IsVisible));
+        Assert.All(item.CodecOptions, o => Assert.True(o.IsVisible));
+        Assert.Equal(120, item.DurationSeconds, 6);
+        Assert.Equal(0, item.CursorSeconds);
+    }
+
+    [Fact]
+    public async Task Defaults_per_row()
+    {
+        var fake = Samples.NewFake();
+        await using var queue = await Harness.ReadyAsync(fake);
+        var clip = await Harness.AddAsync(queue, Samples.Clip);
+        clip.SelectedScale = Pick.ScaleFactor(clip, 3);
+        clip.SelectedFps = Pick.Fps(clip, 60);
+
+        var photo = await Harness.AddAsync(queue, Samples.Photo);
+
+        Assert.Equal(2, photo.SelectedScale.Value.Factor);
+        Assert.Null(photo.SelectedFps.Value);
+        Assert.Equal("foto_2x.png", photo.OutputName);
+        Assert.False(photo.OutputNameEdited);
+        Assert.Equal(3, clip.SelectedScale.Value.Factor);
+    }
+
+    [Fact]
+    public async Task Fps_independent_per_row()
+    {
+        var fake = Samples.NewFake();
+        await using var queue = await Harness.ReadyAsync(fake);
+        var first = await Harness.AddAsync(queue, Samples.Clip);
+        first.SelectedFps = Pick.Fps(first, 60);
+
+        var second = await Harness.AddAsync(queue, Samples.Clip60);
+
+        Assert.Null(second.SelectedFps.Value);
+        Assert.Equal(60, first.SelectedFps.Value);
+    }
+
+    [Fact]
+    public async Task Command_changes_are_raised_on_the_captured_context()
+    {
+        var fake = Samples.NewFake();
+        var context = new QueueContext();
+        QueueViewModel queue;
+        SynchronizationContext? previous = SynchronizationContext.Current;
+        SynchronizationContext.SetSynchronizationContext(context);
+        try
+        {
+            queue = new QueueViewModel(fake, new FakeOutputPlanner(), new FakeSettingsStore(), new FakeShell(),
+                TimeSpan.FromMilliseconds(10));
+        }
+        finally
+        {
+            SynchronizationContext.SetSynchronizationContext(previous);
+        }
+
+        await using (queue)
+        {
+            await queue.AddAsync(new[] { Samples.Clip });
+            var item = queue.Items[0];
+            var onCapturedContext = new ConcurrentBag<bool>();
+            item.GeneratePreviewCommand.CanExecuteChanged += (_, _) =>
+                onCapturedContext.Add(ReferenceEquals(SynchronizationContext.Current, context));
+
+            await queue.InitializeAsync();
+            context.Pump();
+
+            Assert.NotEmpty(onCapturedContext);
+            Assert.All(onCapturedContext, raisedOnContext => Assert.True(raisedOnContext,
+                "CanExecuteChanged se publicó fuera del contexto de la interfaz."));
+        }
+    }
+
+    // ---------- Scale ----------
+
+    [Fact]
+    public async Task No_fruc()
+    {
+        var fake = Samples.NewFake();
+        fake.Startup = fake.Startup with { FrucAvailable = false, FrucReason = "Falta el auxiliar FRUC." };
+        await using var queue = await Harness.ReadyAsync(fake);
+        var item = await Harness.AddAsync(queue, Samples.Clip);
+
+        var fps60 = Pick.Fps(item, 60);
+        var fps120 = Pick.Fps(item, 120);
+        Assert.False(fps60.IsEnabled);
+        Assert.Equal("Falta el auxiliar FRUC.", fps60.DisabledReason);
+        Assert.False(fps120.IsEnabled);
+        Assert.True(Pick.ScaleFactor(item, 2).IsEnabled);
+        Assert.Contains("sin FRUC", queue.GpuStatusText);
+    }
+
+    [Fact]
+    public async Task No_vsr()
+    {
+        var fake = Samples.NewFake();
+        fake.Startup = fake.Startup with { VsrAvailable = false, VsrReason = "Driver sin VSR." };
+        await using var queue = await Harness.ReadyAsync(fake);
+        var item = await Harness.AddAsync(queue, Samples.Clip);
+
+        Assert.False(Pick.ScaleFactor(item, 2).IsEnabled);
+        Assert.Equal("Driver sin VSR.", Pick.ScaleFactor(item, 2).DisabledReason);
+        Assert.False(Pick.ScaleOf(item, ScaleKind.Exact).IsEnabled);
+        item.SelectedFps = Pick.Fps(item, 60); // "Sin escalar" needs added frames, not VSR
+        Assert.True(Pick.ScaleOf(item, ScaleKind.None).IsEnabled);
+    }
+
+    [Fact]
+    public async Task Default_2x()
+    {
+        var fake = Samples.NewFake();
+        await using var queue = await Harness.ReadyAsync(fake);
+
+        var item = await Harness.AddAsync(queue, Samples.Photo);
+
+        Assert.Equal(2, item.SelectedScale.Value.Factor);
+        Assert.Equal("Salida: 3840×2160", item.OutputSizeText);
+        Assert.False(item.OutputSizeIsError);
+    }
+
+    [Fact]
+    public async Task Factor_disabled()
+    {
+        var fake = Samples.NewFake();
+        await using var queue = await Harness.ReadyAsync(fake);
+
+        var item = await Harness.AddAsync(queue, Samples.Wide);
+
+        Assert.False(Pick.ScaleFactor(item, 3).IsEnabled);
+        Assert.NotNull(Pick.ScaleFactor(item, 3).DisabledReason);
+        Assert.False(Pick.ScaleFactor(item, 4).IsEnabled);
+        Assert.NotNull(Pick.ScaleFactor(item, 4).DisabledReason);
+        Assert.True(Pick.ScaleFactor(item, 2).IsEnabled);
+    }
+
+    [Fact]
+    public async Task Exact_links_aspect()
+    {
+        var fake = Samples.NewFake();
+        await using var queue = await Harness.ReadyAsync(fake);
+        var item = await Harness.AddAsync(queue, Samples.Photo);
+        item.SelectedScale = Pick.ScaleOf(item, ScaleKind.Exact);
+
+        item.ExactWidthText = "3840";
+
+        Assert.Equal("2160", item.ExactHeightText);
+    }
+
+    [Fact]
+    public async Task Exact_height_links()
+    {
+        var fake = Samples.NewFake();
+        await using var queue = await Harness.ReadyAsync(fake);
+        var item = await Harness.AddAsync(queue, Samples.Photo);
+        item.SelectedScale = Pick.ScaleOf(item, ScaleKind.Exact);
+
+        item.ExactHeightText = "1440";
+
+        Assert.Equal("2560", item.ExactWidthText);
+    }
+
+    [Theory]
+    [InlineData("abc")]
+    [InlineData("0")]
+    [InlineData("-5")]
+    public async Task Exact_invalid(string text)
+    {
+        var fake = Samples.NewFake();
+        await using var queue = await Harness.ReadyAsync(fake);
+        var item = await Harness.AddAsync(queue, Samples.Photo);
+        item.SelectedScale = Pick.ScaleOf(item, ScaleKind.Exact);
+
+        item.ExactWidthText = text;
+
+        Assert.True(item.OutputSizeIsError);
+        Assert.False(item.IsValid);
+        Assert.False(queue.CanProcess);
+    }
+
+    [Fact]
+    public async Task Exact_too_big()
+    {
+        var fake = Samples.NewFake();
+        await using var queue = await Harness.ReadyAsync(fake);
+        var item = await Harness.AddAsync(queue, Samples.Photo);
+        item.SelectedScale = Pick.ScaleOf(item, ScaleKind.Exact);
+
+        item.ExactWidthText = "99999";
+
+        Assert.True(item.OutputSizeIsError);
+        Assert.Contains("4x", item.OutputSizeText);
+    }
+
+    [Fact]
+    public async Task Preset_4k()
+    {
+        var fake = Samples.NewFake();
+        await using var queue = await Harness.ReadyAsync(fake);
+        var item = await Harness.AddAsync(queue, Samples.Photo);
+
+        item.PresetCommand.Execute("4K");
+
+        Assert.Equal(ScaleKind.Exact, item.SelectedScale.Value.Kind);
+        Assert.Equal("Salida: 3840×2160", item.OutputSizeText);
+    }
+
+    [Fact]
+    public async Task Preset_fits_inside()
+    {
+        var fake = Samples.NewFake();
+        await using var queue = await Harness.ReadyAsync(fake);
+        var item = await Harness.AddAsync(queue, Samples.Portrait);
+
+        item.PresetCommand.Execute("4K");
+
+        Assert.Equal(ScaleKind.Exact, item.SelectedScale.Value.Kind);
+        var match = Regex.Match(item.OutputSizeText, @"Salida: (\d+)×(\d+)");
+        Assert.True(match.Success, item.OutputSizeText);
+        int width = int.Parse(match.Groups[1].Value);
+        int height = int.Parse(match.Groups[2].Value);
+        Assert.True(width <= 3840 && height <= 2160);
+        double sourceRatio = 1080.0 / 1920.0;
+        Assert.True(Math.Abs((double)width / height - sourceRatio) / sourceRatio < 0.01);
+    }
+
+    [Fact]
+    public async Task No_upscale_needs_fps()
+    {
+        var fake = Samples.NewFake();
+        await using var queue = await Harness.ReadyAsync(fake);
+        var item = await Harness.AddAsync(queue, Samples.Clip);
+
+        var none = Pick.ScaleOf(item, ScaleKind.None);
+        Assert.True(none.IsVisible);
+        Assert.False(none.IsEnabled);
+        Assert.NotNull(none.DisabledReason);
+
+        item.SelectedFps = Pick.Fps(item, 60);
+
+        Assert.True(none.IsEnabled);
+    }
+
+    [Fact]
+    public async Task No_upscale_reverts()
+    {
+        var fake = Samples.NewFake();
+        await using var queue = await Harness.ReadyAsync(fake);
+        var item = await Harness.AddAsync(queue, Samples.Clip);
+        item.SelectedFps = Pick.Fps(item, 60);
+        item.SelectedScale = Pick.ScaleOf(item, ScaleKind.None);
+
+        item.SelectedFps = Pick.Fps(item, null);
+
+        Assert.Equal(ScaleKind.Factor, item.SelectedScale.Value.Kind);
+        Assert.Equal(2, item.SelectedScale.Value.Factor);
+    }
+
+    [Fact]
+    public async Task No_upscale_quality()
+    {
+        var fake = Samples.NewFake();
+        await using var queue = await Harness.ReadyAsync(fake);
+        var item = await Harness.AddAsync(queue, Samples.Clip);
+        item.SelectedFps = Pick.Fps(item, 60);
+        item.SelectedScale = Pick.ScaleOf(item, ScaleKind.None);
+
+        Assert.False(item.IsQualityEnabled);
+        Assert.Equal("Salida: 1280×720", item.OutputSizeText);
+    }
+
+    [Fact]
+    public async Task Summary_texts()
+    {
+        var fake = Samples.NewFake();
+        await using var queue = await Harness.ReadyAsync(fake);
+        var photo = await Harness.AddAsync(queue, Samples.Photo);
+        var clip = await Harness.AddAsync(queue, Samples.Clip);
+
+        Assert.Equal("2x", photo.SummaryText);
+        photo.SelectedScale = Pick.ScaleFactor(photo, 1.5);
+        Assert.Equal("1,5x", photo.SummaryText);
+        photo.SelectedScale = Pick.ScaleOf(photo, ScaleKind.Exact);
+        photo.ExactWidthText = "3840";
+        Assert.Equal("3840×2160", photo.SummaryText);
+
+        clip.SelectedFps = Pick.Fps(clip, 60);
+        Assert.Equal("2x · 60 fps", clip.SummaryText);
+        clip.SelectedFps = Pick.Fps(clip, 120);
+        clip.SelectedScale = Pick.ScaleOf(clip, ScaleKind.None);
+        Assert.Equal("120 fps", clip.SummaryText);
+    }
+
+    // ---------- FPS, codec, format ----------
+
+    [Fact]
+    public async Task Fps_disabled_60()
+    {
+        var fake = Samples.NewFake();
+        await using var queue = await Harness.ReadyAsync(fake);
+
+        var item = await Harness.AddAsync(queue, Samples.Clip60);
+
+        Assert.False(Pick.Fps(item, 60).IsEnabled);
+        Assert.NotNull(Pick.Fps(item, 60).DisabledReason);
+        Assert.True(Pick.Fps(item, 120).IsEnabled);
+    }
+
+    [Fact]
+    public async Task H264_disabled_big()
+    {
+        var fake = Samples.NewFake();
+        await using var queue = await Harness.ReadyAsync(fake);
+        var item = await Harness.AddAsync(queue, Samples.Full);
+        item.SelectedCodec = Pick.Codec(item, CodecChoice.H264);
+        Assert.True(Pick.Codec(item, CodecChoice.H264).IsEnabled);
+
+        item.SelectedScale = Pick.ScaleFactor(item, 3);
+
+        Assert.False(Pick.Codec(item, CodecChoice.H264).IsEnabled);
+        Assert.NotNull(Pick.Codec(item, CodecChoice.H264).DisabledReason);
+        Assert.Equal(CodecChoice.Hevc, item.SelectedCodec.Value);
+    }
+
+    [Fact]
+    public async Task Compression_visible()
+    {
+        var fake = Samples.NewFake();
+        await using var queue = await Harness.ReadyAsync(fake);
+
+        var jpeg = await Harness.AddAsync(queue, Samples.Jpeg);
+        Assert.True(jpeg.IsCompressionVisible);
+
+        var photo = await Harness.AddAsync(queue, Samples.Photo);
+        Assert.False(photo.IsCompressionVisible);
+
+        photo.SelectedFormat = Pick.Format(photo, ImageFormatChoice.Jpg);
+        Assert.True(photo.IsCompressionVisible);
+    }
+
+    [Fact]
+    public async Task Alpha_warning()
+    {
+        var fake = Samples.NewFake();
+        await using var queue = await Harness.ReadyAsync(fake);
+        var item = await Harness.AddAsync(queue, Samples.AlphaPhoto);
+
+        item.SelectedFormat = Pick.Format(item, ImageFormatChoice.Jpg);
+        Assert.NotNull(item.AlphaWarning);
+
+        item.SelectedFormat = Pick.Format(item, ImageFormatChoice.Png);
+        Assert.Null(item.AlphaWarning);
+
+        item.SelectedFormat = Pick.Format(item, ImageFormatChoice.WebP);
+        Assert.Null(item.AlphaWarning);
+    }
+
+    // ---------- Output name ----------
+
+    [Fact]
+    public async Task Suggested_follows()
+    {
+        var fake = Samples.NewFake();
+        await using var queue = await Harness.ReadyAsync(fake);
+        var item = await Harness.AddAsync(queue, Samples.Photo);
+
+        item.SelectedScale = Pick.ScaleFactor(item, 3);
+
+        Assert.Equal("foto_3x.png", item.OutputName);
+        Assert.False(item.OutputNameEdited);
+    }
+
+    [Fact]
+    public async Task Edited_sticks()
+    {
+        var fake = Samples.NewFake();
+        await using var queue = await Harness.ReadyAsync(fake);
+        var item = await Harness.AddAsync(queue, Samples.Photo);
+        item.OutputName = "mi salida.png";
+
+        item.SelectedScale = Pick.ScaleFactor(item, 3);
+
+        Assert.Equal("mi salida.png", item.OutputName);
+        Assert.True(item.OutputNameEdited);
+
+        item.ResetOutputNameCommand.Execute(null);
+
+        Assert.Equal("foto_3x.png", item.OutputName);
+        Assert.False(item.OutputNameEdited);
+    }
+
+    [Theory]
+    [InlineData("")]
+    [InlineData("a/b.mp4")]
+    [InlineData("a\\b.mp4")]
+    [InlineData("a:b.mp4")]
+    [InlineData("a?.mp4")]
+    public async Task Output_name_invalid(string name)
+    {
+        var fake = Samples.NewFake();
+        await using var queue = await Harness.ReadyAsync(fake);
+        var item = await Harness.AddAsync(queue, Samples.Clip);
+
+        item.OutputName = name;
+
+        Assert.False(item.IsValid);
+        Assert.NotNull(item.InvalidReason);
+        Assert.False(queue.CanProcess);
+    }
+
+    // ---------- Editing rules by state ----------
+
+    [Fact]
+    public async Task Not_editable_when_done()
+    {
+        var fake = Samples.NewFake();
+        await using var queue = await Harness.ReadyAsync(fake);
+        var item = await Harness.AddAsync(queue, Samples.Photo);
+        queue.ProcessCommand.Execute(null);
+        await Wait.UntilAsync(() => fake.ProcessCalls.Count == 1, "proceso");
+        fake.ProcessCalls[0].Complete(new ProcessResult(@"C:\x\out\Img\foto_2x.png", 3840, 2160, TimeSpan.Zero, 0, 0, []));
+        await Wait.UntilAsync(() => item.State == QueueItemState.Done, "fila lista");
+
+        item.SelectedScale = Pick.ScaleFactor(item, 3);
+        item.OutputName = "otro.png";
+
+        Assert.False(item.IsEditable);
+        Assert.Equal(2, item.SelectedScale.Value.Factor);
+        Assert.Equal("foto_2x.png", item.OutputName);
+    }
+
+    [Fact]
+    public async Task Requeue()
+    {
+        var fake = Samples.NewFake();
+        await using var queue = await Harness.ReadyAsync(fake);
+        var item = await Harness.AddAsync(queue, Samples.Photo);
+        queue.ProcessCommand.Execute(null);
+        await Wait.UntilAsync(() => fake.ProcessCalls.Count == 1, "proceso");
+        fake.ProcessCalls[0].Fail(new ServiceException("Disco lleno."));
+        await Wait.UntilAsync(() => item.State == QueueItemState.Failed, "fila con error");
+        Assert.True(item.RequeueCommand.CanExecute(null));
+
+        item.RequeueCommand.Execute(null);
+
+        Assert.Equal(QueueItemState.Queued, item.State);
+        Assert.Null(item.ErrorText);
+        Assert.Null(item.ResultPath);
+        Assert.True(item.IsEditable);
+        item.SelectedScale = Pick.ScaleFactor(item, 3);
+        Assert.Equal(3, item.SelectedScale.Value.Factor);
+    }
+
+    [Fact]
+    public async Task Requeue_refused_while_queued()
+    {
+        var fake = Samples.NewFake();
+        await using var queue = await Harness.ReadyAsync(fake);
+        var item = await Harness.AddAsync(queue, Samples.Photo);
+
+        Assert.False(item.RequeueCommand.CanExecute(null));
+    }
+
+    // ---------- Preview (per row) ----------
+
+    [Fact]
+    public async Task Image_auto_preview()
+    {
+        var fake = Samples.NewFake();
+        await using var queue = await Harness.ReadyAsync(fake);
+
+        var item = await Harness.AddAsync(queue, Samples.Photo);
+        await Wait.UntilAsync(() => fake.PreviewCalls.Count == 1, "vista previa");
+        fake.PreviewCalls[0].Complete(SomePreview);
+
+        await Wait.UntilAsync(() => item.Preview != null, "vista previa lista");
+        Assert.Equal(SomePreview, item.Preview);
+    }
+
+    [Fact]
+    public async Task Image_debounce()
+    {
+        var fake = Samples.NewFake();
+        await using var queue = await Harness.ReadyAsync(fake);
+        var item = await Harness.AddAsync(queue, Samples.Photo);
+        await Wait.UntilAsync(() => fake.PreviewCalls.Count == 1, "primera vista previa");
+        fake.PreviewCalls[0].Complete(SomePreview);
+
+        item.SelectedScale = Pick.ScaleFactor(item, 3);
+        item.SelectedScale = Pick.ScaleFactor(item, 4);
+        item.SelectedScale = Pick.ScaleFactor(item, 2);
+
+        await Wait.UntilAsync(() => fake.PreviewCalls.Count == 2, "vista previa tras el cambio");
+        await Task.Delay(50); // give a superfluous request time to appear
+        Assert.Equal(2, fake.PreviewCalls.Count);
+        Assert.Equal(2, fake.PreviewCalls[1].Request.Scale.Factor);
+    }
+
+    [Fact]
+    public async Task Preview_cleared()
+    {
+        var fake = Samples.NewFake();
+        await using var queue = await Harness.ReadyAsync(fake);
+        var item = await Harness.AddAsync(queue, Samples.Photo);
+        await Wait.UntilAsync(() => fake.PreviewCalls.Count == 1, "vista previa");
+        fake.PreviewCalls[0].Complete(SomePreview);
+        await Wait.UntilAsync(() => item.Preview != null, "vista previa lista");
+
+        item.SelectedScale = Pick.ScaleFactor(item, 3);
+
+        Assert.Null(item.Preview);
+    }
+
+    [Fact]
+    public async Task Stale_discarded()
+    {
+        var fake = Samples.NewFake();
+        await using var queue = await Harness.ReadyAsync(fake);
+        var item = await Harness.AddAsync(queue, Samples.Photo);
+        await Wait.UntilAsync(() => fake.PreviewCalls.Count == 1, "P1");
+
+        item.SelectedScale = Pick.ScaleFactor(item, 3);
+        await Wait.UntilAsync(() => fake.PreviewCalls.Count == 2, "P2");
+
+        var p1 = fake.PreviewCalls[0];
+        var p2 = fake.PreviewCalls[1];
+        Assert.True(p1.Token.IsCancellationRequested);
+        p1.Complete(new PreviewResult(Samples.Photo, @"C:\x\p1.png", false, TimeSpan.Zero, TimeSpan.Zero));
+        p2.Complete(new PreviewResult(Samples.Photo, @"C:\x\p2.png", false, TimeSpan.Zero, TimeSpan.Zero));
+
+        await Wait.UntilAsync(() => item.Preview != null, "vista previa lista");
+        Assert.Equal(@"C:\x\p2.png", item.Preview!.ProcessedPath);
+    }
+
+    [Fact]
+    public async Task Stale_result_after_cancel_discarded()
+    {
+        var fake = Samples.NewFake();
+        fake.StubbornPreview = true; // the old request ignores its cancellation and completes late
+        await using var queue = await Harness.ReadyAsync(fake);
+        var item = await Harness.AddAsync(queue, Samples.Photo);
+        await Wait.UntilAsync(() => fake.PreviewCalls.Count == 1, "P1");
+
+        item.SelectedScale = Pick.ScaleFactor(item, 3);
+        await Wait.UntilAsync(() => fake.PreviewCalls.Count == 2, "P2");
+
+        fake.PreviewCalls[1].Complete(new PreviewResult(Samples.Photo, @"C:\x\p2.png", false, TimeSpan.Zero, TimeSpan.Zero));
+        await Wait.UntilAsync(() => item.Preview != null, "vista previa lista");
+        fake.PreviewCalls[0].Complete(new PreviewResult(Samples.Photo, @"C:\x\p1.png", false, TimeSpan.Zero, TimeSpan.Zero));
+        await Task.Delay(50);
+
+        Assert.Equal(@"C:\x\p2.png", item.Preview!.ProcessedPath);
+    }
+
+    [Fact]
+    public async Task Preview_switch_discards_other_rows_result()
+    {
+        var fake = Samples.NewFake();
+        await using var queue = await Harness.ReadyAsync(fake);
+        var a = await Harness.AddAsync(queue, Samples.Photo);
+        await Wait.UntilAsync(() => fake.PreviewCalls.Count == 1, "vista previa de A");
+
+        var b = await Harness.AddAsync(queue, Samples.Jpeg);
+        queue.Selected = b;
+        await Wait.UntilAsync(() => fake.PreviewCalls.Count == 2, "vista previa de B");
+
+        fake.PreviewCalls[0].Complete(SomePreview);
+        await Task.Delay(50);
+
+        Assert.True(fake.PreviewCalls[0].Token.IsCancellationRequested);
+        Assert.Null(a.Preview);
+        Assert.Null(b.Preview);
+    }
+
+    [Fact]
+    public async Task Preview_kept_per_item()
+    {
+        var fake = Samples.NewFake();
+        await using var queue = await Harness.ReadyAsync(fake);
+        var a = await Harness.AddAsync(queue, Samples.Photo);
+        await Wait.UntilAsync(() => fake.PreviewCalls.Count == 1, "vista previa de A");
+        fake.PreviewCalls[0].Complete(SomePreview);
+        await Wait.UntilAsync(() => a.Preview != null, "vista previa de A lista");
+        var b = await Harness.AddAsync(queue, Samples.Jpeg);
+
+        queue.Selected = b;
+        await Wait.UntilAsync(() => fake.PreviewCalls.Count == 2, "vista previa de B");
+        queue.Selected = a;
+        await Task.Delay(50);
+
+        Assert.Equal(2, fake.PreviewCalls.Count);
+        Assert.Equal(SomePreview, a.Preview);
+    }
+
+    [Fact]
+    public async Task Preview_blocked_while_processing()
+    {
+        var fake = Samples.NewFake();
+        await using var queue = await Harness.ReadyAsync(fake);
+        var item = await Harness.AddAsync(queue, Samples.Clip);
+        queue.ProcessCommand.Execute(null);
+        await Wait.UntilAsync(() => fake.ProcessCalls.Count == 1, "proceso");
+
+        Assert.False(item.GeneratePreviewCommand.CanExecute(null));
+        Assert.Equal(UiText.PreviewBlockedByRun, item.PreviewBlockReason);
+
+        fake.ProcessCalls[0].Complete(new ProcessResult(@"C:\x\out\Video\clip_2x.mp4", 2560, 1440, TimeSpan.Zero, 0, 0, []));
+    }
+
+    [Fact]
+    public async Task Video_manual_only()
+    {
+        var fake = Samples.NewFake();
+        await using var queue = await Harness.ReadyAsync(fake);
+        var item = await Harness.AddAsync(queue, Samples.Clip);
+        await Task.Delay(50);
+        Assert.Empty(fake.PreviewCalls);
+
+        item.GeneratePreviewCommand.Execute(null);
+        await Wait.UntilAsync(() => fake.PreviewCalls.Count == 1, "vista previa");
+        Assert.Equal(TimeSpan.Zero, fake.PreviewCalls[0].Cursor);
+
+        item.CursorSeconds = 40;
+        item.GeneratePreviewCommand.Execute(null);
+        await Wait.UntilAsync(() => fake.PreviewCalls.Count == 2, "segunda vista previa");
+        Assert.Equal(TimeSpan.FromSeconds(40), fake.PreviewCalls[1].Cursor);
+    }
+
+    [Fact]
+    public async Task Cursor_clears()
+    {
+        var fake = Samples.NewFake();
+        await using var queue = await Harness.ReadyAsync(fake);
+        var item = await Harness.AddAsync(queue, Samples.Clip);
+        item.GeneratePreviewCommand.Execute(null);
+        await Wait.UntilAsync(() => fake.PreviewCalls.Count == 1, "vista previa");
+        fake.PreviewCalls[0].Complete(SomePreview);
+        await Wait.UntilAsync(() => item.Preview != null, "vista previa lista");
+
+        item.CursorSeconds = 40;
+
+        Assert.Null(item.Preview);
+    }
+
+    [Fact]
+    public async Task Format_keeps_preview()
+    {
+        var fake = Samples.NewFake();
+        await using var queue = await Harness.ReadyAsync(fake);
+        var item = await Harness.AddAsync(queue, Samples.Photo);
+        await Wait.UntilAsync(() => fake.PreviewCalls.Count == 1, "vista previa");
+        fake.PreviewCalls[0].Complete(SomePreview);
+        await Wait.UntilAsync(() => item.Preview != null, "vista previa lista");
+
+        item.SelectedFormat = Pick.Format(item, ImageFormatChoice.Jpg);
+        item.Compression = 50;
+
+        Assert.NotNull(item.Preview);
+    }
+
+    [Fact]
+    public async Task Preview_error()
+    {
+        var fake = Samples.NewFake();
+        await using var queue = await Harness.ReadyAsync(fake);
+        var item = await Harness.AddAsync(queue, Samples.Photo);
+        await Wait.UntilAsync(() => fake.PreviewCalls.Count == 1, "vista previa");
+
+        fake.PreviewCalls[0].Fail(new ServiceException("Vista previa fallida."));
+        await Wait.UntilAsync(() => item.PreviewErrorText != null, "mensaje de error");
+
+        Assert.Equal("Vista previa fallida.", item.PreviewErrorText);
+        Assert.Null(item.PreviewBlockReason);
+        Assert.Null(queue.CannotProcessReason);
+    }
+
+    [Fact]
+    public async Task Preview_limit_text()
+    {
+        var fake = Samples.NewFake();
+        await using var queue = await Harness.ReadyAsync(fake);
+
+        var long1 = await Harness.AddAsync(queue, Samples.Long);
+        Assert.Equal("Vista previa: 5,0 s (máx. 15 % del video)", long1.PreviewLimitText);
+
+        var short1 = await Harness.AddAsync(queue, Samples.Short);
+        Assert.Equal("Vista previa: 3,0 s (máx. 15 % del video)", short1.PreviewLimitText);
+    }
+
+    // ---------- Notifications ----------
+
+    [Fact]
+    public async Task Notifications_go_through_captured_context()
+    {
+        var context = new QueueContext();
+        var fake = Samples.NewFake();
+        QueueViewModel queue;
+        SynchronizationContext.SetSynchronizationContext(context);
+        try
+        {
+            queue = new QueueViewModel(fake, new FakeOutputPlanner(), new FakeSettingsStore(), new FakeShell(),
+                TimeSpan.FromMilliseconds(10));
+        }
+        finally
+        {
+            SynchronizationContext.SetSynchronizationContext(null);
+        }
+        await using (queue)
+        {
+            await queue.AddAsync(new[] { Samples.Clip });
+            var item = queue.Items[0];
+            int raised = 0;
+            item.PropertyChanged += (_, _) => Interlocked.Increment(ref raised);
+
+            await Task.Run(() => { item.DividerPosition = 0.3; });
+
+            Assert.True(context.PostCount > 0);
+            Assert.Equal(0, Volatile.Read(ref raised));
+            context.Pump();
+            Assert.True(Volatile.Read(ref raised) > 0);
+        }
+    }
+}

@@ -35,6 +35,7 @@ internal static class Samples
     public const string Full = @"C:\x\full.mp4";
     public const string Short = @"C:\x\corto.mp4";
     public const string Long = @"C:\x\largo.mp4";
+    public const string Huge = @"C:\x\enorme.mp4";
     public const string Text = @"C:\x\texto.txt";
 
     public static FakeEnhancerService NewFake()
@@ -50,6 +51,7 @@ internal static class Samples
         Add(fake, Video(Full, 1920, 1080, 30, 60));
         Add(fake, Video(Short, 1280, 720, 30, 20));
         Add(fake, Video(Long, 1280, 720, 30, 100));
+        Add(fake, Video(Huge, 5000, 3000, 30, 10));
         return fake;
     }
 
@@ -65,18 +67,17 @@ internal static class Samples
 
 internal static class Harness
 {
-    // Built without a SynchronizationContext, so the view model captures none.
-    // Tests that need one use QueueContext instead.
-    public static MainViewModel Create(FakeEnhancerService fake, Func<string, bool>? exists = null) =>
-        Create(fake, exists, TimeSpan.FromMilliseconds(10));
-
-    public static MainViewModel Create(FakeEnhancerService fake, Func<string, bool>? exists, TimeSpan debounce)
+    // Built without a SynchronizationContext, so the view models capture none.
+    // Tests that need one build the queue under QueueContext instead.
+    public static QueueViewModel Create(FakeEnhancerService fake, FakeOutputPlanner? planner = null,
+        FakeSettingsStore? settings = null, FakeShell? shell = null, TimeSpan? debounce = null)
     {
         var previous = SynchronizationContext.Current;
         SynchronizationContext.SetSynchronizationContext(null);
         try
         {
-            return new MainViewModel(fake, exists ?? (_ => false), debounce);
+            return new QueueViewModel(fake, planner ?? new FakeOutputPlanner(), settings ?? new FakeSettingsStore(),
+                shell ?? new FakeShell(), debounce ?? TimeSpan.FromMilliseconds(10));
         }
         finally
         {
@@ -84,12 +85,41 @@ internal static class Harness
         }
     }
 
-    public static async Task<MainViewModel> ReadyAsync(FakeEnhancerService fake)
+    public static async Task<QueueViewModel> ReadyAsync(FakeEnhancerService fake)
     {
-        var vm = Create(fake);
-        await vm.InitializeAsync();
-        return vm;
+        var queue = Create(fake);
+        await queue.InitializeAsync();
+        return queue;
     }
+
+    // Adds one file and returns its row (probed by the time this returns).
+    public static async Task<QueueItemViewModel> AddAsync(QueueViewModel queue, string path)
+    {
+        await queue.AddAsync(new[] { path });
+        return queue.Items[queue.Items.Count - 1];
+    }
+}
+
+// Shorthand for the option of a row that a test chooses.
+internal static class Pick
+{
+    public static OptionViewModel<ScaleChoice> ScaleFactor(QueueItemViewModel item, double factor) =>
+        item.ScaleOptions.Single(o => o.Value.Kind == ScaleKind.Factor && o.Value.Factor == factor);
+
+    public static OptionViewModel<ScaleChoice> ScaleOf(QueueItemViewModel item, ScaleKind kind) =>
+        item.ScaleOptions.Single(o => o.Value.Kind == kind);
+
+    public static OptionViewModel<int?> Fps(QueueItemViewModel item, int? fps) =>
+        item.FpsOptions.Single(o => o.Value == fps);
+
+    public static OptionViewModel<CodecChoice> Codec(QueueItemViewModel item, CodecChoice codec) =>
+        item.CodecOptions.Single(o => o.Value == codec);
+
+    public static OptionViewModel<ImageFormatChoice> Format(QueueItemViewModel item, ImageFormatChoice format) =>
+        item.FormatOptions.Single(o => o.Value == format);
+
+    public static OptionViewModel<int> Quality(QueueItemViewModel item, int level) =>
+        item.QualityOptions.Single(o => o.Value == level);
 }
 
 // Captures posted work until the test pumps it, to check that notifications go through the captured context.

@@ -1,7 +1,7 @@
 namespace RtxEnhancer.App.ViewModels;
 
 // One choice in a group of options (scale, FPS, codec...). Enabled state, reason and visibility are
-// decided by the MainViewModel.
+// decided by the queue row (QueueItemViewModel).
 public sealed class OptionViewModel<T> : ObservableObject
 {
     private bool _isEnabled = true;

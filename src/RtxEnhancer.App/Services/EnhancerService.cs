@@ -187,7 +187,7 @@ public sealed class EnhancerService : IEnhancerService
         return output.ToString("0.##", CultureInfo.InvariantCulture);
     }
 
-    public string SuggestOutputPath(JobRequest request)
+    public string SuggestOutputName(JobRequest request)
     {
         ArgumentNullException.ThrowIfNull(request);
         MediaInfo media = request.Media;
@@ -205,8 +205,9 @@ public sealed class EnhancerService : IEnhancerService
                     ImageFormatChoice.WebP => Engine.ImageFormat.WebP,
                     _ => FormatOf(media.FormatName),
                 };
+                // Uniqueness inside the batch folder is decided by IOutputPlanner, not here.
                 string image = Engine.OutputNaming.ForImage(media.Path, width, height, ToEngineScale(request.Scale), format);
-                return Engine.OutputNaming.MakeUnique(image);
+                return Path.GetFileName(image);
             }
 
             Engine.ScaleRequest? scale = request.Scale.Kind == ScaleKind.None ? null : ToEngineScale(request.Scale);
@@ -219,7 +220,7 @@ public sealed class EnhancerService : IEnhancerService
                 den = schedule.OutDen;
             }
             string video = Engine.OutputNaming.ForVideo(media.Path, width, height, scale, num, den);
-            return Engine.OutputNaming.MakeUnique(video);
+            return Path.GetFileName(video);
         }
         catch (Engine.EngineException ex)
         {

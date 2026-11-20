@@ -8,7 +8,8 @@ public interface IEnhancerService : IAsyncDisposable
     (int Width, int Height) ComputeSize(MediaInfo media, ScaleChoice scale);
     // Output frame rate for a target, as text ("59.94"), or throws ServiceException with the reason.
     string DescribeTargetFps(MediaInfo media, int targetFps);
-    string SuggestOutputPath(JobRequest request);
+    // File name only (no folder, no uniqueness): "clip_2x_60fps.mp4". The folder comes from the batch.
+    string SuggestOutputName(JobRequest request);
     Task<ProcessResult> ProcessAsync(JobRequest request, IProgress<ProgressInfo> progress, CancellationToken cancel);
     Task<PreviewResult> PreviewAsync(JobRequest request, TimeSpan cursor, CancellationToken cancel);
 }

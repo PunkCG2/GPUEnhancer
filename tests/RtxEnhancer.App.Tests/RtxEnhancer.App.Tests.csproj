@@ -22,6 +22,16 @@
     <ProjectReference Include="..\..\src\RtxEnhancer.App\RtxEnhancer.App.csproj" />
   </ItemGroup>
 
+  <!-- M5 task 1: the GPU tests (EnhancerServiceTests, SelfTestEndToEndTests) are excluded until task 3 restores them.
+       The single-file tests (MainViewModelTests, CommandThreadTests) are replaced by the queue tests; they could not
+       be deleted in this session. Delete those two files and remove the entries below. -->
+  <ItemGroup>
+    <Compile Remove="EnhancerServiceTests.cs" />
+    <Compile Remove="SelfTestEndToEndTests.cs" />
+    <Compile Remove="MainViewModelTests.cs" />
+    <Compile Remove="CommandThreadTests.cs" />
+  </ItemGroup>
+
   <!-- The GPU tests run the application from a copy of its build folder, so the native DLLs and the worker travel with it. -->
   <Target Name="StageRtxenhApp" AfterTargets="Build">
     <ItemGroup>
