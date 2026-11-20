@@ -16,3 +16,6 @@ Release/
 # Salidas de prueba
 tests/media/out/
 spikes/out/
+
+# Medios de prueba del usuario: no se versionan
+tests/media/
