@@ -1,0 +1,18 @@
+# SDK de NVIDIA: nunca al repositorio
+*.zip
+third_party/
+
+# Compilación
+bin/
+obj/
+build/
+x64/
+Debug/
+Release/
+.vs/
+*.user
+*.suo
+
+# Salidas de prueba
+tests/media/out/
+spikes/out/
