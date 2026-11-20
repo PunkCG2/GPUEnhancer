@@ -303,10 +303,11 @@ int main(int argc, char** argv)
     for (int it = 0; it < iters; it++)
     {
         // Timestamps (ms): A at base, B at base+33.333, interpolated frame at base+16.667 (midpoint).
-        const double base = it * 66.666;
+        const char* sc = getenv("FRUC_TSCALE"); const double S = sc ? atof(sc) : 1.0;
+        const double base = it * 66.666 * S;
         const double tsA = base;
-        const double tsB = base + 33.333;
-        const char* fr = getenv("FRUC_FRAC"); const double tsOut = base + 33.333 * (fr ? atof(fr) : 0.5);
+        const double tsB = base + 33.333 * S;
+        const char* fr = getenv("FRUC_FRAC"); const double tsOut = base + 33.333 * S * (fr ? atof(fr) : 0.5);
 
         // Frame A: its output is discarded, we only need the call to succeed and to sync the interp texture.
         upload(render[0].Get(), inA);

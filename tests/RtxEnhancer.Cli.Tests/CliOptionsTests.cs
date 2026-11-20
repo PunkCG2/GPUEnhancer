@@ -174,4 +174,91 @@ public class CliOptionsTests
 
         Assert.Equal(@"C:\x\clip_2x.mp4", path);
     }
+
+    [Theory]
+    [InlineData("60", 60)]
+    [InlineData("120", 120)]
+    public void Fps_values(string value, int expected)
+    {
+        CliOptions o = CliOptions.Parse(new[] { "video", "a.mp4", "--fps", value });
+
+        Assert.Equal(expected, o.Fps);
+    }
+
+    public static TheoryData<string[]> BadFpsArgs => new()
+    {
+        new[] { "video", "a.mp4", "--fps", "90" },
+        new[] { "video", "a.mp4", "--fps", "abc" },
+        new[] { "video", "a.mp4", "--fps", "0" },
+        new[] { "video", "a.mp4", "--fps", "59.94" },
+    };
+
+    [Theory]
+    [MemberData(nameof(BadFpsArgs))]
+    public void Fps_bad_values(string[] args)
+    {
+        Assert.Throws<UsageException>(() => CliOptions.Parse(args));
+    }
+
+    [Fact]
+    public void Order_values()
+    {
+        CliOptions upscale = CliOptions.Parse(new[] { "video", "a.mp4", "--fps", "60", "--order", "upscale-first" });
+        CliOptions interp = CliOptions.Parse(new[] { "video", "a.mp4", "--fps", "60" });
+
+        Assert.Equal(FrameOrder.UpscaleFirst, upscale.Order);
+        Assert.Equal(FrameOrder.InterpolateFirst, interp.Order);
+        Assert.Throws<UsageException>(() =>
+            CliOptions.Parse(new[] { "video", "a.mp4", "--fps", "60", "--order", "bad" }));
+    }
+
+    [Fact]
+    public void Order_needs_fps()
+    {
+        Assert.Throws<UsageException>(() =>
+            CliOptions.Parse(new[] { "video", "a.mp4", "--order", "interp-first" }));
+    }
+
+    [Fact]
+    public void No_upscale_means_null_scale()
+    {
+        CliOptions o = CliOptions.Parse(new[] { "video", "a.mp4", "--fps", "60", "--no-upscale" });
+
+        Assert.Null(o.Scale);
+        Assert.True(o.NoUpscale);
+        Assert.Equal(60, o.Fps);
+    }
+
+    public static TheoryData<string[]> BadNoUpscaleArgs => new()
+    {
+        new[] { "video", "a.mp4", "--fps", "60", "--no-upscale", "--scale", "2" },
+        new[] { "video", "a.mp4", "--fps", "60", "--no-upscale", "--size", "100x100" },
+        new[] { "video", "a.mp4", "--fps", "60", "--no-upscale", "--quality", "3" },
+        new[] { "video", "a.mp4", "--no-upscale" },
+    };
+
+    [Theory]
+    [MemberData(nameof(BadNoUpscaleArgs))]
+    public void No_upscale_conflicts(string[] args)
+    {
+        Assert.Throws<UsageException>(() => CliOptions.Parse(args));
+    }
+
+    [Fact]
+    public void Fps_is_video_only()
+    {
+        Assert.Throws<UsageException>(() => CliOptions.Parse(new[] { "image", "a.png", "--fps", "60" }));
+        Assert.Throws<UsageException>(() => CliOptions.Parse(new[] { "image", "a.png", "--no-upscale" }));
+    }
+
+    [Fact]
+    public void Default_names_with_fps()
+    {
+        Assert.Equal(@"C:\x\clip_2x_60fps.mp4",
+            CliOptions.DefaultVideoOutputPath(@"C:\x\clip.mp4", 1280, 720, new ScaleRequest.Factor(2), (60, 1)));
+        Assert.Equal(@"C:\x\clip_120fps.mp4",
+            CliOptions.DefaultVideoOutputPath(@"C:\x\clip.mp4", 640, 360, null, (120, 1)));
+        Assert.Equal(@"C:\x\clip_2x_59.94fps.mp4",
+            CliOptions.DefaultVideoOutputPath(@"C:\x\clip.mp4", 1280, 720, new ScaleRequest.Factor(2), (60000, 1001)));
+    }
 }

@@ -21,16 +21,22 @@ internal static class Program
                        [--quality 1-4] [--format same|png|jpg|webp] [--compression 1-100] [--overwrite]
           rtxenh video <entrada> [-o <salida.mp4>] [--scale 1|1.5|2|3|4 | --size <ancho>x<alto>]
                        [--quality 1-4] [--codec hevc|h264] [--start <segundos>] [--duration <segundos>] [--overwrite]
+                       [--fps 60|120] [--order interp-first|upscale-first] [--no-upscale]
           rtxenh probe <entrada>
 
         Valores por defecto: image --scale 2, --quality 4, --format same, --compression 92;
-                             video --scale 2, --quality 4, --codec hevc.
+                             video --scale 2, --quality 4, --codec hevc, --order interp-first.
         """;
 
     private static int Main(string[] args)
     {
-        Console.OutputEncoding = new UTF8Encoding(encoderShouldEmitUTF8Identifier: false);
         NativeLibrary.SetDllImportResolver(typeof(ImageIo).Assembly, ResolveNative);
+
+        // The worker's stdout carries protocol bytes only, so it skips the console setup below.
+        if (args.Length > 0 && args[0] == "fruc-worker")
+            return RunFrucWorker(args);
+
+        Console.OutputEncoding = new UTF8Encoding(encoderShouldEmitUTF8Identifier: false);
 
         using var cancel = new CancellationTokenSource();
         Console.CancelKeyPress += (_, e) =>
@@ -86,9 +92,49 @@ internal static class Program
         Console.WriteLine("Driver: " + caps.DriverMajor.ToString(CultureInfo.InvariantCulture) + "."
                           + caps.DriverMinor.ToString("00", CultureInfo.InvariantCulture));
         Console.WriteLine("VSR: " + (caps.VsrAvailable ? "disponible" : "no disponible"));
-        Console.WriteLine("FRUC: " + (caps.FrucAvailable ? "disponible" : "no disponible"));
+        string fruc = FrucLaneInterpolator.IsAvailable(FrucWorker(), out string reason)
+            ? "disponible"
+            : $"no disponible ({reason})";
+        Console.WriteLine("FRUC: " + fruc);
         Console.WriteLine("ffmpeg: " + FindFfmpeg());
         return ExitOk;
+    }
+
+    // The FRUC lane processes are this same executable started with 'fruc-worker'.
+    private static WorkerCommand FrucWorker() =>
+        new(Path.Combine(AppContext.BaseDirectory, "rtxenh.exe"), ["fruc-worker"]);
+
+    // Lane process of the FRUC interpolation: binary protocol on stdin/stdout, diagnostics on stderr only.
+    // 'fruc-worker --probe' creates and destroys one 640x360 instance and exits 0, or exits 1 with the reason.
+    private static int RunFrucWorker(string[] args)
+    {
+        bool probe = args.Length == 2 && args[1] == "--probe";
+        if (args.Length > 1 && !probe)
+        {
+            Console.Error.WriteLine("Error: opción desconocida para fruc-worker: '" + args[1] + "'.");
+            return ExitUsage;
+        }
+
+        try
+        {
+            using var core = new NativeCore(AppContext.BaseDirectory);
+            if (probe)
+            {
+                using IFruc probeInstance = core.CreateFruc(640, 360, PixelFormat.Nv12,
+                    new ColorSpace(ColorMatrix.Bt709, FullRange: false));
+                return ExitOk;
+            }
+
+            using Stream input = Console.OpenStandardInput();
+            using Stream output = Console.OpenStandardOutput();
+            return FrucWorkerHost.Run(input, output,
+                (width, height, format, colorSpace) => core.CreateFruc(width, height, format, colorSpace));
+        }
+        catch (Exception ex)
+        {
+            Console.Error.WriteLine("Error: " + ex.Message);
+            return ExitFailure;
+        }
     }
 
     private static string FindFfmpeg()
@@ -111,7 +157,7 @@ internal static class Program
 
         string output = options.Output ?? DefaultOutput(input, options, caps);
 
-        var job = new ImageJob(input, output, options.Scale, options.Quality,
+        var job = new ImageJob(input, output, options.Scale!, options.Quality,
             options.Format, options.Compression, options.Overwrite);
         ImageResult result = new ImageProcessor(core).Process(job, cancel);
 
@@ -125,9 +171,9 @@ internal static class Program
     {
         ImageInfo info = ImageIo.Probe(input);
         ImageFormat format = options.Format ?? info.Format;
-        (int width, int height) = SizeCalculator.Compute(info.Width, info.Height, options.Scale,
+        (int width, int height) = SizeCalculator.Compute(info.Width, info.Height, options.Scale!,
             caps.VsrMaxScale, caps.MaxDimension, requireEven: false);
-        return CliOptions.DefaultOutputPath(input, width, height, options.Scale, format);
+        return CliOptions.DefaultOutputPath(input, width, height, options.Scale!, format);
     }
 
     private static int RunVideo(CliOptions options, CancellationToken cancel)
@@ -139,8 +185,9 @@ internal static class Program
         VideoInfo info = VideoProbe.Probe(input, cancel);
         string output = options.Output ?? DefaultVideoOutput(input, info, options, caps);
 
+        WorkerCommand? worker = options.Fps is null ? null : FrucWorker();
         var job = new VideoJob(input, output, options.Scale, options.Quality, options.Codec,
-            options.Start, options.Duration, options.Overwrite);
+            options.Start, options.Duration, options.Overwrite, options.Fps, options.Order, worker);
         using var progress = new VideoProgressWriter();
         VideoResult result = new FfmpegPipePipeline(core).Run(job, progress, cancel);
         progress.Finish();
@@ -149,6 +196,14 @@ internal static class Program
             Console.WriteLine($"Aviso: fotogramas por segundo variables; se normalizó a {info.FpsNum.ToString(CultureInfo.InvariantCulture)}/{info.FpsDen.ToString(CultureInfo.InvariantCulture)}.");
         if (result.AudioReencoded)
             Console.WriteLine("Aviso: el audio se recodificó a AAC.");
+        if (options.Fps is not null)
+        {
+            Console.WriteLine(string.Create(CultureInfo.InvariantCulture,
+                $"Fotogramas interpolados: {result.InterpolatedFrames} ({result.RepeatedFrames} repetidos por baja confianza)"));
+            // More than 10 % of the interpolated frames repeated: the material is probably not suited to FRUC.
+            if (result.InterpolatedFrames > 0 && result.RepeatedFrames * 10 > result.InterpolatedFrames)
+                Console.WriteLine("Aviso: FRUC repitió muchos fotogramas; el movimiento puede verse menos fluido en este material.");
+        }
 
         double seconds = result.Elapsed.TotalSeconds;
         double fps = seconds > 0 ? result.Frames / seconds : 0;
@@ -163,9 +218,20 @@ internal static class Program
     {
         int inWidth = info.Width - info.Width % 2;
         int inHeight = info.Height - info.Height % 2;
-        (int width, int height) = SizeCalculator.Compute(inWidth, inHeight, options.Scale,
-            caps.VsrMaxScale, caps.MaxDimension, requireEven: true);
-        return CliOptions.DefaultVideoOutputPath(input, width, height, options.Scale);
+        int width = inWidth;
+        int height = inHeight;
+        if (options.Scale is { } scale)
+            (width, height) = SizeCalculator.Compute(inWidth, inHeight, scale,
+                caps.VsrMaxScale, caps.MaxDimension, requireEven: true);
+
+        // The rate label is the one the schedule produces; a source already at the target fails here with the same message.
+        (int Num, int Den)? rate = null;
+        if (options.Fps is { } fps)
+        {
+            FrameSchedule schedule = FrameSchedule.Create(info.FpsNum, info.FpsDen, fps);
+            rate = (schedule.OutNum, schedule.OutDen);
+        }
+        return CliOptions.DefaultVideoOutputPath(input, width, height, options.Scale, rate);
     }
 
     private static int RunProbe(CliOptions options, CancellationToken cancel)

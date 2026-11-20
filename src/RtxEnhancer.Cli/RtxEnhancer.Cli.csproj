@@ -32,4 +32,13 @@
     <Content Include="$(NativeBuildDir)nvngx_vsr.dll" Link="nvngx_vsr.dll" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
 
+  <!-- FRUC runtime, next to rtxenh.exe: the native core loads these from the executable folder. Missing files do not
+       fail the build; 'rtxenh info' then reports FRUC as not available. -->
+  <ItemGroup>
+    <Content Include="$(NativeBuildDir)NvOFFRUC.dll" Link="NvOFFRUC.dll" CopyToOutputDirectory="PreserveNewest"
+             Condition="Exists('$(NativeBuildDir)NvOFFRUC.dll')" />
+    <Content Include="$(NativeBuildDir)cudart64_110.dll" Link="cudart64_110.dll" CopyToOutputDirectory="PreserveNewest"
+             Condition="Exists('$(NativeBuildDir)cudart64_110.dll')" />
+  </ItemGroup>
+
 </Project>

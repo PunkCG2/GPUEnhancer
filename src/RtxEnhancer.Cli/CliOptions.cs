@@ -6,16 +6,19 @@ namespace RtxEnhancer.Cli;
 /// Wrong or contradictory command line. The message is shown to the user in Spanish; the exit code is 2.
 public sealed class UsageException(string message) : Exception(message);
 
-public sealed record CliOptions(string Command, string? Input, string? Output, ScaleRequest Scale,
+// Scale is null only with --no-upscale (video); image always has one.
+public sealed record CliOptions(string Command, string? Input, string? Output, ScaleRequest? Scale,
     int Quality, ImageFormat? Format, int Compression, bool Overwrite,
-    VideoCodec Codec = VideoCodec.Hevc, TimeSpan? Start = null, TimeSpan? Duration = null)
+    VideoCodec Codec = VideoCodec.Hevc, TimeSpan? Start = null, TimeSpan? Duration = null,
+    int? Fps = null, FrameOrder Order = FrameOrder.InterpolateFirst, bool NoUpscale = false)
 {
     private static readonly double[] AllowedScales = [1, 1.5, 2, 3, 4];
+    private static readonly int[] AllowedFps = [60, 120];
 
     // Options shared by 'image' and 'video'.
     private static readonly string[] SharedOptions = ["-o", "--scale", "--size", "--quality", "--overwrite"];
     private static readonly string[] ImageOnlyOptions = ["--format", "--compression"];
-    private static readonly string[] VideoOnlyOptions = ["--codec", "--start", "--duration"];
+    private static readonly string[] VideoOnlyOptions = ["--codec", "--start", "--duration", "--fps", "--order", "--no-upscale"];
 
     // Parses the arguments after the executable. Throws UsageException on any invalid or contradictory argument.
     public static CliOptions Parse(string[] args)
@@ -51,26 +54,38 @@ public sealed record CliOptions(string Command, string? Input, string? Output, S
         return WithLabel(input, outWidth, outHeight, scale, extension);
     }
 
-    // Default video output name: always MP4, same label rules as the images.
-    public static string DefaultVideoOutputPath(string input, int outWidth, int outHeight, ScaleRequest scale)
+    // Default video output name: always MP4, same label rules as the images. rate is the output frame rate
+    // when frames are interpolated (label "60fps", "59.94fps"); scale is null with --no-upscale.
+    public static string DefaultVideoOutputPath(string input, int outWidth, int outHeight, ScaleRequest? scale,
+        (int Num, int Den)? rate = null)
     {
         ArgumentNullException.ThrowIfNull(input);
-        return WithLabel(input, outWidth, outHeight, scale, "mp4");
+        return WithLabel(input, outWidth, outHeight, scale, "mp4", rate);
     }
 
-    private static string WithLabel(string input, int outWidth, int outHeight, ScaleRequest scale, string extension)
+    private static string WithLabel(string input, int outWidth, int outHeight, ScaleRequest? scale, string extension,
+        (int Num, int Den)? rate = null)
     {
-        ArgumentNullException.ThrowIfNull(scale);
-
-        string label = scale switch
+        var parts = new List<string>();
+        if (scale is not null)
         {
-            ScaleRequest.Factor f => f.Value.ToString("0.###", CultureInfo.InvariantCulture) + "x",
-            ScaleRequest.Exact => $"{outWidth.ToString(CultureInfo.InvariantCulture)}x{outHeight.ToString(CultureInfo.InvariantCulture)}",
-            _ => throw new UsageException("Tipo de escala no admitido."),
-        };
+            parts.Add(scale switch
+            {
+                ScaleRequest.Factor f => f.Value.ToString("0.###", CultureInfo.InvariantCulture) + "x",
+                ScaleRequest.Exact => $"{outWidth.ToString(CultureInfo.InvariantCulture)}x{outHeight.ToString(CultureInfo.InvariantCulture)}",
+                _ => throw new UsageException("Tipo de escala no admitido."),
+            });
+        }
+        if (rate is { } r)
+        {
+            double fps = r.Num / (double)r.Den;
+            parts.Add(fps.ToString("0.##", CultureInfo.InvariantCulture) + "fps");
+        }
+        if (parts.Count == 0)
+            throw new UsageException("Nada que hacer: indique una escala o unos fotogramas por segundo.");
 
         string folder = Path.GetDirectoryName(input) ?? "";
-        string name = Path.GetFileNameWithoutExtension(input) + "_" + label + "." + extension;
+        string name = Path.GetFileNameWithoutExtension(input) + "_" + string.Join("_", parts) + "." + extension;
         return Path.Combine(folder, name);
     }
 
@@ -113,6 +128,9 @@ public sealed record CliOptions(string Command, string? Input, string? Output, S
         VideoCodec codec = VideoCodec.Hevc;
         TimeSpan? start = null;
         TimeSpan? duration = null;
+        int? fps = null;
+        FrameOrder order = FrameOrder.InterpolateFirst;
+        bool noUpscale = false;
 
         var seen = new HashSet<string>(StringComparer.Ordinal);
 
@@ -173,6 +191,15 @@ public sealed record CliOptions(string Command, string? Input, string? Output, S
                     duration = ParseSeconds(NextValue(args, ref i, arg), allowZero: false,
                         "La duración debe ser un número de segundos mayor que 0.");
                     break;
+                case "--fps":
+                    fps = ParseFps(NextValue(args, ref i, arg));
+                    break;
+                case "--order":
+                    order = ParseOrder(NextValue(args, ref i, arg));
+                    break;
+                case "--no-upscale":
+                    noUpscale = true;
+                    break;
             }
         }
 
@@ -180,10 +207,35 @@ public sealed record CliOptions(string Command, string? Input, string? Output, S
             throw new UsageException(video ? "Falta el video de entrada." : "Falta la imagen de entrada.");
         if (scale is not null && size is not null)
             throw new UsageException("--scale y --size son excluyentes; use solo una.");
+        if (seen.Contains("--order") && fps is null)
+            throw new UsageException("La opción '--order' necesita '--fps'.");
+        if (noUpscale)
+        {
+            if (fps is null)
+                throw new UsageException("La opción '--no-upscale' necesita '--fps'.");
+            if (seen.Contains("--scale") || seen.Contains("--size") || seen.Contains("--quality"))
+                throw new UsageException("La opción '--no-upscale' no se combina con '--scale', '--size' ni '--quality'.");
+        }
 
-        return new CliOptions(command, input, output, size ?? scale ?? new ScaleRequest.Factor(2),
-            quality, format, compression, overwrite, codec, start, duration);
+        ScaleRequest? effectiveScale = noUpscale ? null : size ?? scale ?? new ScaleRequest.Factor(2);
+        return new CliOptions(command, input, output, effectiveScale,
+            quality, format, compression, overwrite, codec, start, duration, fps, order, noUpscale);
     }
+
+    private static int ParseFps(string text)
+    {
+        if (!int.TryParse(text, NumberStyles.None, CultureInfo.InvariantCulture, out int value)
+            || Array.IndexOf(AllowedFps, value) < 0)
+            throw new UsageException("Los fotogramas por segundo deben ser 60 o 120.");
+        return value;
+    }
+
+    private static FrameOrder ParseOrder(string text) => text.ToLowerInvariant() switch
+    {
+        "interp-first" => FrameOrder.InterpolateFirst,
+        "upscale-first" => FrameOrder.UpscaleFirst,
+        _ => throw new UsageException("El orden debe ser interp-first o upscale-first."),
+    };
 
     private static string NextValue(string[] args, ref int i, string flag)
     {
