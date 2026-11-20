@@ -292,3 +292,16 @@ Aprobadas por el usuario al cerrar M0. Donde contradigan el texto anterior, **ma
 9. **Transporte en la tubería (5.4):** en M2 se evalúa NV12 en lugar de RGBA entre ffmpeg y el motor. En 4K la tubería RGBA se queda en ≈ 13 fps.
 10. **Requisitos mínimos:** GPU RTX serie 20 o posterior, driver 550.58 o posterior, Windows 10 1703 o posterior.
 11. **`rtxenh.h` congelado** significa: desde M1 solo se añade (funciones y campos al final de estructuras con `struct_size`); no se cambia ni se quita lo existente. La parte de FRUC se añade en M3.
+
+## 11. Enmiendas tras M3 (2026-11-20)
+
+Datos de respaldo en `docs/m3-cierre.md`. Donde contradigan el texto anterior, manda esta sección.
+
+1. **Una instancia de FRUC por proceso.** Dos en el mismo proceso no funcionan. La interpolación usa procesos auxiliares ("carriles"), uno por cada fotograma interpolado que puede caer dentro de un mismo par de fotogramas reales. El auxiliar es `rtxenh.exe fruc-worker`; la app WPF debe distribuir ese ejecutable junto al suyo.
+2. **Todo fotograma interpolado sale de dos fotogramas reales**, nunca de otro interpolado.
+3. **Tasa de salida:** si la fuente multiplicada por un entero cae a menos del 0,2 % del objetivo, se usa ese múltiplo exacto (29,97 → 59,94 y 119,88) y se conservan todos los fotogramas originales. Si no (24 o 25 → 60), se usa el objetivo exacto.
+4. **Añadir fotogramas sin escalar** es una función propia (`--no-upscale`): la interfaz debe permitir FPS sin VSR.
+5. **Orden por defecto:** interpolar primero. Pendiente de confirmación visual del usuario.
+6. **Fuente que ya alcanza el objetivo:** se rechaza antes de empezar; en la interfaz, la opción aparece desactivada con su motivo.
+7. **Aviso de repeticiones:** cuando FRUC repite más del 10 % de los fotogramas interpolados.
+8. **`rtxenh.dll` nativo y nombre del ejecutable:** la consola carga el nativo desde la subcarpeta `native\` porque su ensamblado administrado también se llama `rtxenh.dll`.
