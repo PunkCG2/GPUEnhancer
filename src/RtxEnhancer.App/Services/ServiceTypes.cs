@@ -1,0 +1,32 @@
+namespace RtxEnhancer.App.Services;
+
+public enum MediaKind { Image, Video }
+
+public enum ImageFormatChoice { Same, Png, Jpg, WebP }
+
+public enum CodecChoice { Hevc, H264 }
+
+public enum ScaleKind { Factor, Exact, None }
+
+public sealed record ScaleChoice(ScaleKind Kind, double Factor = 1, int Width = 0, int Height = 0);
+
+public sealed record StartupInfo(string GpuName, string Driver, bool VsrAvailable, string? VsrReason,
+    bool FrucAvailable, string? FrucReason, double MaxScale, int MaxDimension);
+
+public sealed record MediaInfo(MediaKind Kind, string Path, int Width, int Height, long FileBytes,
+    string FormatName,                       // "PNG", "JPG", "WebP", or the video codec ("H.264")
+    bool HasAlpha,                           // images
+    double Fps, bool IsVariableFps, TimeSpan Duration, long Frames, string? AudioCodec);   // video
+
+public sealed record JobRequest(MediaInfo Media, string OutputPath, ScaleChoice Scale, int Quality,
+    ImageFormatChoice ImageFormat, int Compression, CodecChoice Codec, int? TargetFps, bool Overwrite);
+
+public readonly record struct ProgressInfo(long Done, long Total, double FramesPerSecond, TimeSpan Elapsed);
+
+public sealed record ProcessResult(string OutputPath, int Width, int Height, TimeSpan Elapsed,
+    long InterpolatedFrames, long RepeatedFrames, IReadOnlyList<string> Notices);
+
+public sealed record PreviewResult(string OriginalPath, string ProcessedPath, bool IsVideo,
+    TimeSpan Start, TimeSpan Length);
+
+public sealed class ServiceException(string message) : Exception(message);

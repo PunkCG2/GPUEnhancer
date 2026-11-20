@@ -1,0 +1,10 @@
+<Window x:Class="RtxEnhancer.App.MainWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="RTX Enhancer"
+        Width="1180" Height="740"
+        MinWidth="960" MinHeight="620">
+    <Grid>
+        <TextBlock Text="RTX Enhancer" HorizontalAlignment="Center" VerticalAlignment="Center" FontSize="24"/>
+    </Grid>
+</Window>

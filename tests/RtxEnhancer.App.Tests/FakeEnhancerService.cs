@@ -1,0 +1,238 @@
+using System.Globalization;
+using RtxEnhancer.App.Services;
+
+namespace RtxEnhancer.App.Tests;
+
+// Fake of IEnhancerService. Applies the same size and fps rules as the real service
+// (see plan Task 2). Process and preview calls are recorded and completed by the test.
+public sealed class FakeEnhancerService : IEnhancerService
+{
+    private readonly object _gate = new();
+    private readonly List<ProcessCall> _processCalls = new();
+    private readonly List<PreviewCall> _previewCalls = new();
+
+    public StartupInfo Startup { get; set; } =
+        new("RTX 5070 Ti", "571.00", true, null, true, null, 4, 16384);
+
+    public Exception? InitializeException { get; set; }
+
+    // Medios que ProbeAsync devuelve, por ruta. Cualquier otra ruta lanza ServiceException.
+    public Dictionary<string, MediaInfo> Files { get; } = new(StringComparer.OrdinalIgnoreCase);
+
+    // When true, PreviewAsync ignores its cancellation token and only completes when the test says so.
+    public bool StubbornPreview { get; set; }
+
+    public int DisposeCount { get; private set; }
+
+    public List<string> ProbedPaths { get; } = new();
+
+    public IReadOnlyList<ProcessCall> ProcessCalls
+    {
+        get { lock (_gate) return _processCalls.ToArray(); }
+    }
+
+    public IReadOnlyList<PreviewCall> PreviewCalls
+    {
+        get { lock (_gate) return _previewCalls.ToArray(); }
+    }
+
+    public Task<StartupInfo> InitializeAsync(CancellationToken cancel)
+    {
+        if (InitializeException is { } error)
+        {
+            return Task.FromException<StartupInfo>(error);
+        }
+        return Task.FromResult(Startup);
+    }
+
+    public Task<MediaInfo> ProbeAsync(string path, CancellationToken cancel)
+    {
+        lock (_gate) ProbedPaths.Add(path);
+        if (Files.TryGetValue(path, out var media))
+        {
+            return Task.FromResult(media);
+        }
+        return Task.FromException<MediaInfo>(
+            new ServiceException("El archivo no es una imagen ni un video admitido."));
+    }
+
+    public (int Width, int Height) ComputeSize(MediaInfo media, ScaleChoice scale)
+    {
+        int width;
+        int height;
+        switch (scale.Kind)
+        {
+            case ScaleKind.None:
+                width = Even(media, media.Width);
+                height = Even(media, media.Height);
+                break;
+
+            case ScaleKind.Factor:
+                if (scale.Factor < 1)
+                {
+                    throw new ServiceException("El tamaño es menor que el original.");
+                }
+                if (scale.Factor > Startup.MaxScale)
+                {
+                    throw new ServiceException($"El factor máximo es {Startup.MaxScale.ToString(CultureInfo.InvariantCulture)}x.");
+                }
+                width = Even(media, (int)Math.Round(media.Width * scale.Factor, MidpointRounding.AwayFromZero));
+                height = Even(media, (int)Math.Round(media.Height * scale.Factor, MidpointRounding.AwayFromZero));
+                break;
+
+            case ScaleKind.Exact:
+                // Fit inside the requested box, keeping the aspect of the source.
+                double fit = Math.Min((double)scale.Width / media.Width, (double)scale.Height / media.Height);
+                if (fit < 1)
+                {
+                    throw new ServiceException("El tamaño pedido es menor que el original.");
+                }
+                if (fit > Startup.MaxScale)
+                {
+                    throw new ServiceException($"El tamaño pedido supera {Startup.MaxScale.ToString(CultureInfo.InvariantCulture)}x el original.");
+                }
+                width = Even(media, (int)Math.Round(media.Width * fit, MidpointRounding.AwayFromZero));
+                height = Even(media, (int)Math.Round(media.Height * fit, MidpointRounding.AwayFromZero));
+                break;
+
+            default:
+                throw new ServiceException("Escala desconocida.");
+        }
+
+        if (width > Startup.MaxDimension || height > Startup.MaxDimension)
+        {
+            throw new ServiceException($"La dimensión máxima es {Startup.MaxDimension} píxeles por lado.");
+        }
+        return (width, height);
+    }
+
+    public string DescribeTargetFps(MediaInfo media, int targetFps)
+    {
+        if (media.Kind != MediaKind.Video)
+        {
+            throw new ServiceException("Las imágenes no tienen fotogramas.");
+        }
+        if (media.Fps >= targetFps - 1e-9)
+        {
+            throw new ServiceException(
+                $"El video ya tiene {media.Fps.ToString("0.##", CultureInfo.InvariantCulture)} fps; no hace falta añadir fotogramas.");
+        }
+        int multiple = (int)Math.Round(targetFps / media.Fps, MidpointRounding.AwayFromZero);
+        double output = media.Fps * multiple;
+        if (multiple >= 1 && Math.Abs(output - targetFps) / targetFps < 0.002)
+        {
+            return output.ToString("0.##", CultureInfo.InvariantCulture);
+        }
+        return targetFps.ToString(CultureInfo.InvariantCulture);
+    }
+
+    public string SuggestOutputPath(JobRequest request)
+    {
+        var media = request.Media;
+        string directory = Path.GetDirectoryName(media.Path) ?? string.Empty;
+        string name = Path.GetFileNameWithoutExtension(media.Path);
+
+        var parts = new List<string>();
+        switch (request.Scale.Kind)
+        {
+            case ScaleKind.Factor:
+                parts.Add(request.Scale.Factor.ToString("0.##", CultureInfo.InvariantCulture) + "x");
+                break;
+            case ScaleKind.Exact:
+                parts.Add($"{request.Scale.Width}x{request.Scale.Height}");
+                break;
+        }
+        if (request.TargetFps is { } fps)
+        {
+            parts.Add($"{fps}fps");
+        }
+        string label = string.Join("_", parts);
+        string stem = label.Length == 0 ? name : $"{name}_{label}";
+
+        string extension = media.Kind == MediaKind.Video ? "mp4" : request.ImageFormat switch
+        {
+            ImageFormatChoice.Png => "png",
+            ImageFormatChoice.Jpg => "jpg",
+            ImageFormatChoice.WebP => "webp",
+            _ => Path.GetExtension(media.Path).TrimStart('.'),
+        };
+        return Path.Combine(directory, $"{stem}.{extension}");
+    }
+
+    public Task<ProcessResult> ProcessAsync(JobRequest request, IProgress<ProgressInfo> progress, CancellationToken cancel)
+    {
+        var call = new ProcessCall(request, progress, cancel);
+        lock (_gate) _processCalls.Add(call);
+        cancel.Register(() => call.Completion.TrySetCanceled(cancel));
+        return call.Completion.Task;
+    }
+
+    public Task<PreviewResult> PreviewAsync(JobRequest request, TimeSpan cursor, CancellationToken cancel)
+    {
+        var call = new PreviewCall(request, cursor, cancel);
+        lock (_gate) _previewCalls.Add(call);
+        if (!StubbornPreview)
+        {
+            cancel.Register(() => call.Completion.TrySetCanceled(cancel));
+        }
+        return call.Completion.Task;
+    }
+
+    public ValueTask DisposeAsync()
+    {
+        DisposeCount++;
+        return ValueTask.CompletedTask;
+    }
+
+    private static int Even(MediaInfo media, int value)
+    {
+        if (media.Kind != MediaKind.Video)
+        {
+            return value;
+        }
+        return Math.Max(2, value - value % 2);
+    }
+
+    public sealed class ProcessCall
+    {
+        internal ProcessCall(JobRequest request, IProgress<ProgressInfo> progress, CancellationToken token)
+        {
+            Request = request;
+            Progress = progress;
+            Token = token;
+        }
+
+        public JobRequest Request { get; }
+        public IProgress<ProgressInfo> Progress { get; }
+        public CancellationToken Token { get; }
+        public TaskCompletionSource<ProcessResult> Completion { get; } =
+            new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        public void Report(long done, long total, double framesPerSecond) =>
+            Progress.Report(new ProgressInfo(done, total, framesPerSecond, TimeSpan.Zero));
+
+        public void Complete(ProcessResult result) => Completion.TrySetResult(result);
+
+        public void Fail(Exception error) => Completion.TrySetException(error);
+    }
+
+    public sealed class PreviewCall
+    {
+        internal PreviewCall(JobRequest request, TimeSpan cursor, CancellationToken token)
+        {
+            Request = request;
+            Cursor = cursor;
+            Token = token;
+        }
+
+        public JobRequest Request { get; }
+        public TimeSpan Cursor { get; }
+        public CancellationToken Token { get; }
+        public TaskCompletionSource<PreviewResult> Completion { get; } =
+            new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        public void Complete(PreviewResult result) => Completion.TrySetResult(result);
+
+        public void Fail(Exception error) => Completion.TrySetException(error);
+    }
+}
