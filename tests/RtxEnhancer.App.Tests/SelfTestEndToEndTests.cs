@@ -61,60 +61,100 @@ public sealed class SelfTestEndToEndTests
     }
 
     [Fact]
-    public async Task Selftest_image()
+    public async Task Batch_mixed_image_and_video()
     {
         using var media = new AppMedia();
-        string output = Path.Combine(media.Dir, "salida.png");
+        string batch = Path.Combine(media.Dir, "lote");
 
-        RunResult r = await RunAsync(media.Photo, output);
-
-        Assert.Equal(0, r.ExitCode);
-        Assert.True(File.Exists(output), r.Stdout + r.Stderr);
-        MediaInfo written = await ProbeAsync(output);
-        Assert.Equal((1280, 720), (written.Width, written.Height));
-    }
-
-    [Fact]
-    public async Task Selftest_video_2x()
-    {
-        using var media = new AppMedia();
-        string output = Path.Combine(media.Dir, "salida.mp4");
-
-        RunResult r = await RunAsync(media.Basic, output, "--scale", "2");
+        RunResult r = await RunAsync("--out", batch, media.Photo, media.Basic, "--scale", "2");
 
         Assert.Equal(0, r.ExitCode);
-        Assert.True(File.Exists(output), r.Stdout + r.Stderr);
-        Engine.VideoInfo info = Engine.VideoProbe.Probe(output);
+        string image = Path.Combine(batch, "Img", "foto_2x.png");
+        Assert.True(File.Exists(image), r.Stdout + r.Stderr);
+        Assert.Equal((1280, 720), await SizeAsync(image));
+
+        string[] videos = Directory.GetFiles(Path.Combine(batch, "Video"));
+        Assert.Single(videos);
+        Engine.VideoInfo info = Engine.VideoProbe.Probe(videos[0]);
         Assert.Equal((640, 480), (info.Width, info.Height));
         Assert.True(info.HasAudio);
+        Assert.Contains("Listo: " + image, r.Stdout);
     }
 
     [Fact]
-    public async Task Selftest_video_fps()
+    public async Task Batch_same_names_from_two_folders()
     {
         using var media = new AppMedia();
-        string output = Path.Combine(media.Dir, "salida60.mp4");
+        string second = Path.Combine(media.Dir, "b");
+        Directory.CreateDirectory(second);
+        File.Copy(media.Photo, Path.Combine(second, "foto.png"));
+        string batch = Path.Combine(media.Dir, "lote");
 
-        RunResult r = await RunAsync(media.Smooth, output, "--fps", "60", "--scale", "none");
+        RunResult r = await RunAsync("--out", batch, media.Photo, Path.Combine(second, "foto.png"));
 
         Assert.Equal(0, r.ExitCode);
-        Assert.True(File.Exists(output), r.Stdout + r.Stderr);
-        Engine.VideoInfo info = Engine.VideoProbe.Probe(output);
+        Assert.True(File.Exists(Path.Combine(batch, "Img", "foto_2x.png")), r.Stdout + r.Stderr);
+        Assert.True(File.Exists(Path.Combine(batch, "Img", "foto_2x (2).png")), r.Stdout + r.Stderr);
+    }
+
+    [Fact]
+    public async Task Batch_one_bad_file_does_not_stop_the_rest()
+    {
+        using var media = new AppMedia();
+        string batch = Path.Combine(media.Dir, "lote");
+
+        RunResult r = await RunAsync("--out", batch, media.Photo, media.NotMedia, media.Basic);
+
+        Assert.Equal(1, r.ExitCode);
+        Assert.Contains("Error: " + Path.GetFileName(media.NotMedia) + ": ", r.Stdout);
+        Assert.Equal(2, CountLines(r.Stdout, "Listo: "));
+        Assert.True(File.Exists(Path.Combine(batch, "Img", "foto_2x.png")), r.Stdout + r.Stderr);
+        Assert.Single(Directory.GetFiles(Path.Combine(batch, "Video")));
+    }
+
+    [Fact]
+    public async Task Batch_fps_60_without_scale()
+    {
+        using var media = new AppMedia();
+        string batch = Path.Combine(media.Dir, "lote");
+
+        RunResult r = await RunAsync("--out", batch, media.Smooth, "--fps", "60", "--scale", "none");
+
+        Assert.Equal(0, r.ExitCode);
+        string[] videos = Directory.GetFiles(Path.Combine(batch, "Video"));
+        Assert.Single(videos);
+        Engine.VideoInfo info = Engine.VideoProbe.Probe(videos[0]);
         Assert.Equal(60, info.FpsNum);
         Assert.Equal(1, info.FpsDen);
     }
 
+    // The same batch twice into the same folder: the second run never writes over the first.
     [Fact]
-    public async Task Selftest_bad_file()
+    public async Task Batch_existing_outputs_are_kept()
     {
         using var media = new AppMedia();
-        string output = Path.Combine(media.Dir, "no.png");
+        string batch = Path.Combine(media.Dir, "lote");
+        string first = Path.Combine(batch, "Img", "foto_2x.png");
 
-        RunResult r = await RunAsync(media.NotMedia, output);
+        RunResult one = await RunAsync("--out", batch, media.Photo);
+        Assert.Equal(0, one.ExitCode);
+        DateTime written = File.GetLastWriteTimeUtc(first);
 
-        Assert.Equal(1, r.ExitCode);
-        Assert.Contains("no es una imagen ni un video", r.Stderr);
-        Assert.False(File.Exists(output));
+        RunResult two = await RunAsync("--out", batch, media.Photo);
+
+        Assert.Equal(0, two.ExitCode);
+        Assert.True(File.Exists(Path.Combine(batch, "Img", "foto_2x (2).png")), two.Stdout + two.Stderr);
+        Assert.Equal(written, File.GetLastWriteTimeUtc(first));
+    }
+
+    [Fact]
+    public async Task Bad_usage_exits_with_2()
+    {
+        using var media = new AppMedia();
+
+        RunResult r = await RunAsync(media.Photo);
+
+        Assert.Equal(2, r.ExitCode);
     }
 
     // The self-test never creates a window: the main window handle of the process stays zero while it runs.
@@ -122,9 +162,9 @@ public sealed class SelfTestEndToEndTests
     public async Task Selftest_no_window()
     {
         using var media = new AppMedia();
-        string output = Path.Combine(media.Dir, "salida60.mp4");
+        string batch = Path.Combine(media.Dir, "lote");
 
-        using Process process = Start([media.Smooth, output, "--fps", "60", "--scale", "none"]);
+        using Process process = Start(["--out", batch, media.Smooth, "--fps", "60", "--scale", "none"]);
         Task<string> stdout = process.StandardOutput.ReadToEndAsync();
         Task<string> stderr = process.StandardError.ReadToEndAsync();
         var clock = Stopwatch.StartNew();
@@ -157,19 +197,23 @@ public sealed class SelfTestEndToEndTests
     public async Task Selftest_dispose_cleans()
     {
         using var media = new AppMedia();
-        string output = Path.Combine(media.Dir, "salida60.mp4");
+        string batch = Path.Combine(media.Dir, "lote");
         string previewRoot = Path.Combine(Path.GetTempPath(), "RtxEnhancer", "preview");
 
-        RunResult r = await RunAsync(media.Smooth, output, "--fps", "60", "--scale", "none");
+        RunResult r = await RunAsync("--out", batch, media.Smooth, "--fps", "60", "--scale", "none");
 
         Assert.Equal(0, r.ExitCode);
         Assert.False(Directory.Exists(previewRoot), "Quedó la carpeta de vistas previas.");
         Assert.Equal(0, TestTools.WorkerProcessesAlive());
     }
 
-    private static async Task<MediaInfo> ProbeAsync(string path)
+    private static int CountLines(string text, string start) =>
+        text.Split('\n').Count(line => line.StartsWith(start, StringComparison.Ordinal));
+
+    private static async Task<(int Width, int Height)> SizeAsync(string path)
     {
         var service = await SharedService.GetAsync();
-        return await service.ProbeAsync(path, CancellationToken.None);
+        MediaInfo info = await service.ProbeAsync(path, CancellationToken.None);
+        return (info.Width, info.Height);
     }
 }

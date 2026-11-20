@@ -49,6 +49,11 @@ public static class UiText
     public const string NoAudio = "sin audio";
     public const string NoVsrShort = "sin VSR";
     public const string NoFrucShort = "sin FRUC";
+    public const string EmptyQueueHint = "Arrastra imágenes o videos aquí, o pulsa Añadir.";
+    public const string NoSelectionHint = "Selecciona un archivo de la cola para ver sus ajustes.";
+    public const string AddDialogTitle = "Añadir imágenes o videos";
+    public const string BatchFolderDialogTitle = "Elige la carpeta del lote";
+    public const string MediaFileFilter = "Imágenes y videos|*.png;*.jpg;*.jpeg;*.webp;*.mp4;*.mkv;*.mov;*.avi;*.webm;*.m4v;*.wmv;*.flv|Todos los archivos|*.*";
 
     public static readonly string[] QualityLabels = ["Baja", "Media", "Alta", "Máxima"];
 

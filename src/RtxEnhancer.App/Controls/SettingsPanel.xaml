@@ -1,0 +1,170 @@
+<UserControl x:Class="RtxEnhancer.App.Controls.SettingsPanel"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:controls="clr-namespace:RtxEnhancer.App.Controls"
+             xmlns:logic="clr-namespace:RtxEnhancer.App.Logic;assembly=RtxEnhancer.App.Logic"
+             xmlns:vm="clr-namespace:RtxEnhancer.App.ViewModels">
+    <Grid>
+        <Grid.RowDefinitions>
+            <RowDefinition Height="*"/>
+            <RowDefinition Height="Auto"/>
+        </Grid.RowDefinitions>
+
+        <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+            <StackPanel>
+                <TextBlock Text="Ajustes" FontWeight="SemiBold" FontSize="16"/>
+                <TextBlock Text="{Binding Selected.DisplayName}" Style="{StaticResource Secondary}" TextTrimming="CharacterEllipsis"
+                           Visibility="{Binding Selected, Converter={StaticResource NotNullToVisibility}}"/>
+                <TextBlock Text="{x:Static vm:UiText.NoSelectionHint}" Style="{StaticResource Secondary}"
+                           Visibility="{Binding Selected, Converter={StaticResource NotNullToVisibility}, ConverterParameter=invert}"/>
+
+                <!-- Two columns in the portrait and ultrawide layouts, one in the landscape layout. -->
+                <UniformGrid IsEnabled="{Binding Selected.IsEditable, FallbackValue=False}" Margin="0,4,0,0">
+                    <UniformGrid.Style>
+                        <Style TargetType="UniformGrid">
+                            <Setter Property="Columns" Value="2"/>
+                            <Style.Triggers>
+                                <DataTrigger Binding="{Binding Mode, RelativeSource={RelativeSource AncestorType={x:Type controls:SettingsPanel}}}"
+                                             Value="{x:Static logic:LayoutMode.Landscape}">
+                                    <Setter Property="Columns" Value="1"/>
+                                </DataTrigger>
+                            </Style.Triggers>
+                        </Style>
+                    </UniformGrid.Style>
+
+                    <!-- Scale -->
+                    <StackPanel Margin="0,0,12,0">
+                        <TextBlock Text="Escala" Style="{StaticResource SectionTitle}"/>
+                        <ListBox ItemsSource="{Binding Selected.ScaleOptions}" SelectedItem="{Binding Selected.SelectedScale, Mode=TwoWay}"
+                                 ItemContainerStyle="{StaticResource ChoiceItem}"
+                                 Background="Transparent" BorderThickness="0" Padding="0"
+                                 ScrollViewer.VerticalScrollBarVisibility="Disabled" ScrollViewer.HorizontalScrollBarVisibility="Disabled">
+                            <ListBox.ItemsPanel>
+                                <ItemsPanelTemplate>
+                                    <WrapPanel/>
+                                </ItemsPanelTemplate>
+                            </ListBox.ItemsPanel>
+                        </ListBox>
+
+                        <!-- Exact size: only with "Exacto" -->
+                        <StackPanel Visibility="{Binding Selected.IsExactScale, Converter={StaticResource BoolToVisibility}}">
+                            <StackPanel Orientation="Horizontal" Margin="0,8,0,0">
+                                <TextBox Width="90" Text="{Binding Selected.ExactWidthText, UpdateSourceTrigger=PropertyChanged}"
+                                         VerticalContentAlignment="Center" ToolTip="Ancho"/>
+                                <TextBlock Text="×" Margin="8,0" VerticalAlignment="Center"/>
+                                <TextBox Width="90" Text="{Binding Selected.ExactHeightText, UpdateSourceTrigger=PropertyChanged}"
+                                         VerticalContentAlignment="Center" ToolTip="Alto"/>
+                            </StackPanel>
+                            <WrapPanel Margin="0,6,0,0">
+                                <Button Content="1080p" Margin="0,0,6,6" Padding="10,2" Command="{Binding Selected.PresetCommand}" CommandParameter="1080p"/>
+                                <Button Content="1440p" Margin="0,0,6,6" Padding="10,2" Command="{Binding Selected.PresetCommand}" CommandParameter="1440p"/>
+                                <Button Content="4K" Margin="0,0,6,6" Padding="10,2" Command="{Binding Selected.PresetCommand}" CommandParameter="4K"/>
+                            </WrapPanel>
+                        </StackPanel>
+
+                        <!-- The reason is shown in the error colour when the size cannot be used. -->
+                        <TextBlock Text="{Binding Selected.OutputSizeText}" Margin="0,4,0,0" TextWrapping="Wrap">
+                            <TextBlock.Style>
+                                <Style TargetType="TextBlock" BasedOn="{StaticResource Secondary}">
+                                    <Style.Triggers>
+                                        <DataTrigger Binding="{Binding Selected.OutputSizeIsError, FallbackValue=False}" Value="True">
+                                            <Setter Property="Foreground" Value="{DynamicResource SystemFillColorCriticalBrush}"/>
+                                            <Setter Property="Opacity" Value="1"/>
+                                        </DataTrigger>
+                                    </Style.Triggers>
+                                </Style>
+                            </TextBlock.Style>
+                        </TextBlock>
+                    </StackPanel>
+
+                    <!-- Quality, and the video or image options -->
+                    <StackPanel Margin="0,0,12,0">
+                        <TextBlock Text="Calidad" Style="{StaticResource SectionTitle}"/>
+                        <ComboBox ItemsSource="{Binding Selected.QualityOptions}" SelectedItem="{Binding Selected.SelectedQuality, Mode=TwoWay}"
+                                  DisplayMemberPath="Label" IsEnabled="{Binding Selected.IsQualityEnabled, FallbackValue=False}"/>
+
+                        <StackPanel Visibility="{Binding Selected.IsVideo, Converter={StaticResource BoolToVisibility}}">
+                            <TextBlock Text="Fotogramas por segundo" Style="{StaticResource SectionTitle}"/>
+                            <ListBox ItemsSource="{Binding Selected.FpsOptions}" SelectedItem="{Binding Selected.SelectedFps, Mode=TwoWay}"
+                                     ItemContainerStyle="{StaticResource ChoiceItem}"
+                                     Background="Transparent" BorderThickness="0" Padding="0"
+                                     ScrollViewer.VerticalScrollBarVisibility="Disabled" ScrollViewer.HorizontalScrollBarVisibility="Disabled">
+                                <ListBox.ItemsPanel>
+                                    <ItemsPanelTemplate>
+                                        <WrapPanel/>
+                                    </ItemsPanelTemplate>
+                                </ListBox.ItemsPanel>
+                            </ListBox>
+
+                            <TextBlock Text="Códec" Style="{StaticResource SectionTitle}"/>
+                            <ComboBox ItemsSource="{Binding Selected.CodecOptions}" SelectedItem="{Binding Selected.SelectedCodec, Mode=TwoWay}"
+                                      DisplayMemberPath="Label" ItemContainerStyle="{StaticResource ComboItem}"/>
+                        </StackPanel>
+
+                        <StackPanel Visibility="{Binding Selected.IsImage, Converter={StaticResource BoolToVisibility}}">
+                            <TextBlock Text="Formato de salida" Style="{StaticResource SectionTitle}"/>
+                            <ListBox ItemsSource="{Binding Selected.FormatOptions}" SelectedItem="{Binding Selected.SelectedFormat, Mode=TwoWay}"
+                                     ItemContainerStyle="{StaticResource ChoiceItem}"
+                                     Background="Transparent" BorderThickness="0" Padding="0"
+                                     ScrollViewer.VerticalScrollBarVisibility="Disabled" ScrollViewer.HorizontalScrollBarVisibility="Disabled">
+                                <ListBox.ItemsPanel>
+                                    <ItemsPanelTemplate>
+                                        <WrapPanel/>
+                                    </ItemsPanelTemplate>
+                                </ListBox.ItemsPanel>
+                            </ListBox>
+                        </StackPanel>
+
+                        <StackPanel Visibility="{Binding Selected.IsCompressionVisible, Converter={StaticResource BoolToVisibility}}">
+                            <TextBlock Text="Compresión" Style="{StaticResource SectionTitle}"/>
+                            <Grid>
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*"/>
+                                    <ColumnDefinition Width="40"/>
+                                </Grid.ColumnDefinitions>
+                                <Slider Minimum="1" Maximum="100" Value="{Binding Selected.Compression, Mode=TwoWay}"
+                                        IsSnapToTickEnabled="True" TickFrequency="1" VerticalAlignment="Center"/>
+                                <TextBlock Grid.Column="1" Text="{Binding Selected.Compression}" HorizontalAlignment="Right" VerticalAlignment="Center"/>
+                            </Grid>
+                        </StackPanel>
+                    </StackPanel>
+
+                    <!-- Output name, the row's adaptation and notices, and "Aplicar a todos" -->
+                    <StackPanel>
+                        <TextBlock Text="Nombre de salida" Style="{StaticResource SectionTitle}"/>
+                        <Grid>
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*"/>
+                                <ColumnDefinition Width="Auto"/>
+                            </Grid.ColumnDefinitions>
+                            <TextBox Grid.Column="0" Text="{Binding Selected.OutputName, Mode=TwoWay}" VerticalContentAlignment="Center"
+                                     ToolTip="Nombre del archivo dentro de la carpeta del lote"/>
+                            <Button Grid.Column="1" Content="↺" Width="32" Margin="6,0,0,0" ToolTip="Volver al nombre sugerido"
+                                    Command="{Binding Selected.ResetOutputNameCommand}"
+                                    Visibility="{Binding Selected.OutputNameEdited, Converter={StaticResource BoolToVisibility}}"/>
+                        </Grid>
+                        <TextBlock Text="{Binding Selected.InvalidReason}" TextWrapping="Wrap" Margin="0,4,0,0"
+                                   Foreground="{DynamicResource SystemFillColorCriticalBrush}"
+                                   Visibility="{Binding Selected.InvalidReason, Converter={StaticResource TextToVisibility}}"/>
+                        <TextBlock Text="Ajustes adaptados" Style="{StaticResource Secondary}" Margin="0,4,0,0"
+                                   Visibility="{Binding Selected.AdjustedNotice, Converter={StaticResource BoolToVisibility}}"/>
+                        <ItemsControl ItemsSource="{Binding Selected.Notices}">
+                            <ItemsControl.ItemTemplate>
+                                <DataTemplate>
+                                    <TextBlock Text="{Binding}" Style="{StaticResource Secondary}" Margin="0,2,0,0"/>
+                                </DataTemplate>
+                            </ItemsControl.ItemTemplate>
+                        </ItemsControl>
+                        <Button Content="{Binding ApplyToAllText}" Command="{Binding ApplyToAllCommand}"
+                                Margin="0,10,0,0" Padding="12,4" HorizontalAlignment="Left"/>
+                    </StackPanel>
+                </UniformGrid>
+
+                <!-- A finished row can go back to the queue; its settings unlock then. -->
+                <Button Content="Volver a poner en cola" Command="{Binding Selected.RequeueCommand}"
+                        Margin="0,10,0,0" Padding="12,4" HorizontalAlignment="Left"
+                        Visibility="{Binding Selected.State, Converter={StaticResource EnumListToVisibility}, ConverterParameter='Done,Failed,Cancelled'}"/>
+            </StackPanel>
+        </ScrollViewer>
+    </Grid>
+</UserControl>

@@ -1,0 +1,100 @@
+<UserControl x:Class="RtxEnhancer.App.Controls.QueueList"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:controls="clr-namespace:RtxEnhancer.App.Controls"
+             xmlns:logic="clr-namespace:RtxEnhancer.App.Logic;assembly=RtxEnhancer.App.Logic"
+             xmlns:vm="clr-namespace:RtxEnhancer.App.ViewModels">
+    <UserControl.Resources>
+        <!-- Landscape: name, then summary and state, then the progress bar of the row in progress. -->
+        <DataTemplate x:Key="RowTwoLines" DataType="{x:Type vm:QueueItemViewModel}">
+            <StackPanel Margin="2,4">
+                <TextBlock Text="{Binding DisplayName}" FontWeight="SemiBold" TextTrimming="CharacterEllipsis"/>
+                <TextBlock Style="{StaticResource Secondary}" TextTrimming="CharacterEllipsis">
+                    <Run Text="{Binding SummaryText, Mode=OneWay}"/>
+                    <Run Text=" · "/>
+                    <Run Text="{Binding StateText, Mode=OneWay}"/>
+                </TextBlock>
+                <ProgressBar Height="3" Margin="0,4,0,0" Minimum="0" Maximum="1" Value="{Binding ProgressFraction, Mode=OneWay}"
+                             Visibility="{Binding State, Converter={StaticResource EnumListToVisibility}, ConverterParameter=Processing}"/>
+                <TextBlock Text="{Binding ErrorText}" Foreground="{DynamicResource SystemFillColorCriticalBrush}"
+                           TextWrapping="Wrap" Visibility="{Binding ErrorText, Converter={StaticResource TextToVisibility}}"/>
+                <TextBlock Text="Ajustes adaptados" Style="{StaticResource Secondary}"
+                           Visibility="{Binding AdjustedNotice, Converter={StaticResource BoolToVisibility}}"/>
+            </StackPanel>
+        </DataTemplate>
+
+        <!-- Ultrawide: name and summary on one line, state on the right. -->
+        <DataTemplate x:Key="RowOneLine" DataType="{x:Type vm:QueueItemViewModel}">
+            <Grid Margin="2,4">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="*"/>
+                    <ColumnDefinition Width="Auto"/>
+                </Grid.ColumnDefinitions>
+                <TextBlock TextTrimming="CharacterEllipsis">
+                    <Run Text="{Binding DisplayName, Mode=OneWay}" FontWeight="SemiBold"/>
+                    <Run Text=" · " Foreground="{DynamicResource TextFillColorSecondaryBrush}"/>
+                    <Run Text="{Binding SummaryText, Mode=OneWay}" Foreground="{DynamicResource TextFillColorSecondaryBrush}"/>
+                </TextBlock>
+                <TextBlock Grid.Column="1" Text="{Binding StateText}" Margin="8,0,0,0"/>
+            </Grid>
+        </DataTemplate>
+
+        <!-- Portrait strip: name and state, one card per row. -->
+        <DataTemplate x:Key="RowStrip" DataType="{x:Type vm:QueueItemViewModel}">
+            <StackPanel Width="150" Margin="2,2">
+                <TextBlock Text="{Binding DisplayName}" FontWeight="SemiBold" TextTrimming="CharacterEllipsis"/>
+                <TextBlock Style="{StaticResource Secondary}" Text="{Binding StateText}"/>
+                <ProgressBar Height="3" Minimum="0" Maximum="1" Value="{Binding ProgressFraction, Mode=OneWay}"
+                             Visibility="{Binding State, Converter={StaticResource EnumListToVisibility}, ConverterParameter=Processing}"/>
+            </StackPanel>
+        </DataTemplate>
+
+        <ItemsPanelTemplate x:Key="VerticalPanel">
+            <VirtualizingStackPanel Orientation="Vertical"/>
+        </ItemsPanelTemplate>
+        <ItemsPanelTemplate x:Key="HorizontalPanel">
+            <VirtualizingStackPanel Orientation="Horizontal"/>
+        </ItemsPanelTemplate>
+    </UserControl.Resources>
+
+    <Grid>
+        <Grid.RowDefinitions>
+            <RowDefinition Height="Auto"/>
+            <RowDefinition Height="*"/>
+        </Grid.RowDefinitions>
+
+        <StackPanel Grid.Row="0" Orientation="Horizontal" Margin="0,0,0,6">
+            <Button Content="Añadir…" Padding="12,4" Click="Add_Click"/>
+            <Button Content="Quitar" Padding="12,4" Margin="6,0,0,0" Command="{Binding RemoveSelectedCommand}"/>
+            <Button Content="Quitar los terminados" Padding="12,4" Margin="6,0,0,0" Command="{Binding RemoveFinishedCommand}"/>
+        </StackPanel>
+
+        <ListBox Grid.Row="1" x:Name="Rows" ItemsSource="{Binding Items}" SelectedItem="{Binding Selected, Mode=TwoWay}"
+                 Background="Transparent" BorderThickness="0"
+                 ScrollViewer.HorizontalScrollBarVisibility="Auto" ScrollViewer.VerticalScrollBarVisibility="Auto">
+            <ListBox.Style>
+                <Style TargetType="ListBox">
+                    <Setter Property="ItemTemplate" Value="{StaticResource RowTwoLines}"/>
+                    <Setter Property="ItemsPanel" Value="{StaticResource VerticalPanel}"/>
+                    <Style.Triggers>
+                        <DataTrigger Binding="{Binding Mode, RelativeSource={RelativeSource AncestorType={x:Type controls:QueueList}}}"
+                                     Value="{x:Static logic:LayoutMode.Ultrawide}">
+                            <Setter Property="ItemTemplate" Value="{StaticResource RowOneLine}"/>
+                        </DataTrigger>
+                        <DataTrigger Binding="{Binding Mode, RelativeSource={RelativeSource AncestorType={x:Type controls:QueueList}}}"
+                                     Value="{x:Static logic:LayoutMode.Portrait}">
+                            <Setter Property="ItemTemplate" Value="{StaticResource RowStrip}"/>
+                            <Setter Property="ItemsPanel" Value="{StaticResource HorizontalPanel}"/>
+                        </DataTrigger>
+                    </Style.Triggers>
+                </Style>
+            </ListBox.Style>
+            <ListBox.ItemContainerStyle>
+                <Style TargetType="ListBoxItem" BasedOn="{StaticResource {x:Type ListBoxItem}}">
+                    <Setter Property="AutomationProperties.Name" Value="{Binding DisplayName}"/>
+                    <Setter Property="ToolTip" Value="{Binding InputPath}"/>
+                </Style>
+            </ListBox.ItemContainerStyle>
+        </ListBox>
+    </Grid>
+</UserControl>

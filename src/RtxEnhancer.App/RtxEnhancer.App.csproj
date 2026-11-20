@@ -18,6 +18,7 @@
 
   <ItemGroup>
     <ProjectReference Include="..\RtxEnhancer.Engine\RtxEnhancer.Engine.csproj" />
+    <ProjectReference Include="..\RtxEnhancer.App.Logic\RtxEnhancer.App.Logic.csproj" />
     <!-- Built before the app, but not referenced: its managed rtxenh.dll would clash with the native rtxenh.dll. -->
     <ProjectReference Include="..\RtxEnhancer.Cli\RtxEnhancer.Cli.csproj" ReferenceOutputAssembly="false" />
   </ItemGroup>

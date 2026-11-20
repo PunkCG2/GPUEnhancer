@@ -1,12 +1,181 @@
+using System.ComponentModel;
 using System.Windows;
+using System.Windows.Controls;
+using RtxEnhancer.App.Controls;
+using RtxEnhancer.App.Logic;
+using RtxEnhancer.App.ViewModels;
 
 namespace RtxEnhancer.App;
 
-// Placeholder window (see MainWindow.xaml). The queue window replaces it in M5 task 3.
+// Code-behind only for what the view model cannot do: drag and drop, closing, and the layout. The layout chooses one
+// of three placements from the aspect ratio (LayoutSelector) and moves the same four panels into it.
 public partial class MainWindow : Window
 {
-    public MainWindow()
+    // Fixed sizes of the layouts (see the M5 design, section 6).
+    private const double LandscapeQueueWidth = 280;
+    private const double LandscapeSettingsWidth = 340;
+    private const double UltrawideQueueWidth = 340;
+    private const double UltrawideSettingsWidth = 620;
+    private const double PortraitQueueHeight = 84;
+    private const double PortraitPreviewMinHeight = 220;
+
+    private readonly QueueViewModel _queue;
+    private readonly LayoutSelector _layout = new();
+    private LayoutMode _placed;
+    private bool _disposing;
+    private bool _closed;
+
+    public MainWindow(QueueViewModel queue, Func<string, TimeSpan, Task<string>> frameProvider)
     {
         InitializeComponent();
+        _queue = queue;
+        DataContext = queue;
+        PreviewPanel.FrameProvider = frameProvider;
+        _placed = _layout.Current;
+        Place(_placed);
+    }
+
+    // The layout in effect (the one the panels are placed for).
+    public LayoutMode Layout => _placed;
+
+    // The grid the panels live in. Read-only: the placement is done by this window only.
+    public Grid Board => RootGrid;
+
+    // ---------- Layout ----------
+
+    private void RootGrid_SizeChanged(object sender, SizeChangedEventArgs e)
+    {
+        if (RootGrid.ActualWidth <= 0 || RootGrid.ActualHeight <= 0)
+        {
+            return;
+        }
+
+        LayoutMode mode = _layout.Update(RootGrid.ActualWidth, RootGrid.ActualHeight);
+        if (mode != _placed)
+        {
+            _placed = mode;
+            Place(mode);
+        }
+        UpdateSettingsHeight();
+    }
+
+    // Moves the four panels (and the header) into the placement of the mode. Only the grid definitions and the
+    // attached properties change; the controls are the same instances in every mode.
+    private void Place(LayoutMode mode)
+    {
+        RootGrid.RowDefinitions.Clear();
+        RootGrid.ColumnDefinitions.Clear();
+
+        if (mode == LayoutMode.Portrait)
+        {
+            AddRows(GridLength.Auto, new GridLength(PortraitQueueHeight), new GridLength(1, GridUnitType.Star),
+                GridLength.Auto, GridLength.Auto);
+            AddColumns(new GridLength(1, GridUnitType.Star));
+            PlaceElement(HeaderBar, 0, 0);
+            PlaceElement(QueuePanel, 1, 0);
+            PlaceElement(PreviewPanel, 2, 0);
+            PlaceElement(SettingsPanel, 3, 0);
+            PlaceElement(FooterPanel, 4, 0);
+            PreviewPanel.MinHeight = PortraitPreviewMinHeight;
+        }
+        else
+        {
+            bool ultrawide = mode == LayoutMode.Ultrawide;
+            AddRows(GridLength.Auto, new GridLength(1, GridUnitType.Star), GridLength.Auto);
+            AddColumns(
+                new GridLength(ultrawide ? UltrawideQueueWidth : LandscapeQueueWidth),
+                new GridLength(1, GridUnitType.Star),
+                new GridLength(ultrawide ? UltrawideSettingsWidth : LandscapeSettingsWidth));
+            PlaceElement(HeaderBar, 0, 0, columnSpan: 3);
+            PlaceElement(QueuePanel, 1, 0);
+            PlaceElement(PreviewPanel, 1, 1);
+            PlaceElement(SettingsPanel, 1, 2);
+            PlaceElement(FooterPanel, 2, 0, columnSpan: 3);
+            PreviewPanel.MinHeight = 0;
+        }
+
+        QueuePanel.Mode = mode;
+        SettingsPanel.Mode = mode;
+        UpdateSettingsHeight();
+    }
+
+    // Portrait only: the settings take the height left by the header, the queue, the minimum preview and the footer,
+    // and scroll inside when that is less than their content.
+    private void UpdateSettingsHeight()
+    {
+        if (_placed != LayoutMode.Portrait)
+        {
+            SettingsPanel.MaxHeight = double.PositiveInfinity;
+            return;
+        }
+        double available = RootGrid.ActualHeight - HeaderBar.ActualHeight - PortraitQueueHeight
+            - PortraitPreviewMinHeight - FooterPanel.ActualHeight - 16;
+        SettingsPanel.MaxHeight = Math.Max(120, available);
+    }
+
+    private void AddRows(params GridLength[] heights)
+    {
+        foreach (GridLength height in heights)
+        {
+            RootGrid.RowDefinitions.Add(new RowDefinition { Height = height });
+        }
+    }
+
+    private void AddColumns(params GridLength[] widths)
+    {
+        foreach (GridLength width in widths)
+        {
+            RootGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = width });
+        }
+    }
+
+    private static void PlaceElement(FrameworkElement element, int row, int column, int columnSpan = 1)
+    {
+        Grid.SetRow(element, row);
+        Grid.SetColumn(element, column);
+        Grid.SetRowSpan(element, 1);
+        Grid.SetColumnSpan(element, columnSpan);
+    }
+
+    // ---------- Drag and drop: files and folders, anywhere in the window ----------
+
+    private void Window_DragOver(object sender, DragEventArgs e)
+    {
+        e.Effects = HasFiles(e) ? DragDropEffects.Copy : DragDropEffects.None;
+        e.Handled = true;
+    }
+
+    private void Window_Drop(object sender, DragEventArgs e)
+    {
+        if (!HasFiles(e))
+        {
+            return;
+        }
+        string[] paths = (string[])e.Data.GetData(DataFormats.FileDrop)!;
+        _ = _queue.AddAsync(paths);
+        e.Handled = true;
+    }
+
+    private static bool HasFiles(DragEventArgs e) => e.Data.GetDataPresent(DataFormats.FileDrop);
+
+    // ---------- Closing: the work stops and the core is freed before the window goes ----------
+
+    private async void Window_Closing(object sender, CancelEventArgs e)
+    {
+        if (_closed)
+        {
+            return;
+        }
+        e.Cancel = true;
+        if (_disposing)
+        {
+            return;
+        }
+        _disposing = true;
+        IsEnabled = false;
+        await _queue.DisposeAsync();
+        _closed = true;
+        // Posted: closing from inside the Closing event is refused when the disposal has already finished.
+        _ = Dispatcher.BeginInvoke(new Action(Close));
     }
 }

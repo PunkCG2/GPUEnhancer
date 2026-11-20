@@ -118,12 +118,19 @@ public sealed class EnhancerServiceTests
         MediaInfo photo = await service.ProbeAsync(media.Photo, CancellationToken.None);
         var request = Request(photo, string.Empty, TwoX, format: ImageFormatChoice.Png);
 
-        string first = service.SuggestOutputPath(request);
-        Assert.Equal(Path.Combine(media.Dir, "foto_2x.png"), first);
+        // The service suggests the bare name; the planner makes it unique inside the batch folder.
+        string name = service.SuggestOutputName(request);
+        Assert.Equal("foto_2x.png", name);
 
+        var planner = new OutputPlannerAdapter();
+        string batch = Path.Combine(media.Dir, "lote");
+        string first = planner.Resolve(batch, MediaKind.Image, name, [], [media.Photo]);
+        Assert.Equal(Path.Combine(batch, "Img", "foto_2x.png"), first);
+
+        Directory.CreateDirectory(Path.GetDirectoryName(first)!);
         File.WriteAllBytes(first, []);
-        string second = service.SuggestOutputPath(request);
-        Assert.Equal(Path.Combine(media.Dir, "foto_2x (2).png"), second);
+        string second = planner.Resolve(batch, MediaKind.Image, name, [], [media.Photo]);
+        Assert.Equal(Path.Combine(batch, "Img", "foto_2x (2).png"), second);
     }
 
     // ---------- Processing ----------

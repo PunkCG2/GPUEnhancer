@@ -256,6 +256,8 @@ public sealed class EnhancerService : IEnhancerService
 
         try
         {
+            // The batch subfolder ("Img" or "Video") is created with the first file that needs it.
+            EnsureOutputFolder(request.OutputPath);
             return await ExclusiveAsync(
                 (core, worker, token) => request.Media.Kind == MediaKind.Image
                     ? ProcessImage(core, request, token)
@@ -272,6 +274,15 @@ public sealed class EnhancerService : IEnhancerService
                 }
             }
             cts.Dispose();
+        }
+    }
+
+    private static void EnsureOutputFolder(string outputPath)
+    {
+        string? folder = Path.GetDirectoryName(Path.GetFullPath(outputPath));
+        if (!string.IsNullOrEmpty(folder))
+        {
+            Directory.CreateDirectory(folder);
         }
     }
 

@@ -1,0 +1,207 @@
+using System.Threading;
+using System.Windows;
+using System.Windows.Controls;
+using System.Windows.Threading;
+using RtxEnhancer.App.Controls;
+using RtxEnhancer.App.Logic;
+using RtxEnhancer.App.ViewModels;
+using Xunit;
+using WpfDispatcher = System.Windows.Threading.Dispatcher;
+
+namespace RtxEnhancer.App.Tests;
+
+// The window's placement of its four panels, on one STA thread (WPF needs one). The window is shown off screen;
+// no GPU is used: the queue runs on the fake service.
+public sealed class LayoutPlacementTests
+{
+    private const double LandscapeWidth = 1280;
+    private const double LandscapeHeight = 760;
+    private const double UltrawideWidth = 2100;
+    private const double UltrawideHeight = 880;
+    private const double PortraitWidth = 600;
+    private const double PortraitHeight = 1000;
+
+    [Fact]
+    public void Columns_landscape()
+    {
+        StaHost.Run(() =>
+        {
+            MainWindow window = Open(LandscapeWidth, LandscapeHeight, LayoutMode.Landscape);
+
+            Assert.Equal(3, window.Board.ColumnDefinitions.Count);
+            Assert.Equal(280, window.Board.ColumnDefinitions[0].Width.Value);
+            Assert.True(window.Board.ColumnDefinitions[1].Width.IsStar);
+            Assert.Equal(340, window.Board.ColumnDefinitions[2].Width.Value);
+            Assert.Equal(1, Grid.GetColumn(Panel<PreviewPanel>(window)));
+        });
+    }
+
+    [Fact]
+    public void Columns_ultrawide()
+    {
+        StaHost.Run(() =>
+        {
+            MainWindow window = Open(UltrawideWidth, UltrawideHeight, LayoutMode.Ultrawide);
+
+            Assert.Equal(3, window.Board.ColumnDefinitions.Count);
+            Assert.Equal(340, window.Board.ColumnDefinitions[0].Width.Value);
+            Assert.True(window.Board.ColumnDefinitions[1].Width.IsStar);
+            Assert.Equal(620, window.Board.ColumnDefinitions[2].Width.Value);
+            Assert.Equal(LayoutMode.Ultrawide, Panel<QueueList>(window).Mode);
+        });
+    }
+
+    [Fact]
+    public void Rows_portrait()
+    {
+        StaHost.Run(() =>
+        {
+            MainWindow window = Open(PortraitWidth, PortraitHeight, LayoutMode.Portrait);
+
+            Assert.Single(window.Board.ColumnDefinitions);
+            Assert.Equal(5, window.Board.RowDefinitions.Count);
+            Assert.Equal(84, window.Board.RowDefinitions[1].Height.Value);
+            PreviewPanel preview = Panel<PreviewPanel>(window);
+            int row = Grid.GetRow(preview);
+            Assert.Equal(2, row);
+            Assert.True(window.Board.RowDefinitions[row].Height.IsStar);
+            Assert.Equal(220, preview.MinHeight);
+        });
+    }
+
+    // Changing the mode moves the same four panel instances (and the header): no control is created again.
+    [Fact]
+    public void Same_instances()
+    {
+        StaHost.Run(() =>
+        {
+            MainWindow window = Open(LandscapeWidth, LandscapeHeight, LayoutMode.Landscape);
+            UIElement[] before = window.Board.Children.Cast<UIElement>().ToArray();
+
+            Resize(window, PortraitWidth, PortraitHeight, LayoutMode.Portrait);
+            Resize(window, UltrawideWidth, UltrawideHeight, LayoutMode.Ultrawide);
+            Resize(window, LandscapeWidth, LandscapeHeight, LayoutMode.Landscape);
+
+            UIElement[] after = window.Board.Children.Cast<UIElement>().ToArray();
+            Assert.Equal(before.Length, after.Length);
+            foreach (UIElement element in before)
+            {
+                Assert.Contains(after, other => ReferenceEquals(other, element));
+            }
+        });
+    }
+
+    // In every mode exactly one row and one column are star-sized, and both belong to the preview.
+    [Fact]
+    public void Only_preview_star()
+    {
+        StaHost.Run(() =>
+        {
+            MainWindow window = Open(LandscapeWidth, LandscapeHeight, LayoutMode.Landscape);
+            PreviewPanel preview = Panel<PreviewPanel>(window);
+
+            foreach ((double width, double height, LayoutMode mode) in new[]
+                     {
+                         (LandscapeWidth, LandscapeHeight, LayoutMode.Landscape),
+                         (UltrawideWidth, UltrawideHeight, LayoutMode.Ultrawide),
+                         (PortraitWidth, PortraitHeight, LayoutMode.Portrait),
+                     })
+            {
+                Resize(window, width, height, mode);
+                var starRows = window.Board.RowDefinitions.Select((r, i) => (r, i)).Where(x => x.r.Height.IsStar).ToArray();
+                var starColumns = window.Board.ColumnDefinitions.Select((c, i) => (c, i)).Where(x => x.c.Width.IsStar).ToArray();
+
+                Assert.Single(starRows);
+                Assert.Single(starColumns);
+                Assert.Equal(starRows[0].i, Grid.GetRow(preview));
+                Assert.Equal(starColumns[0].i, Grid.GetColumn(preview));
+            }
+        });
+    }
+
+    // ---------- helpers ----------
+
+    private static MainWindow Open(double width, double height, LayoutMode expected)
+    {
+        var queue = new QueueViewModel(new FakeEnhancerService(), new FakeOutputPlanner(), new FakeSettingsStore(),
+            new FakeShell(), TimeSpan.FromMilliseconds(10));
+        var window = new MainWindow(queue, (path, time) => Task.FromResult(path));
+        window.WindowStartupLocation = WindowStartupLocation.Manual;
+        window.Left = -20000;
+        window.Top = -20000;
+        window.ShowInTaskbar = false;
+        window.Width = width;
+        window.Height = height;
+        window.Show();
+        PumpUntil(() => window.Layout == expected, expected.ToString());
+        return window;
+    }
+
+    private static void Resize(MainWindow window, double width, double height, LayoutMode expected)
+    {
+        window.Width = width;
+        window.Height = height;
+        window.UpdateLayout();
+        PumpUntil(() => window.Layout == expected, expected.ToString());
+    }
+
+    private static T Panel<T>(MainWindow window) where T : UIElement =>
+        window.Board.Children.OfType<T>().Single();
+
+    // Runs the message loop until the condition holds, with a time limit.
+    private static void PumpUntil(Func<bool> condition, string what)
+    {
+        DateTime deadline = DateTime.UtcNow.AddSeconds(5);
+        while (!condition())
+        {
+            if (DateTime.UtcNow > deadline)
+            {
+                throw new TimeoutException($"Tiempo agotado (5 s) esperando el modo {what}.");
+            }
+            var frame = new DispatcherFrame();
+            WpfDispatcher.CurrentDispatcher.BeginInvoke(DispatcherPriority.Background, new Action(() => frame.Continue = false));
+            WpfDispatcher.PushFrame(frame);
+        }
+    }
+}
+
+// One STA thread with a running dispatcher, shared by the placement tests. The application is created on it once.
+internal static class StaHost
+{
+    private static readonly Lazy<WpfDispatcher> Thread = new(Start);
+
+    public static void Run(Action action) => Thread.Value.Invoke(() =>
+    {
+        EnsureApplication();
+        action();
+    });
+
+    private static WpfDispatcher Start()
+    {
+        WpfDispatcher? dispatcher = null;
+        using var ready = new ManualResetEventSlim();
+        var thread = new System.Threading.Thread(() =>
+        {
+            dispatcher = WpfDispatcher.CurrentDispatcher;
+            ready.Set();
+            WpfDispatcher.Run();
+        })
+        {
+            IsBackground = true,
+        };
+        thread.SetApartmentState(ApartmentState.STA);
+        thread.Start();
+        ready.Wait();
+        return dispatcher!;
+    }
+
+    // The application resources (styles, converters, the theme) come from App.xaml, as in the running program.
+    private static void EnsureApplication()
+    {
+        if (Application.Current is not null)
+        {
+            return;
+        }
+        Application.LoadComponent(new Uri("/RtxEnhancer;component/App.xaml", UriKind.Relative));
+    }
+}
