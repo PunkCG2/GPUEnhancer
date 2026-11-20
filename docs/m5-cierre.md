@@ -83,10 +83,10 @@ La prueba de disposición vertical se actualizó a estas medidas (124 y 344), co
 5. Dos subagentes escribieron el código antes que las pruebas.
 6. La fila de cola en vertical mide 124 px, no 84 (corrección 5).
 
-## Pendiente de decisión del usuario
+## Resuelto tras el cierre
 
-- **Cuatro archivos obsoletos** siguen en disco, excluidos de la compilación: `MainViewModel.cs`, `UiCommands.cs`, `MainViewModelTests.cs`, `CommandThreadTests.cs`. El plan mandaba borrarlos; al subagente se le denegó el permiso y el modelo principal no lo hizo por encargo suyo.
-- **Resultados de la verificación** en `D:\My Videos\RTX Enhancer` (241 MB).
+- **Cuatro archivos obsoletos** (`MainViewModel.cs`, `UiCommands.cs`, `MainViewModelTests.cs`, `CommandThreadTests.cs`): borrados por el usuario con `git rm`. Las exclusiones de compilación que los ocultaban se retiraron de los dos `.csproj`. App: 127 de 127 tras el cambio.
+- **Resultados de la verificación** en `D:\My Videos\RTX Enhancer` (5 archivos, 241 MB): borrados por el modelo principal con autorización del usuario, tras comprobar que la carpeta solo contenía esos cinco archivos.
 
 ## No comprobado
 
@@ -100,7 +100,6 @@ La prueba de disposición vertical se actualizó a estas medidas (124 y 344), co
 
 ## Deuda conocida
 
-- Los cuatro archivos obsoletos anteriores.
 - En vertical la barra de desplazamiento de la tira se superpone al borde inferior de las tarjetas.
 - El texto de error de una fila se corta a 280 px en horizontal (completo en la información emergente).
 - La fila seleccionada usa un bloque de color de énfasis muy saturado.
