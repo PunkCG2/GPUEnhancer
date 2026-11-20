@@ -1,11 +1,24 @@
 namespace RtxEnhancer.Engine;
 
-public sealed record VideoJob(string InputPath, string OutputPath, ScaleRequest Scale, int Quality,
+/// Order of the two stages when both upscaling and interpolation are asked.
+/// InterpolateFirst: interpolate at the source size, then upscale each output frame.
+/// UpscaleFirst: upscale the source frames, then interpolate at the output size.
+public enum FrameOrder { InterpolateFirst = 0, UpscaleFirst = 1 }
+
+/// Scale is null when the job only changes the frame rate. TargetFps is null (keep the rate) or 60 / 120; a
+/// target needs Worker, the FRUC worker command line.
+public sealed record VideoJob(string InputPath, string OutputPath, ScaleRequest? Scale, int Quality,
     VideoCodec Codec = VideoCodec.Hevc,
     TimeSpan? Start = null, TimeSpan? Duration = null,   // process only this segment
-    bool Overwrite = false);
+    bool Overwrite = false,
+    int? TargetFps = null,
+    FrameOrder Order = FrameOrder.InterpolateFirst,
+    WorkerCommand? Worker = null);
 
 public readonly record struct VideoProgress(long FramesDone, long FramesTotal, double FramesPerSecond, TimeSpan Elapsed);
 
+/// Frames counts output frames. InterpolatedFrames are those produced by the interpolator (the copies of the last
+/// source frame are not counted); RepeatedFrames counts the interpolations the library reported as repeated.
 public sealed record VideoResult(string OutputPath, int Width, int Height, long Frames, TimeSpan Elapsed,
-    bool AudioReencoded, bool FrameRateNormalized);
+    bool AudioReencoded, bool FrameRateNormalized,
+    long InterpolatedFrames = 0, long RepeatedFrames = 0, int OutFpsNum = 0, int OutFpsDen = 0);

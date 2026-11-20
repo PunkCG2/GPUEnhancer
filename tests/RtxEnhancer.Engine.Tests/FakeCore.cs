@@ -39,6 +39,9 @@ public sealed class FakeCore : ICore
             MaxDimension: maxDimension);
     }
 
+    public IFruc CreateFruc(int width, int height, PixelFormat format, ColorSpace colorSpace)
+        => new RtxEnhancer.FakeWorker.FakeFruc(width, height, format, colorSpace);
+
     public IVsr CreateVsr(int inWidth, int inHeight, int outWidth, int outHeight, int quality)
         => CreateVsr(inWidth, inHeight, outWidth, outHeight, quality, PixelFormat.Rgba8, default);
 

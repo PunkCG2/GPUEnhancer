@@ -4,29 +4,33 @@ using System.Globalization;
 
 namespace RtxEnhancer.Engine;
 
-/// Video upscaling through two ffmpeg processes and the core:
-/// ffmpeg decodes to raw NV12 on a pipe, the core upscales each frame (NV12 in, NV12 out), and a second
-/// ffmpeg encodes with NVENC and takes the audio from the source. Three stages run concurrently, joined by
-/// bounded queues of reused buffers. Any failure or cancellation kills both processes, deletes the temporary file
-/// and throws; nothing is left behind.
+/// Video upscaling and frame-rate conversion through two ffmpeg processes, the core and, for 60 or 120 fps, one
+/// FRUC worker process per lane. ffmpeg decodes to raw NV12 on a pipe, the stages upscale and interpolate each
+/// frame (NV12 in, NV12 out), and a second ffmpeg encodes with NVENC and takes the audio from the source. The
+/// stages run concurrently, joined by bounded queues of reused buffers. Any failure or cancellation kills every
+/// process of the run, deletes the temporary file and throws; nothing is left behind.
 public sealed class FfmpegPipePipeline(ICore core) : IVideoPipeline
 {
     private const int QueueCapacity = 4;
-    private const int BufferCount = QueueCapacity + 2;   // one held by each end, the rest queued
+    private const int SpareBuffers = 4;   // buffers beyond the queue capacity, for the stages in progress
     private const int ProgressIntervalMs = 250;
     private const int StderrLines = 20;
     private const int HevcMaxSide = 8192;
     private const int H264MaxSide = 4096;
 
-    /// Process ids started by the most recent Run. Used by the tests to check that none is left alive.
+    /// Process ids started by the most recent Run (ffmpeg and FRUC lanes). Used by the tests to check that none is
+    /// left alive.
     internal IReadOnlyList<int> LastRunProcessIds { get; private set; } = [];
+
+    /// Size of the frames given to the interpolator in the most recent Run; (0, 0) when it did not interpolate.
+    internal (int Width, int Height) LastInterpolatorSize { get; private set; }
 
     public VideoResult Run(VideoJob job, IProgress<VideoProgress>? progress = null, CancellationToken cancel = default)
     {
         ArgumentNullException.ThrowIfNull(job);
-        ArgumentNullException.ThrowIfNull(job.Scale);
         cancel.ThrowIfCancellationRequested();
         var clock = Stopwatch.StartNew();
+        LastInterpolatorSize = (0, 0);
 
         CoreCapabilities caps = core.Capabilities;
         string inputFull = Path.GetFullPath(job.InputPath);
@@ -40,38 +44,56 @@ public sealed class FfmpegPipePipeline(ICore core) : IVideoPipeline
         if (info.IsHdr)
             throw new EngineException("El video es HDR (transferencia PQ o HLG). El superescalado HDR no se admite en esta versión.");
 
-        // 3. Size: the displayed size rounded down to even, then the scale rules of the core.
+        // 3. Frame schedule and worker. A source that already reaches the target, or a worker that does not answer,
+        //    fails here, before any process of the pipeline starts.
+        FrameSchedule? schedule = job.TargetFps is { } targetFps
+            ? FrameSchedule.Create(info.FpsNum, info.FpsDen, targetFps)
+            : null;
+        if (schedule is not null && !FrucLaneInterpolator.IsAvailable(job.Worker!, out string workerReason))
+            throw new EngineException(workerReason);
+
+        // 4. Size: the displayed size rounded down to even, then the scale rules of the core.
         int inWidth = info.Width - info.Width % 2;
         int inHeight = info.Height - info.Height % 2;
         if (inWidth < 2 || inHeight < 2)
             throw new EngineException("El video es demasiado pequeño para superescalarlo.");
-        (int outWidth, int outHeight) = SizeCalculator.Compute(inWidth, inHeight, job.Scale,
-            caps.VsrMaxScale, caps.MaxDimension, requireEven: true);
+        (int outWidth, int outHeight) = job.Scale is { } scale
+            ? SizeCalculator.Compute(inWidth, inHeight, scale, caps.VsrMaxScale, caps.MaxDimension, requireEven: true)
+            : (inWidth, inHeight);
         CheckCodecLimit(job.Codec, outWidth, outHeight);
 
-        long totalFrames = EstimateFrames(info, job.Start, job.Duration);
+        bool upscale = job.Scale is not null;
+        bool interpolating = schedule is not null;
+        // The upscaler runs on the source frames first only when asked to, and only if there is an interpolation.
+        bool upscaleFirst = upscale && interpolating && job.Order == FrameOrder.UpscaleFirst;
+        int interpWidth = upscaleFirst ? outWidth : inWidth;
+        int interpHeight = upscaleFirst ? outHeight : inHeight;
+
+        (int outRateNum, int outRateDen) = schedule is { } rate
+            ? (rate.OutNum, rate.OutDen)
+            : (info.FpsNum, info.FpsDen);
+        long sourceFrames = EstimateFrames(info, job.Start, job.Duration);
+        long totalFrames = schedule is { } counted ? counted.OutputCount(sourceFrames) : sourceFrames;
+
         IReadOnlyList<string> decoderArgs = FfmpegArguments.Decoder(inputFull, info, job.Start, job.Duration);
         string temp = outputFull + ".tmp-" + Guid.NewGuid().ToString("N") + ".mp4";
         IReadOnlyList<string> encoderArgs = FfmpegArguments.Encoder(inputFull, info, outWidth, outHeight,
-            job.Codec, temp, job.Start, job.Duration);
+            job.Codec, temp, job.Start, job.Duration, (outRateNum, outRateDen));
         string ffmpeg = FfmpegLocator.Find("ffmpeg.exe");
 
-        // 4. Core session for NV12 frames.
-        using IVsr vsr = core.CreateVsr(inWidth, inHeight, outWidth, outHeight, job.Quality,
-            PixelFormat.Nv12, info.ColorSpace);
+        // 5. Core session for NV12 frames, only when the frames are upscaled.
+        using IVsr? vsr = upscale
+            ? core.CreateVsr(inWidth, inHeight, outWidth, outHeight, job.Quality, PixelFormat.Nv12, info.ColorSpace)
+            : null;
 
-        // Fixed buffer reserve: no allocation per frame.
+        // Buffers: no allocation per frame. Every stage holds a few; the rest wait in the queues.
         int frameIn = FrameLayout.ByteCount(PixelFormat.Nv12, inWidth, inHeight);
         int frameOut = FrameLayout.ByteCount(PixelFormat.Nv12, outWidth, outHeight);
-        var inPool = new BlockingCollection<byte[]>(BufferCount);
+        int interpBytes = FrameLayout.ByteCount(PixelFormat.Nv12, interpWidth, interpHeight);
+        int perPool = QueueCapacity + SpareBuffers + (schedule?.Lanes ?? 0) + 2;
+        var pools = new BufferPools(frameIn, frameOut, perPool);
         var inFull = new BlockingCollection<byte[]>(QueueCapacity);
-        var outPool = new BlockingCollection<byte[]>(BufferCount);
         var outFull = new BlockingCollection<byte[]>(QueueCapacity);
-        for (int i = 0; i < BufferCount; i++)
-        {
-            inPool.Add(new byte[frameIn]);
-            outPool.Add(new byte[frameOut]);
-        }
 
         using var linked = CancellationTokenSource.CreateLinkedTokenSource(cancel);
         var pids = new List<int>();
@@ -81,42 +103,142 @@ public sealed class FfmpegPipePipeline(ICore core) : IVideoPipeline
 
         bool success = false;
         long frames = 0;
+        long interpolated = 0;
+        long repeated = 0;
         try
         {
-            // 5. Both processes. The decoder gets no input; the encoder gets frames on stdin.
+            // 6. Interpolator: one worker process per lane, started before ffmpeg.
+            FrucLaneInterpolator? interpolator = null;
+            if (schedule is not null)
+            {
+                interpolator = new FrucLaneInterpolator(job.Worker!, schedule.Lanes, interpWidth, interpHeight,
+                    PixelFormat.Nv12, info.ColorSpace);
+                session.AttachInterpolator(interpolator);
+                LastInterpolatorSize = (interpWidth, interpHeight);
+            }
+
+            // 7. Both ffmpeg processes. The decoder gets no input; the encoder gets frames on stdin.
             Process decoder = session.AttachDecoder(Launch(ffmpeg, decoderArgs, session.DecoderStderr, drainStdout: false));
             decoder.StandardInput.Close();
             Process encoder = session.AttachEncoder(Launch(ffmpeg, encoderArgs, session.EncoderStderr, drainStdout: true));
 
-            // 6. Three stages: reader (decoder -> inFull), this thread (VSR), writer (outFull -> encoder).
-            Task reader = Task.Run(() => ReadFrames(session, decoder.StandardOutput.BaseStream, frameIn, inPool, inFull));
-            Task writer = Task.Run(() => WriteFrames(session, encoder.StandardInput, frameOut, outFull, outPool));
+            // 8. Stages: reader (decoder -> inFull), this thread (core and interpolation), writer (outFull -> encoder).
+            Task reader = Task.Run(() => ReadFrames(session, decoder.StandardOutput.BaseStream, frameIn, pools, inFull));
+            Task writer = Task.Run(() => WriteFrames(session, encoder.StandardInput, frameOut, outFull, pools));
 
             double lastReportMs = double.NegativeInfinity;
+
+            // Hands one output frame to the writer and reports progress.
+            void Output(byte[] buffer)
+            {
+                outFull.Add(buffer, linked.Token);
+                frames++;
+                if (progress is not null && clock.Elapsed.TotalMilliseconds - lastReportMs >= ProgressIntervalMs)
+                {
+                    lastReportMs = clock.Elapsed.TotalMilliseconds;
+                    progress.Report(MakeProgress(frames, totalFrames, clock.Elapsed));
+                }
+            }
+
+            // Upscales one frame with the core. Errors name the frame.
+            void Upscale(byte[] source, byte[] destination, long index)
+            {
+                try
+                {
+                    vsr!.Process(source, destination);
+                }
+                catch (Exception ex) when (ex is not OperationCanceledException)
+                {
+                    throw new EngineException($"Error del núcleo al procesar el fotograma {index}: {ex.Message}");
+                }
+            }
+
+            // Sends a frame of the interpolation size to the writer, upscaling it first when the order asks for it.
+            void Emit(byte[] buffer)
+            {
+                if (upscale && !upscaleFirst)
+                {
+                    byte[] up = pools.Take(frameOut, linked.Token);
+                    Upscale(buffer, up, frames);
+                    pools.Give(buffer);
+                    Output(up);
+                }
+                else
+                {
+                    Output(buffer);
+                }
+            }
+
+            // Emits the output frames whose SourceIndex is k, in index order. frame holds source frame k at the
+            // interpolation size. produced holds the interpolated frames for the phases of k, in the same order;
+            // null means k is the last source frame, which has no successor: its extra frames are copies of it.
+            void EmitSource(FrameSchedule s, long k, byte[] frame, IReadOnlyList<InterpolatedFrame>? produced)
+            {
+                bool last = produced is null;
+                bool keptFrame = false;
+                int next = 0;
+                foreach (OutputFrame f in s.ForSource(k))
+                {
+                    if (f.Phase == 0 && !last)
+                    {
+                        // The source frame itself: ownership passes to the writer.
+                        keptFrame = true;
+                        Emit(frame);
+                        continue;
+                    }
+
+                    byte[] copy = pools.Take(interpBytes, linked.Token);
+                    if (last)
+                    {
+                        Buffer.BlockCopy(frame, 0, copy, 0, interpBytes);
+                    }
+                    else
+                    {
+                        // The interpolator owns its buffers until its next Push: copy before the next frame.
+                        InterpolatedFrame result = produced![next++];
+                        Buffer.BlockCopy(result.Pixels, 0, copy, 0, interpBytes);
+                        interpolated++;
+                        if (result.Repeated) repeated++;
+                    }
+                    Emit(copy);
+                }
+                if (!keptFrame) pools.Give(frame);
+            }
+
             try
             {
-                foreach (byte[] inBuf in inFull.GetConsumingEnumerable(linked.Token))
+                long decoded = 0;
+                byte[]? previous = null;   // interpolation-size frame of source frame decoded - 1
+                foreach (byte[] raw in inFull.GetConsumingEnumerable(linked.Token))
                 {
-                    byte[] outBuf = outPool.Take(linked.Token);
-                    try
+                    byte[] current = raw;
+                    if (upscale && (!interpolating || upscaleFirst))
                     {
-                        vsr.Process(inBuf, outBuf);
-                    }
-                    catch (Exception ex) when (ex is not OperationCanceledException)
-                    {
-                        throw new EngineException($"Error del núcleo al procesar el fotograma {frames}: {ex.Message}");
+                        // Without interpolation: every source frame is upscaled. UpscaleFirst: before interpolating.
+                        byte[] up = pools.Take(frameOut, linked.Token);
+                        Upscale(raw, up, decoded);
+                        pools.Give(raw);
+                        current = up;
                     }
 
-                    inPool.Add(inBuf);
-                    outFull.Add(outBuf, linked.Token);
-                    frames++;
-
-                    if (progress is not null && clock.Elapsed.TotalMilliseconds - lastReportMs >= ProgressIntervalMs)
+                    if (schedule is null)
                     {
-                        lastReportMs = clock.Elapsed.TotalMilliseconds;
-                        progress.Report(MakeProgress(frames, totalFrames, clock.Elapsed));
+                        Output(current);
                     }
+                    else
+                    {
+                        // Frames between decoded - 1 and decoded: the phases of source frame decoded - 1.
+                        IReadOnlyList<double> wanted = decoded == 0 ? Array.Empty<double>() : PhasesOf(schedule, decoded - 1);
+                        IReadOnlyList<InterpolatedFrame> produced = interpolator!.Push(current, wanted);
+                        if (previous is not null)
+                            EmitSource(schedule, decoded - 1, previous, produced);
+                        previous = current;
+                    }
+                    decoded++;
                 }
+
+                if (schedule is not null && previous is not null)
+                    EmitSource(schedule, decoded - 1, previous, null);
             }
             catch (OperationCanceledException) when (linked.IsCancellationRequested)
             {
@@ -132,10 +254,16 @@ public sealed class FfmpegPipePipeline(ICore core) : IVideoPipeline
             }
 
             Task.WaitAll(new[] { reader, writer }, CancellationToken.None);
+
+            // The kill-on-cancel callback runs once. A cancellation or failure that arrived while the
+            // processes were still starting found nothing to kill; without this the waits below never end
+            // (the decoder blocks on a pipe nobody reads).
+            if (linked.IsCancellationRequested) session.KillAll();
+
             decoder.WaitForExit();
             encoder.WaitForExit();
 
-            // 7. Errors: cancellation first; then a process that failed on its own (not killed by us);
+            // 9. Errors: cancellation first; then a process that failed on its own (not killed by us);
             //    then the failure recorded by the stages.
             if (cancel.IsCancellationRequested)
                 throw new OperationCanceledException(cancel);
@@ -146,7 +274,7 @@ public sealed class FfmpegPipePipeline(ICore core) : IVideoPipeline
             if (session.Error is { } error)
                 throw error;
 
-            // 8. Close: the output must exist and be non-empty before it replaces anything.
+            // 10. Close: the output must exist and be non-empty before it replaces anything.
             if (!File.Exists(temp) || new FileInfo(temp).Length == 0)
                 throw new EngineException("ffmpeg no generó el archivo de salida.");
             File.Move(temp, outputFull, overwrite: true);
@@ -159,7 +287,11 @@ public sealed class FfmpegPipePipeline(ICore core) : IVideoPipeline
                 Frames: frames,
                 Elapsed: clock.Elapsed,
                 AudioReencoded: info.HasAudio && !FfmpegArguments.AudioIsCopied(info),
-                FrameRateNormalized: info.IsVariableFrameRate);
+                FrameRateNormalized: info.IsVariableFrameRate,
+                InterpolatedFrames: interpolated,
+                RepeatedFrames: repeated,
+                OutFpsNum: outRateNum,
+                OutFpsDen: outRateDen);
 
             progress?.Report(MakeProgress(frames, frames, clock.Elapsed));
             return result;
@@ -174,6 +306,15 @@ public sealed class FfmpegPipePipeline(ICore core) : IVideoPipeline
             }
             session.DisposeProcesses();
         }
+    }
+
+    // Nonzero phases of source frame k: the instants that the next interpolation must produce.
+    private static IReadOnlyList<double> PhasesOf(FrameSchedule schedule, long k)
+    {
+        var phases = new List<double>();
+        foreach (OutputFrame f in schedule.ForSource(k))
+            if (f.Phase != 0) phases.Add(f.Phase);
+        return phases;
     }
 
     private static VideoProgress MakeProgress(long done, long total, TimeSpan elapsed)
@@ -210,12 +351,21 @@ public sealed class FfmpegPipePipeline(ICore core) : IVideoPipeline
         if (outputFolder is null || !Directory.Exists(outputFolder))
             throw new EngineException($"La carpeta de salida no existe: {outputFolder}");
 
-        if (!caps.VsrAvailable)
-            throw new EngineException("El superescalado VSR no está disponible en esta GPU o con este controlador.");
+        if (job.Scale is null && job.TargetFps is null)
+            throw new EngineException("No hay nada que hacer: indique una escala de superescalado o unos fotogramas por segundo de destino.");
 
-        if (job.Quality < caps.VsrQualityMin || job.Quality > caps.VsrQualityMax)
-            throw new EngineException(
-                $"La calidad debe estar entre {caps.VsrQualityMin} y {caps.VsrQualityMax}.");
+        if (job.Scale is not null)
+        {
+            if (!caps.VsrAvailable)
+                throw new EngineException("El superescalado VSR no está disponible en esta GPU o con este controlador.");
+
+            if (job.Quality < caps.VsrQualityMin || job.Quality > caps.VsrQualityMax)
+                throw new EngineException(
+                    $"La calidad debe estar entre {caps.VsrQualityMin} y {caps.VsrQualityMax}.");
+        }
+
+        if (job.TargetFps is not null && job.Worker is null)
+            throw new EngineException("Falta el auxiliar de FRUC para interpolar fotogramas.");
 
         if (job.Start is { } start && start < TimeSpan.Zero)
             throw new EngineException("El inicio del segmento no puede ser negativo.");
@@ -261,18 +411,18 @@ public sealed class FfmpegPipePipeline(ICore core) : IVideoPipeline
     }
 
     // Reads raw NV12 frames until the decoder ends. A partial frame at the end is an error.
-    private static void ReadFrames(Session session, Stream stdout, int frameBytes,
-        BlockingCollection<byte[]> pool, BlockingCollection<byte[]> full)
+    private static void ReadFrames(Session session, Stream stdout, int frameBytes, BufferPools pools,
+        BlockingCollection<byte[]> full)
     {
         try
         {
             while (true)
             {
-                byte[] buffer = pool.Take(session.Token);
+                byte[] buffer = pools.Take(frameBytes, session.Token);
                 int got = ReadUpTo(stdout, buffer, frameBytes);
                 if (got == 0)
                 {
-                    pool.Add(buffer);
+                    pools.Give(buffer);
                     break;
                 }
                 if (got < frameBytes)
@@ -296,7 +446,7 @@ public sealed class FfmpegPipePipeline(ICore core) : IVideoPipeline
 
     // Writes processed frames to the encoder in order. Closing its input lets the encoder finish the file.
     private static void WriteFrames(Session session, StreamWriter encoderInput, int frameBytes,
-        BlockingCollection<byte[]> full, BlockingCollection<byte[]> pool)
+        BlockingCollection<byte[]> full, BufferPools pools)
     {
         try
         {
@@ -304,7 +454,7 @@ public sealed class FfmpegPipePipeline(ICore core) : IVideoPipeline
             foreach (byte[] buffer in full.GetConsumingEnumerable(session.Token))
             {
                 stream.Write(buffer, 0, frameBytes);
-                pool.Add(buffer);
+                pools.Give(buffer);
             }
             stream.Flush();
         }
@@ -357,12 +507,46 @@ public sealed class FfmpegPipePipeline(ICore core) : IVideoPipeline
         }
     }
 
-    // State shared by the stages of one run: the two processes, the first failure, and the kill switch.
+    // Reusable frame buffers of two sizes. Frames of equal size share one pool. Give routes a buffer by its length.
+    private sealed class BufferPools
+    {
+        private readonly int _inBytes;
+        private readonly BlockingCollection<byte[]> _in;
+        private readonly BlockingCollection<byte[]> _out;
+
+        public BufferPools(int inBytes, int outBytes, int count)
+        {
+            _inBytes = inBytes;
+            bool same = inBytes == outBytes;
+            int inCount = same ? 2 * count : count;
+            _in = new BlockingCollection<byte[]>(inCount);
+            for (int i = 0; i < inCount; i++) _in.Add(new byte[inBytes]);
+
+            if (same)
+            {
+                _out = _in;
+            }
+            else
+            {
+                _out = new BlockingCollection<byte[]>(count);
+                for (int i = 0; i < count; i++) _out.Add(new byte[outBytes]);
+            }
+        }
+
+        public byte[] Take(int bytes, CancellationToken token) =>
+            (bytes == _inBytes ? _in : _out).Take(token);
+
+        public void Give(byte[] buffer) =>
+            (buffer.Length == _inBytes ? _in : _out).Add(buffer);
+    }
+
+    // State shared by the stages of one run: the processes, the first failure, and the kill switch.
     private sealed class Session(CancellationTokenSource linked, List<int> pids)
     {
         private readonly object _lock = new();
         private Process? _decoder;
         private Process? _encoder;
+        private FrucLaneInterpolator? _interpolator;
         private Exception? _error;
         private bool _decoderKilled;
         private bool _encoderKilled;
@@ -407,6 +591,15 @@ public sealed class FfmpegPipePipeline(ICore core) : IVideoPipeline
             return process;
         }
 
+        public void AttachInterpolator(FrucLaneInterpolator interpolator)
+        {
+            lock (_lock)
+            {
+                _interpolator = interpolator;
+                pids.AddRange(interpolator.ProcessIds);
+            }
+        }
+
         // Records the first failure and cancels every stage. Later failures are consequences and are dropped.
         public void Fail(Exception ex)
         {
@@ -421,7 +614,7 @@ public sealed class FfmpegPipePipeline(ICore core) : IVideoPipeline
             linked.Cancel();
         }
 
-        // Kills both processes and their children. Only processes still running are marked as killed by us.
+        // Kills every process of the run and their children. Only processes still running are marked as killed by us.
         public void KillAll()
         {
             lock (_lock)
@@ -436,6 +629,7 @@ public sealed class FfmpegPipePipeline(ICore core) : IVideoPipeline
                     _encoderKilled = true;
                     FfmpegRunner.Kill(_encoder);
                 }
+                _interpolator?.Abort();
             }
         }
 
@@ -451,13 +645,20 @@ public sealed class FfmpegPipePipeline(ICore core) : IVideoPipeline
             encoder?.WaitForExit();
         }
 
+        // Releases the processes. The interpolator waits for its lanes to exit after their input is closed.
         public void DisposeProcesses()
         {
+            Process? decoder, encoder;
+            FrucLaneInterpolator? interpolator;
             lock (_lock)
             {
-                _decoder?.Dispose();
-                _encoder?.Dispose();
+                decoder = _decoder;
+                encoder = _encoder;
+                interpolator = _interpolator;
             }
+            decoder?.Dispose();
+            encoder?.Dispose();
+            interpolator?.Dispose();
         }
     }
 }

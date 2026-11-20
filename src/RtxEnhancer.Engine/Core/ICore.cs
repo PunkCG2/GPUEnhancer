@@ -40,6 +40,9 @@ public interface ICore : IDisposable
     /// Frames in the given format on both sides; colorSpace applies to NV12 frames.
     IVsr CreateVsr(int inWidth, int inHeight, int outWidth, int outHeight, int quality,
         PixelFormat format, ColorSpace colorSpace);
+
+    /// One FRUC instance per process. Frames are in the given format; colorSpace applies to NV12 frames.
+    IFruc CreateFruc(int width, int height, PixelFormat format, ColorSpace colorSpace);
 }
 
 /// A VSR instance bound to fixed input and output sizes.
@@ -48,4 +51,14 @@ public interface IVsr : IDisposable
     // Both buffers are tightly packed in the format given at creation: length == FrameLayout.ByteCount(...).
     // For RGBA8 the output alpha is undefined.
     void Process(ReadOnlySpan<byte> rgbaIn, Span<byte> rgbaOut);
+}
+
+/// A FRUC instance bound to a fixed frame size. Frames are tightly packed in the format given at creation.
+public interface IFruc : IDisposable
+{
+    /// Feeds the next source frame; timestampMs must increase strictly. output is filled with the frame
+    /// interpolated at outTimestampMs, which must lie strictly between the previous and this timestamp.
+    /// skip == true only advances the state (output is not used). The first frame must be a skip.
+    /// Returns true when the library repeated the previous frame instead of interpolating.
+    bool Process(ReadOnlySpan<byte> frame, double timestampMs, double outTimestampMs, Span<byte> output, bool skip);
 }

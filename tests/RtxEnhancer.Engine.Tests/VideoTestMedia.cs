@@ -43,6 +43,22 @@ public sealed class VideoTestMedia : IDisposable
         "-f", "lavfi", "-i", Testsrc, "-f", "lavfi", "-i", Tone,
         "-t", "2", "-c:v", "mpeg4", "-q:v", "5", "-c:a", "pcm_s16le");
 
+    /// 2 s at 24 fps (exact), H.264, no audio.
+    public string Film24 => Make("film24.mp4",
+        "-f", "lavfi", "-i", "testsrc2=size=320x240:rate=24", "-t", "2",
+        "-c:v", "libx264", "-pix_fmt", "yuv420p", "-an");
+
+    /// 2 s at 60 fps, H.264, no audio.
+    public string Clip60 => Make("clip60.mp4",
+        "-f", "lavfi", "-i", "testsrc2=size=320x240:rate=60", "-t", "2",
+        "-c:v", "libx264", "-pix_fmt", "yuv420p", "-an");
+
+    /// 2 s at 30 fps whose luma rises linearly by 4 per frame (frame n has luma 4n), no audio.
+    public string Ramp => Make("ramp.mp4",
+        "-f", "lavfi", "-i", "color=c=black:s=320x240:r=30:d=2",
+        "-vf", "geq=lum='4*N':cb=128:cr=128",
+        "-c:v", "libx264", "-pix_fmt", "yuv420p", "-an");
+
     /// 2 s, H.264, no audio.
     public string Silent => Make("silent.mp4",
         "-f", "lavfi", "-i", Testsrc, "-t", "2", "-c:v", "libx264", "-pix_fmt", "yuv420p", "-an");

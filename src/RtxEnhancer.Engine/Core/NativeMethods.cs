@@ -35,6 +35,19 @@ internal static unsafe partial class NativeMethods
 
     [LibraryImport(LibraryName)]
     public static partial void rtxenh_vsr_destroy(nint vsr);
+
+    [LibraryImport(LibraryName)]
+    public static partial int rtxenh_fruc_create(nint session, uint width, uint height, out nint outFruc);
+
+    [LibraryImport(LibraryName)]
+    public static partial int rtxenh_fruc_set_colorspace(nint fruc, int matrix, int fullRange);
+
+    [LibraryImport(LibraryName)]
+    public static partial int rtxenh_fruc_process(nint fruc, RtxenhFrame* frame, double outTimestampMs,
+        RtxenhFrame* outFrame, int* outRepeated);
+
+    [LibraryImport(LibraryName)]
+    public static partial void rtxenh_fruc_destroy(nint fruc);
 }
 
 internal enum RtxenhStatus : int
@@ -48,6 +61,7 @@ internal enum RtxenhStatus : int
     ErrVsrUnavailable = 6,
     ErrOutOfMemory = 7,
     ErrNotImplemented = 8,
+    ErrFrucUnavailable = 9,
     ErrInternal = 100,
 }
 
@@ -92,7 +106,7 @@ internal unsafe struct RtxenhCapabilities
     public uint DriverMajor;
     public uint DriverMinor;
     public int VsrAvailable;           // 0 or 1
-    public int FrucAvailable;          // always 0 until M3
+    public int FrucAvailable;          // 0 or 1
     public uint VsrMinDriverMajor;
     public uint VsrMinDriverMinor;
     public uint VsrQualityMin;

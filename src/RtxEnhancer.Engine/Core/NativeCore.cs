@@ -13,6 +13,7 @@ public sealed class NativeCore : ICore
 
     private nint _session;
     private readonly HashSet<NativeVsr> _vsrs = new();
+    private readonly HashSet<NativeFruc> _frucs = new();
 
     public CoreCapabilities Capabilities { get; }
 
@@ -79,20 +80,45 @@ public sealed class NativeCore : ICore
         return wrapper;
     }
 
+    public IFruc CreateFruc(int width, int height, PixelFormat format, ColorSpace colorSpace)
+    {
+        ObjectDisposedException.ThrowIf(_session == 0, this);
+
+        NativeErrors.ThrowIfFailed(NativeMethods.rtxenh_fruc_create(_session, (uint)width, (uint)height, out nint fruc));
+
+        int status = NativeMethods.rtxenh_fruc_set_colorspace(fruc,
+            colorSpace.Matrix == ColorMatrix.Bt601 ? (int)RtxenhMatrix.Bt601 : (int)RtxenhMatrix.Bt709,
+            colorSpace.FullRange ? 1 : 0);
+        if (status != (int)RtxenhStatus.Ok)
+        {
+            NativeMethods.rtxenh_fruc_destroy(fruc);
+            NativeErrors.ThrowIfFailed(status);
+        }
+
+        var wrapper = new NativeFruc(fruc, width, height, format, Forget);
+        _frucs.Add(wrapper);
+        return wrapper;
+    }
+
     public void Dispose()
     {
         if (_session == 0) return;
 
-        // VSR instances go before the session, as the native order requires.
+        // VSR and FRUC instances go before the session, as the native order requires.
         foreach (NativeVsr vsr in _vsrs.ToArray())
             vsr.Dispose();
         _vsrs.Clear();
+        foreach (NativeFruc fruc in _frucs.ToArray())
+            fruc.Dispose();
+        _frucs.Clear();
 
         NativeMethods.rtxenh_session_destroy(_session);
         _session = 0;
     }
 
     private void Forget(NativeVsr vsr) => _vsrs.Remove(vsr);
+
+    private void Forget(NativeFruc fruc) => _frucs.Remove(fruc);
 
     // Guards against a struct layout that drifted from rtxenh.h (x64 sizes).
     private static unsafe void CheckNativeLayout()
@@ -221,4 +247,81 @@ internal sealed class NativeVsr : IVsr
     }
 
     private static unsafe uint FrameSizeOf() => (uint)sizeof(RtxenhFrame);
+}
+
+internal sealed class NativeFruc : IFruc
+{
+    private nint _handle;
+    private readonly int _width;
+    private readonly int _height;
+    private readonly PixelFormat _format;
+    private readonly Action<NativeFruc> _onDispose;
+
+    public NativeFruc(nint handle, int width, int height, PixelFormat format, Action<NativeFruc> onDispose)
+    {
+        _handle = handle;
+        _width = width;
+        _height = height;
+        _format = format;
+        _onDispose = onDispose;
+    }
+
+    public unsafe bool Process(ReadOnlySpan<byte> frame, double timestampMs, double outTimestampMs,
+        Span<byte> output, bool skip)
+    {
+        ObjectDisposedException.ThrowIf(_handle == 0, this);
+
+        int expected = FrameLayout.ByteCount(_format, _width, _height);
+        if (frame.Length != expected)
+            throw new EngineException("El fotograma no tiene el tamaño esperado para el procesado de FRUC.");
+        if (!skip && output.Length != expected)
+            throw new EngineException("El búfer de salida no tiene el tamaño esperado para el procesado de FRUC.");
+
+        RtxenhFormat format = _format == PixelFormat.Nv12 ? RtxenhFormat.Nv12 : RtxenhFormat.Rgba8;
+        int bytesPerPixel = _format == PixelFormat.Nv12 ? 1 : 4;   // NV12 stride is width (planar Y, then UV)
+        int repeated = 0;
+
+        fixed (byte* pIn = frame)
+        fixed (byte* pOut = output)
+        {
+            RtxenhFrame inFrame = new()
+            {
+                StructSize = (uint)sizeof(RtxenhFrame),
+                Mem = (int)RtxenhMem.Cpu,
+                Format = (int)format,
+                Width = (uint)_width,
+                Height = (uint)_height,
+                Stride = (uint)(_width * bytesPerPixel),
+                Data = pIn,
+                TimestampMs = timestampMs,
+            };
+            RtxenhFrame outFrame = new()
+            {
+                StructSize = (uint)sizeof(RtxenhFrame),
+                Mem = (int)RtxenhMem.Cpu,
+                Format = (int)format,
+                Width = (uint)_width,
+                Height = (uint)_height,
+                Stride = (uint)(_width * bytesPerPixel),
+                Data = pOut,
+                TimestampMs = 0,
+            };
+
+            // skip: the native call only advances the state; it takes no output frame and no repeat flag.
+            int status = skip
+                ? NativeMethods.rtxenh_fruc_process(_handle, &inFrame, outTimestampMs, null, null)
+                : NativeMethods.rtxenh_fruc_process(_handle, &inFrame, outTimestampMs, &outFrame, &repeated);
+            NativeErrors.ThrowIfFailed(status);
+        }
+
+        return repeated != 0;
+    }
+
+    public void Dispose()
+    {
+        if (_handle == 0) return;
+        NativeMethods.rtxenh_fruc_destroy(_handle);
+        _handle = 0;
+        _onDispose(this);
+    }
 }

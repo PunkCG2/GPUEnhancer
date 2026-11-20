@@ -1,0 +1,255 @@
+using RtxEnhancer.Engine;
+using Xunit;
+
+namespace RtxEnhancer.Engine.Tests;
+
+public sealed class InterpolationPipelineTests : IDisposable
+{
+    private readonly VideoTestMedia _media = new();
+    private readonly FakeCore _core = new();
+
+    private string Out(string name) => Path.Combine(_media.Dir, name);
+
+    private static VideoJob Job(string input, string output, int? fps = 60, ScaleRequest? scale = null,
+        FrameOrder order = FrameOrder.InterpolateFirst, WorkerCommand? worker = null,
+        TimeSpan? start = null, TimeSpan? duration = null) =>
+        new(input, output, scale, 4, Start: start, Duration: duration, TargetFps: fps, Order: order,
+            Worker: worker ?? FakeWorkerTools.Command());
+
+    private VideoResult Run(VideoJob job, FfmpegPipePipeline? pipeline = null) =>
+        (pipeline ?? new FfmpegPipePipeline(_core)).Run(job);
+
+    [Fact]
+    public void To_60()
+    {
+        string output = Out("to60.mp4");
+        var pipeline = new FfmpegPipePipeline(_core);
+        var result = Run(Job(_media.Basic, output), pipeline);
+
+        var info = VideoProbe.Probe(output);
+        Assert.Equal((320, 240), (info.Width, info.Height));
+        Assert.Equal((60, 1), (info.FpsNum, info.FpsDen));
+        Assert.True(Math.Abs(info.EstimatedFrames - 120) <= 1, $"fotogramas {info.EstimatedFrames}");
+        Assert.True(Math.Abs((info.Duration - VideoProbe.Probe(_media.Basic).Duration).TotalSeconds) < 0.05);
+        Assert.True(info.HasAudio);
+        Assert.True(Math.Abs(result.InterpolatedFrames - 60) <= 1, $"interpolados {result.InterpolatedFrames}");
+        Assert.Equal(0, result.RepeatedFrames);
+        Assert.Equal((60, 1), (result.OutFpsNum, result.OutFpsDen));
+        Assert.Equal(result.Frames, info.EstimatedFrames);
+        AssertWorkersExited(pipeline, output);
+    }
+
+    [Fact]
+    public void To_120()
+    {
+        string output = Out("to120.mp4");
+        var pipeline = new FfmpegPipePipeline(_core);
+        Run(Job(_media.Basic, output, fps: 120), pipeline);
+
+        var info = VideoProbe.Probe(output);
+        Assert.Equal((120, 1), (info.FpsNum, info.FpsDen));
+        Assert.True(Math.Abs(info.EstimatedFrames - 240) <= 2, $"fotogramas {info.EstimatedFrames}");
+        Assert.Equal(5, pipeline.LastRunProcessIds.Count);   // three lanes plus decoder and encoder
+        AssertWorkersExited(pipeline, output);
+    }
+
+    [Fact]
+    public void Ntsc_to_60()
+    {
+        string output = Out("ntsc60.mp4");
+        Run(Job(_media.Ntsc, output));
+
+        Assert.Equal("60000/1001", FfTools.FrameRates(output).Split(',')[0]);
+    }
+
+    [Fact]
+    public void Film_to_60()
+    {
+        string output = Out("film60.mp4");
+        Run(Job(_media.Film24, output));
+
+        var info = VideoProbe.Probe(output);
+        Assert.Equal((60, 1), (info.FpsNum, info.FpsDen));
+        Assert.True(Math.Abs(info.EstimatedFrames - 120) <= 2, $"fotogramas {info.EstimatedFrames}");
+        Assert.True(Math.Abs((info.Duration - VideoProbe.Probe(_media.Film24).Duration).TotalSeconds) < 0.05);
+    }
+
+    [Fact]
+    public void With_scale()
+    {
+        string output = Out("scale60.mp4");
+        var result = Run(Job(_media.Basic, output, scale: new ScaleRequest.Factor(2)));
+
+        var info = VideoProbe.Probe(output);
+        Assert.Equal((640, 480), (info.Width, info.Height));
+        Assert.Equal((60, 1), (info.FpsNum, info.FpsDen));
+        Assert.Equal(result.Frames, info.EstimatedFrames);
+    }
+
+    [Fact]
+    public void Order_upscale_first()
+    {
+        string output = Out("upfirst.mp4");
+        var pipeline = new FfmpegPipePipeline(_core);
+        var result = Run(Job(_media.Basic, output, scale: new ScaleRequest.Factor(2),
+            order: FrameOrder.UpscaleFirst), pipeline);
+
+        Assert.Equal((640, 480), pipeline.LastInterpolatorSize);
+        var info = VideoProbe.Probe(output);
+        Assert.Equal((640, 480), (info.Width, info.Height));
+        Assert.Equal((60, 1), (info.FpsNum, info.FpsDen));
+        Assert.True(Math.Abs(info.EstimatedFrames - 120) <= 2);
+        Assert.Equal(result.Frames, info.EstimatedFrames);
+    }
+
+    [Fact]
+    public void Order_interp_first()
+    {
+        var pipeline = new FfmpegPipePipeline(_core);
+        Run(Job(_media.Basic, Out("intfirst.mp4"), scale: new ScaleRequest.Factor(2)), pipeline);
+
+        Assert.Equal((320, 240), pipeline.LastInterpolatorSize);
+    }
+
+    [Fact]
+    public void Frame_sequence()
+    {
+        // Ramp: frame n has luma 4n. Output frame j is source j/2 when j is even, the midpoint when odd.
+        string output = Out("ramp60.mp4");
+        Run(Job(_media.Ramp, output));
+
+        const int w = 320, h = 240, frameBytes = w * h;
+        byte[] decoded = FfTools.Run(["-i", output, "-vf", "scale=320:240,format=gray",
+            "-f", "rawvideo", "-pix_fmt", "gray", "-"]);
+        int count = decoded.Length / frameBytes;
+        var means = new double[count];
+        for (int j = 0; j < count; j++)
+        {
+            long sum = 0;
+            for (int i = 0; i < frameBytes; i++) sum += decoded[j * frameBytes + i];
+            means[j] = (double)sum / frameBytes;
+        }
+
+        for (int j = 0; j + 1 < count; j++)
+            Assert.True(means[j + 1] + 1.0 >= means[j], $"fotograma {j + 1}: {means[j + 1]:0.#} tras {means[j]:0.#}");
+        for (int j = 1; j + 1 < count; j += 2)
+        {
+            double low = Math.Min(means[j - 1], means[j + 1]) - 2;
+            double high = Math.Max(means[j - 1], means[j + 1]) + 2;
+            Assert.True(means[j] >= low && means[j] <= high,
+                $"fotograma interpolado {j}: {means[j]:0.#} fuera de [{low:0.#}, {high:0.#}]");
+        }
+    }
+
+    [Fact]
+    public void Last_frame_covered()
+    {
+        string output = Out("covered.mp4");
+        Run(Job(_media.Film24, output));
+
+        double outSeconds = VideoProbe.Probe(output).Duration.TotalSeconds;
+        double inSeconds = VideoProbe.Probe(_media.Film24).Duration.TotalSeconds;
+        Assert.True(outSeconds >= inSeconds - 1.0 / 60, $"salida {outSeconds:0.###} s, entrada {inSeconds:0.###} s");
+    }
+
+    [Fact]
+    public void Already_fast()
+    {
+        string output = Out("already.mp4");
+
+        var ex = Assert.Throws<EngineException>(() => Run(Job(_media.Clip60, output, fps: 60)));
+
+        Assert.Contains("ya tiene", ex.Message);
+        Assert.False(File.Exists(output));
+    }
+
+    [Fact]
+    public void Nothing_to_do()
+    {
+        var ex = Assert.Throws<EngineException>(() =>
+            Run(new VideoJob(_media.Basic, Out("nothing.mp4"), null, 4)));
+        Assert.False(string.IsNullOrEmpty(ex.Message));
+    }
+
+    [Fact]
+    public void Missing_worker()
+    {
+        var job = new VideoJob(_media.Basic, Out("noworker.mp4"), null, 4, TargetFps: 60);
+
+        Assert.Throws<EngineException>(() => Run(job));
+        Assert.False(File.Exists(Out("noworker.mp4")));
+    }
+
+    [Fact]
+    public void Worker_unavailable()
+    {
+        string output = Out("unavailable.mp4");
+        var job = Job(_media.Basic, output, worker: FakeWorkerTools.Command("--probe-fail"));
+
+        var ex = Assert.Throws<EngineException>(() => Run(job));
+
+        Assert.Contains("no está disponible", ex.Message);
+        Assert.False(File.Exists(output));
+    }
+
+    [Fact]
+    public void Repeats_counted()
+    {
+        string output = Out("repeats.mp4");
+        var result = Run(Job(_media.Basic, output, worker: FakeWorkerTools.Command("--repeat-every", "5")));
+
+        Assert.True(result.RepeatedFrames > 0, "ningún fotograma repetido contado");
+    }
+
+    [Fact]
+    public void Segment()
+    {
+        string output = Out("segment60.mp4");
+        var result = Run(Job(_media.Basic, output, start: TimeSpan.FromSeconds(0.5),
+            duration: TimeSpan.FromSeconds(1)));
+
+        Assert.True(Math.Abs(result.Frames - 60) <= 2, $"fotogramas {result.Frames}");
+        Assert.True(Math.Abs(VideoProbe.Probe(output).EstimatedFrames - 60) <= 2);
+    }
+
+    [Fact]
+    public void Cancel_midway()
+    {
+        string output = Out("cancelled60.mp4");
+        _core.FrameDelay = TimeSpan.FromMilliseconds(20);
+        var pipeline = new FfmpegPipePipeline(_core);
+        using var cts = new CancellationTokenSource();
+        cts.CancelAfter(TimeSpan.FromMilliseconds(300));
+
+        Assert.Throws<OperationCanceledException>(() =>
+            pipeline.Run(Job(_media.Basic, output, scale: new ScaleRequest.Factor(2)), null, cts.Token));
+
+        AssertWorkersExited(pipeline, output);
+    }
+
+    [Fact]
+    public void Worker_failure()
+    {
+        string output = Out("workerfail.mp4");
+        var pipeline = new FfmpegPipePipeline(_core);
+        var job = Job(_media.Basic, output, worker: FakeWorkerTools.Command("--fail-at", "10"));
+
+        var ex = Assert.Throws<EngineException>(() => pipeline.Run(job));
+
+        Assert.Contains("fallo programado", ex.Message);
+        AssertWorkersExited(pipeline, output);
+    }
+
+    // After a failed or cancelled run: no output, no temporary file, and no process of this run alive.
+    private static void AssertWorkersExited(FfmpegPipePipeline pipeline, string output)
+    {
+        if (!File.Exists(output))
+        {
+            Assert.Empty(Directory.GetFiles(Path.GetDirectoryName(output)!, "*.tmp-*"));
+        }
+        foreach (int pid in pipeline.LastRunProcessIds)
+            FakeWorkerTools.AssertExited(pid);
+    }
+
+    public void Dispose() => _media.Dispose();
+}

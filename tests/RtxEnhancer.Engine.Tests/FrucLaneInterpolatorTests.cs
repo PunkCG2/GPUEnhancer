@@ -1,0 +1,150 @@
+using System.Diagnostics;
+using RtxEnhancer.Engine;
+using Xunit;
+
+namespace RtxEnhancer.Engine.Tests;
+
+// Lanes are fake worker processes. Frames are 4x4 RGBA8 (64 bytes), so every byte of a frame has one value.
+public sealed class FrucLaneInterpolatorTests
+{
+    private static readonly ColorSpace Bt709 = new(ColorMatrix.Bt709, false);
+
+    private static byte[] Solid(byte value) => Enumerable.Repeat(value, 64).ToArray();
+
+    private static FrucLaneInterpolator Create(int lanes, params string[] workerArgs) =>
+        new(FakeWorkerTools.Command(workerArgs), lanes, 4, 4, PixelFormat.Rgba8, Bt709);
+
+    private static double Mean(ReadOnlySpan<byte> pixels)
+    {
+        double sum = 0;
+        foreach (byte b in pixels) sum += b;
+        return sum / pixels.Length;
+    }
+
+    [Fact]
+    public void One_lane_midpoint()
+    {
+        using var interp = Create(1);
+        interp.Push(Solid(0), []);
+        IReadOnlyList<InterpolatedFrame> result = interp.Push(Solid(200), [0.5]);
+
+        Assert.Single(result);
+        Assert.Equal(0.5, result[0].Phase);
+        Assert.False(result[0].Repeated);
+        Assert.All(result[0].Pixels, b => Assert.True(Math.Abs(b - 100) <= 1, $"valor {b}"));
+    }
+
+    [Fact]
+    public void Three_lanes()
+    {
+        using var interp = Create(3);
+        interp.Push(Solid(0), []);
+        IReadOnlyList<InterpolatedFrame> result = interp.Push(Solid(200), [0.25, 0.5, 0.75]);
+
+        Assert.Equal(3, result.Count);
+        Assert.Equal(new[] { 0.25, 0.5, 0.75 }, result.Select(r => r.Phase));
+        Assert.True(Math.Abs(Mean(result[0].Pixels) - 50) <= 1);
+        Assert.True(Math.Abs(Mean(result[1].Pixels) - 100) <= 1);
+        Assert.True(Math.Abs(Mean(result[2].Pixels) - 150) <= 1);
+    }
+
+    [Fact]
+    public void Fewer_phases()
+    {
+        // Idle lanes still receive every frame, so lane 1 blends B and C, not A and C.
+        using var interp = Create(3);
+        interp.Push(Solid(0), []);          // A
+        interp.Push(Solid(200), [0.5]);     // B: only lane 0 is asked
+        IReadOnlyList<InterpolatedFrame> result = interp.Push(Solid(100), [0.25, 0.75]);   // C
+
+        Assert.Equal(2, result.Count);
+        Assert.True(Math.Abs(Mean(result[0].Pixels) - 175) <= 1, $"media {Mean(result[0].Pixels)}");
+        Assert.True(Math.Abs(Mean(result[1].Pixels) - 125) <= 1, $"media {Mean(result[1].Pixels)}");
+    }
+
+    [Fact]
+    public void Too_many_phases()
+    {
+        using var interp = Create(2);
+        interp.Push(Solid(0), []);
+
+        Assert.Throws<ArgumentException>(() => interp.Push(Solid(200), [0.2, 0.4, 0.6]));
+    }
+
+    [Fact]
+    public void Worker_error()
+    {
+        // Requests 0..3 reach the worker; request 3 fails.
+        var interp = Create(1, "--fail-at", "3");
+        var ex = Assert.Throws<EngineException>(() =>
+        {
+            interp.Push(Solid(0), []);
+            interp.Push(Solid(10), [0.5]);
+            interp.Push(Solid(20), [0.5]);
+            interp.Push(Solid(30), [0.5]);
+        });
+        Assert.Contains("fallo programado", ex.Message);
+
+        int[] pids = interp.ProcessIds.ToArray();
+        interp.Dispose();
+        foreach (int pid in pids) FakeWorkerTools.AssertExited(pid);
+    }
+
+    [Fact]
+    public void Worker_hang()
+    {
+        // Request 3 is never answered. Abort is the cancellation: it kills the lanes, which ends the blocked Push.
+        var interp = Create(1, "--hang-at", "3");
+        var timer = Task.Delay(TimeSpan.FromSeconds(1)).ContinueWith(_ => interp.Abort());
+        var clock = Stopwatch.StartNew();
+
+        Assert.Throws<EngineException>(() =>
+        {
+            interp.Push(Solid(0), []);
+            interp.Push(Solid(10), [0.5]);
+            interp.Push(Solid(20), [0.5]);
+            interp.Push(Solid(30), [0.5]);   // hangs here
+        });
+
+        Assert.True(clock.Elapsed < TimeSpan.FromSeconds(5), $"tardó {clock.Elapsed}");
+        timer.Wait();
+        int[] pids = interp.ProcessIds.ToArray();
+        interp.Dispose();
+        foreach (int pid in pids) FakeWorkerTools.AssertExited(pid);
+    }
+
+    [Fact]
+    public void Dispose_kills()
+    {
+        var interp = Create(2);
+        int[] pids = interp.ProcessIds.ToArray();
+        Assert.Equal(2, pids.Length);
+
+        interp.Dispose();
+
+        foreach (int pid in pids) FakeWorkerTools.AssertExited(pid);
+    }
+
+    [Fact]
+    public void IsAvailable_fake_worker()
+    {
+        Assert.True(FrucLaneInterpolator.IsAvailable(FakeWorkerTools.Command(), out string reason));
+        Assert.Equal("", reason);
+    }
+
+    [Fact]
+    public void IsAvailable_probe_fails()
+    {
+        Assert.False(FrucLaneInterpolator.IsAvailable(FakeWorkerTools.Command("--probe-fail"), out string reason));
+        Assert.Contains("no está disponible", reason);
+    }
+
+    [Fact]
+    public void IsAvailable_missing_exe()
+    {
+        var missing = new WorkerCommand(Path.Combine(AppContext.BaseDirectory, "no-existe.exe"), []);
+
+        Assert.False(FrucLaneInterpolator.IsAvailable(missing, out string reason));
+        Assert.Contains("no-existe.exe", reason);
+    }
+}

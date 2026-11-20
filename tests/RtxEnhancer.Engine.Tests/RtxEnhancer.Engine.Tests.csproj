@@ -17,6 +17,7 @@
 
   <ItemGroup>
     <ProjectReference Include="..\..\src\RtxEnhancer.Engine\RtxEnhancer.Engine.csproj" />
+    <ProjectReference Include="..\RtxEnhancer.FakeWorker\RtxEnhancer.FakeWorker.csproj" />
   </ItemGroup>
 
 </Project>

@@ -32,9 +32,11 @@ internal static class FfmpegArguments
     }
 
     /// Encoder: raw NV12 frames on stdin (input 0) and the audio of the source (input 1), to a temporary MP4.
+    /// outRate is the frame rate of the raw frames on stdin; null means the constant rate of the source.
     public static IReadOnlyList<string> Encoder(string inputPath, VideoInfo info, int outWidth, int outHeight,
-        VideoCodec codec, string outputPath, TimeSpan? start, TimeSpan? duration)
+        VideoCodec codec, string outputPath, TimeSpan? start, TimeSpan? duration, (int Num, int Den)? outRate = null)
     {
+        (int rateNum, int rateDen) = outRate ?? (info.FpsNum, info.FpsDen);
         bool bt601 = info.ColorSpace.Matrix == ColorMatrix.Bt601;
         string matrix = bt601 ? "smpte170m" : "bt709";
         string primaries = bt601 ? "smpte170m" : "bt709";
@@ -46,7 +48,7 @@ internal static class FfmpegArguments
             "-v", "error", "-y",
             "-f", "rawvideo", "-pix_fmt", "nv12",
             "-s", string.Create(CultureInfo.InvariantCulture, $"{outWidth}x{outHeight}"),
-            "-r", string.Create(CultureInfo.InvariantCulture, $"{info.FpsNum}/{info.FpsDen}"),
+            "-r", string.Create(CultureInfo.InvariantCulture, $"{rateNum}/{rateDen}"),
             "-colorspace", matrix, "-color_range", range,
             "-i", "-",
         };
