@@ -60,9 +60,9 @@
       <ConformanceMode>true</ConformanceMode>
       <LanguageStandard>stdcpp17</LanguageStandard>
       <RuntimeLibrary>MultiThreadedDebug</RuntimeLibrary>
-      <AdditionalOptions>/utf-8 /external:I"$(ProjectDir)..\..\third_party\rtx_video_sdk\include" %(AdditionalOptions)</AdditionalOptions>
+      <AdditionalOptions>/utf-8 /external:I"$(ProjectDir)..\..\third_party\rtx_video_sdk\include" /external:I"$(ProjectDir)..\..\third_party\optical_flow_sdk\NvOFFRUC\Interface" %(AdditionalOptions)</AdditionalOptions>
       <ExternalWarningLevel>TurnOffAllWarnings</ExternalWarningLevel>
-      <AdditionalIncludeDirectories>$(ProjectDir)..\..\include;$(ProjectDir)..\..\third_party\rtx_video_sdk\include;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
+      <AdditionalIncludeDirectories>$(ProjectDir)..\..\include;$(ProjectDir)..\..\third_party\rtx_video_sdk\include;$(ProjectDir)..\..\third_party\optical_flow_sdk\NvOFFRUC\Interface;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
       <PrecompiledHeader>NotUsing</PrecompiledHeader>
     </ClCompile>
     <Link>
@@ -72,7 +72,9 @@
       <AdditionalDependencies>nvsdk_ngx_s_dbg.lib;d3d11.lib;dxgi.lib;%(AdditionalDependencies)</AdditionalDependencies>
     </Link>
     <PostBuildEvent>
-      <Command>copy /Y "$(ProjectDir)..\..\third_party\rtx_video_sdk\bin\Windows\x64\rel\nvngx_vsr.dll" "$(OutDir)nvngx_vsr.dll"</Command>
+      <Command>copy /Y "$(ProjectDir)..\..\third_party\rtx_video_sdk\bin\Windows\x64\rel\nvngx_vsr.dll" "$(OutDir)nvngx_vsr.dll"
+copy /Y "$(ProjectDir)..\..\third_party\optical_flow_sdk\NvOFFRUC\NvOFFRUCSample\bin\win64\NvOFFRUC.dll" "$(OutDir)NvOFFRUC.dll"
+copy /Y "$(ProjectDir)..\..\third_party\optical_flow_sdk\NvOFFRUC\NvOFFRUCSample\bin\win64\cudart64_110.dll" "$(OutDir)cudart64_110.dll"</Command>
     </PostBuildEvent>
   </ItemDefinitionGroup>
   <ItemDefinitionGroup Condition="'$(Configuration)|$(Platform)'=='Release|x64'">
@@ -86,9 +88,9 @@
       <ConformanceMode>true</ConformanceMode>
       <LanguageStandard>stdcpp17</LanguageStandard>
       <RuntimeLibrary>MultiThreaded</RuntimeLibrary>
-      <AdditionalOptions>/utf-8 /external:I"$(ProjectDir)..\..\third_party\rtx_video_sdk\include" %(AdditionalOptions)</AdditionalOptions>
+      <AdditionalOptions>/utf-8 /external:I"$(ProjectDir)..\..\third_party\rtx_video_sdk\include" /external:I"$(ProjectDir)..\..\third_party\optical_flow_sdk\NvOFFRUC\Interface" %(AdditionalOptions)</AdditionalOptions>
       <ExternalWarningLevel>TurnOffAllWarnings</ExternalWarningLevel>
-      <AdditionalIncludeDirectories>$(ProjectDir)..\..\include;$(ProjectDir)..\..\third_party\rtx_video_sdk\include;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
+      <AdditionalIncludeDirectories>$(ProjectDir)..\..\include;$(ProjectDir)..\..\third_party\rtx_video_sdk\include;$(ProjectDir)..\..\third_party\optical_flow_sdk\NvOFFRUC\Interface;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
       <PrecompiledHeader>NotUsing</PrecompiledHeader>
     </ClCompile>
     <Link>
@@ -100,7 +102,9 @@
       <AdditionalDependencies>nvsdk_ngx_s.lib;d3d11.lib;dxgi.lib;%(AdditionalDependencies)</AdditionalDependencies>
     </Link>
     <PostBuildEvent>
-      <Command>copy /Y "$(ProjectDir)..\..\third_party\rtx_video_sdk\bin\Windows\x64\rel\nvngx_vsr.dll" "$(OutDir)nvngx_vsr.dll"</Command>
+      <Command>copy /Y "$(ProjectDir)..\..\third_party\rtx_video_sdk\bin\Windows\x64\rel\nvngx_vsr.dll" "$(OutDir)nvngx_vsr.dll"
+copy /Y "$(ProjectDir)..\..\third_party\optical_flow_sdk\NvOFFRUC\NvOFFRUCSample\bin\win64\NvOFFRUC.dll" "$(OutDir)NvOFFRUC.dll"
+copy /Y "$(ProjectDir)..\..\third_party\optical_flow_sdk\NvOFFRUC\NvOFFRUCSample\bin\win64\cudart64_110.dll" "$(OutDir)cudart64_110.dll"</Command>
     </PostBuildEvent>
   </ItemDefinitionGroup>
   <ItemGroup>
@@ -109,6 +113,7 @@
     <ClInclude Include="session.h" />
     <ClCompile Include="convert.cpp" />
     <ClCompile Include="error.cpp" />
+    <ClCompile Include="fruc.cpp" />
     <ClCompile Include="session.cpp" />
     <ClCompile Include="vsr.cpp" />
   </ItemGroup>

@@ -33,6 +33,10 @@ constexpr uint32_t kQualityMax = 4;
 constexpr float kVsrMaxScale = 4.0f;
 constexpr uint32_t kMaxDimension = 16384;
 
+// Name of the first FRUC runtime file (NvOFFRUC.dll, cudart64_110.dll) missing from `dir`, or nullptr when both
+// are present. Does not load anything (fruc.cpp).
+const wchar_t* missing_fruc_dll(const std::wstring& dir);
+
 // Takes the device's ID3D10Multithread critical section for the lifetime of the object.
 // Does nothing when `mt` is nullptr.
 class MultithreadLock {
@@ -65,6 +69,7 @@ struct rtxenh_session {
     bool ngx_initialized = false;               // NVSDK_NGX_D3D11_Init succeeded
     NVSDK_NGX_Parameter* ngx_params = nullptr;  // capability parameters, owned by NGX
     bool vsr_available = false;
+    bool fruc_dlls_present = false;             // NvOFFRUC.dll and cudart64_110.dll are in dll_dir
     uint32_t driver_major = 0;
     uint32_t driver_minor = 0;
     uint32_t vsr_min_driver_major = 0;

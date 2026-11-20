@@ -25,6 +25,7 @@ typedef enum rtxenh_status {
     RTXENH_ERR_VSR_UNAVAILABLE = 6,
     RTXENH_ERR_OUT_OF_MEMORY = 7,
     RTXENH_ERR_NOT_IMPLEMENTED = 8,
+    RTXENH_ERR_FRUC_UNAVAILABLE = 9,
     RTXENH_ERR_INTERNAL = 100
 } rtxenh_status;
 
@@ -51,7 +52,7 @@ typedef struct rtxenh_capabilities {
     uint32_t driver_major;          /* 621 for driver 621.14 */
     uint32_t driver_minor;          /* 14 for driver 621.14 */
     int32_t  vsr_available;         /* 0 or 1 */
-    int32_t  fruc_available;        /* always 0 until M3 */
+    int32_t  fruc_available;        /* 0 or 1 */
     uint32_t vsr_min_driver_major;  /* 0 if unknown */
     uint32_t vsr_min_driver_minor;
     uint32_t vsr_quality_min;       /* 1 */
@@ -78,6 +79,23 @@ typedef enum rtxenh_matrix { RTXENH_MATRIX_BT709 = 0, RTXENH_MATRIX_BT601 = 1 } 
 
 /* Colour interpretation of NV12 frames, input and output alike. Default: BT.709, limited range. */
 RTXENH_API rtxenh_status rtxenh_vsr_set_colorspace(rtxenh_vsr* vsr, int32_t matrix, int32_t full_range);
+
+typedef struct rtxenh_fruc rtxenh_fruc;
+
+/* One FRUC instance per process. Frames are RGBA8 or NV12 in CPU memory. */
+RTXENH_API rtxenh_status rtxenh_fruc_create(rtxenh_session* session, uint32_t width, uint32_t height,
+                                            rtxenh_fruc** out_fruc);
+RTXENH_API rtxenh_status rtxenh_fruc_set_colorspace(rtxenh_fruc* fruc, int32_t matrix, int32_t full_range);
+
+/* Feeds the next source frame; its time is frame->timestamp_ms and must increase strictly.
+   out_frame != NULL: receives the frame interpolated at out_timestamp_ms, which must lie strictly
+   between the previous frame's timestamp and this one. *out_repeated is set to 1 when the library
+   returned the previous frame instead of an interpolation, else 0.
+   out_frame == NULL: only advances the state. The first frame must be fed this way. */
+RTXENH_API rtxenh_status rtxenh_fruc_process(rtxenh_fruc* fruc, const rtxenh_frame* frame,
+                                             double out_timestamp_ms, rtxenh_frame* out_frame,
+                                             int32_t* out_repeated);
+RTXENH_API void          rtxenh_fruc_destroy(rtxenh_fruc* fruc);
 
 #ifdef __cplusplus
 }

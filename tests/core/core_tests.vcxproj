@@ -68,6 +68,10 @@
       <SubSystem>Console</SubSystem>
       <GenerateDebugInformation>true</GenerateDebugInformation>
     </Link>
+    <PostBuildEvent>
+      <Command>copy /Y "$(ProjectDir)..\..\third_party\optical_flow_sdk\NvOFFRUC\NvOFFRUCSample\bin\win64\NvOFFRUC.dll" "$(OutDir)NvOFFRUC.dll"
+copy /Y "$(ProjectDir)..\..\third_party\optical_flow_sdk\NvOFFRUC\NvOFFRUCSample\bin\win64\cudart64_110.dll" "$(OutDir)cudart64_110.dll"</Command>
+    </PostBuildEvent>
   </ItemDefinitionGroup>
   <ItemDefinitionGroup Condition="'$(Configuration)|$(Platform)'=='Release|x64'">
     <ClCompile>
@@ -90,6 +94,10 @@
       <EnableCOMDATFolding>true</EnableCOMDATFolding>
       <OptimizeReferences>true</OptimizeReferences>
     </Link>
+    <PostBuildEvent>
+      <Command>copy /Y "$(ProjectDir)..\..\third_party\optical_flow_sdk\NvOFFRUC\NvOFFRUCSample\bin\win64\NvOFFRUC.dll" "$(OutDir)NvOFFRUC.dll"
+copy /Y "$(ProjectDir)..\..\third_party\optical_flow_sdk\NvOFFRUC\NvOFFRUCSample\bin\win64\cudart64_110.dll" "$(OutDir)cudart64_110.dll"</Command>
+    </PostBuildEvent>
   </ItemDefinitionGroup>
   <ItemGroup>
     <ClCompile Include="core_tests.cpp" />

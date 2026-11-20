@@ -177,6 +177,7 @@ RTXENH_API rtxenh_status rtxenh_session_create(const wchar_t* nvidia_dll_dir, rt
 
         std::unique_ptr<rtxenh_session, void (*)(rtxenh_session*)> s(new rtxenh_session(), &release_session);
         s->dll_dir = dir;
+        s->fruc_dlls_present = rtxenh_core::missing_fruc_dll(dir) == nullptr;
 
         s->adapter = find_nvidia_adapter();
         if (!s->adapter) {
@@ -288,7 +289,7 @@ RTXENH_API rtxenh_status rtxenh_query_capabilities(rtxenh_session* session, rtxe
         caps.driver_major = session->driver_major;
         caps.driver_minor = session->driver_minor;
         caps.vsr_available = session->vsr_available ? 1 : 0;
-        caps.fruc_available = 0;
+        caps.fruc_available = session->fruc_dlls_present ? 1 : 0;
         caps.vsr_min_driver_major = session->vsr_min_driver_major;
         caps.vsr_min_driver_minor = session->vsr_min_driver_minor;
         caps.vsr_quality_min = rtxenh_core::kQualityMin;

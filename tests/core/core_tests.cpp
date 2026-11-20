@@ -4,10 +4,16 @@
 
 #include "rtxenh.h"
 
+#include <windows.h>
+
+#include <chrono>
 #include <cmath>
 #include <cstdint>
 #include <cstdio>
 #include <cstring>
+#include <filesystem>
+#include <random>
+#include <string>
 #include <vector>
 
 static int g_failures = 0;
@@ -874,6 +880,587 @@ static void test_rgba_after_nv12()
     rtxenh_session_destroy(s);
 }
 
+// ---------------------------------------------------------------------------
+// FRUC tests (M3 task 1). Smooth textured test pattern: pattern_value() below. Hard-edged content makes the
+// library repeat frames (measured), so the pattern has no edges. pattern(t) is the exact frame at any instant,
+// real or intermediate, and is the ground truth for interpolated frames.
+
+static const uint32_t kPw = 640;
+static const uint32_t kPh = 360;
+static const double kPFrameMs = 40.0;  // interval between consecutive test frames
+static const double kPShiftPx = 6.0;   // horizontal displacement per test frame
+
+// Four 2-D sinusoids (wavelengths 400, 180, 90 and 61 px, amplitudes 40 to 10), phases differ per channel.
+// The whole pattern moves kPShiftPx pixels to the right every kPFrameMs.
+static double pattern_value(double x, double y, double t_ms, int c)
+{
+    static const double amp[4] = { 40.0, 25.0, 15.0, 10.0 };
+    static const double wavelength[4] = { 400.0, 180.0, 90.0, 61.0 };
+    static const double angle[4] = { 0.0, 0.7, 1.9, 2.6 };
+    const double kTwoPi = 6.283185307179586;
+    const double u = x - kPShiftPx * t_ms / kPFrameMs;
+    double v = 128.0;
+    for (int k = 0; k < 4; ++k) {
+        const double phase = kTwoPi * (u * std::cos(angle[k]) + y * std::sin(angle[k])) / wavelength[k]
+                             + 1.3 * k + 0.9 * (k + 1) * c;
+        v += amp[k] * std::sin(phase);
+    }
+    return v;
+}
+
+// RGBA8 pattern frame at time t_ms, tight stride.
+static std::vector<uint8_t> make_pattern_rgba(double t_ms)
+{
+    std::vector<uint8_t> px(size_t(kPw) * kPh * 4);
+    for (uint32_t y = 0; y < kPh; ++y)
+        for (uint32_t x = 0; x < kPw; ++x) {
+            uint8_t* p = &px[(size_t(y) * kPw + x) * 4];
+            for (int c = 0; c < 3; ++c)
+                p[c] = to_u8(pattern_value(x, y, t_ms, c));
+            p[3] = 255;
+        }
+    return px;
+}
+
+// NV12 pattern frame at time t_ms (BT.709 limited), stride = width. Chroma from the mean RGB of each 2x2 block.
+static std::vector<uint8_t> make_pattern_nv12(double t_ms)
+{
+    std::vector<uint8_t> px(nv12_bytes(kPw, kPh), 0);
+    for (uint32_t y = 0; y < kPh; ++y)
+        for (uint32_t x = 0; x < kPw; ++x) {
+            const Ycc o = rgb_to_nv12_709_limited(pattern_value(x, y, t_ms, 0) / 255.0,
+                                                  pattern_value(x, y, t_ms, 1) / 255.0,
+                                                  pattern_value(x, y, t_ms, 2) / 255.0);
+            px[size_t(y) * kPw + x] = to_u8(o.y);
+        }
+    for (uint32_t row = 0; row < kPh / 2; ++row)
+        for (uint32_t x = 0; x < kPw; x += 2) {
+            double r = 0.0, g = 0.0, b = 0.0;
+            for (uint32_t dy = 0; dy < 2; ++dy)
+                for (uint32_t dx = 0; dx < 2; ++dx) {
+                    const double X = x + dx, Y = 2 * row + dy;
+                    r += pattern_value(X, Y, t_ms, 0);
+                    g += pattern_value(X, Y, t_ms, 1);
+                    b += pattern_value(X, Y, t_ms, 2);
+                }
+            const Ycc o = rgb_to_nv12_709_limited(r / 1020.0, g / 1020.0, b / 1020.0);
+            uint8_t* uv = &px[size_t(kPw) * kPh + size_t(row) * kPw + x];
+            uv[0] = to_u8(o.cb);
+            uv[1] = to_u8(o.cr);
+        }
+    return px;
+}
+
+// Mean squared error over the R, G and B channels of two RGBA8 pattern-size frames (tight stride).
+static double mse_rgba(const std::vector<uint8_t>& a, const std::vector<uint8_t>& b)
+{
+    const size_t n = size_t(kPw) * kPh;
+    double sum = 0.0;
+    for (size_t i = 0; i < n; ++i)
+        for (size_t c = 0; c < 3; ++c) {
+            const double d = double(a[i * 4 + c]) - double(b[i * 4 + c]);
+            sum += d * d;
+        }
+    return sum / (double(n) * 3.0);
+}
+
+// Mean squared error of the Y planes of two NV12 pattern-size frames.
+static double mse_luma(const std::vector<uint8_t>& a, const std::vector<uint8_t>& b)
+{
+    const size_t n = size_t(kPw) * kPh;
+    double sum = 0.0;
+    for (size_t i = 0; i < n; ++i) {
+        const double d = double(a[i]) - double(b[i]);
+        sum += d * d;
+    }
+    return sum / double(n);
+}
+
+static rtxenh_frame pat_frame(std::vector<uint8_t>& px, double ts, bool nv12 = false)
+{
+    rtxenh_frame f = make_frame(kPw, kPh, nv12 ? kPw : kPw * 4, px.data());
+    if (nv12) f.format = RTXENH_FMT_NV12;
+    f.timestamp_ms = ts;
+    return f;
+}
+
+// Creates an instance, feeds pattern(ta) without output and pattern(tb) asking out_ts. Returns the status of the
+// second call; `out` receives the RGBA result and `rep` its repetition flag. The instance is destroyed.
+static rtxenh_status fruc_pair_rgba(rtxenh_session* s, double ta, double tb, double out_ts,
+                                    std::vector<uint8_t>& out, int32_t& rep)
+{
+    out.assign(size_t(kPw) * kPh * 4, 0);  // sized first: callers compare it even when the call fails
+    rtxenh_fruc* f = nullptr;
+    rtxenh_status st = rtxenh_fruc_create(s, kPw, kPh, &f);
+    if (st != RTXENH_OK) return st;
+    std::vector<uint8_t> a = make_pattern_rgba(ta);
+    std::vector<uint8_t> b = make_pattern_rgba(tb);
+    rtxenh_frame fa = pat_frame(a, ta);
+    rtxenh_frame fb = pat_frame(b, tb);
+    rtxenh_frame fo = pat_frame(out, out_ts);
+    CHECK(rtxenh_fruc_process(f, &fa, 0.0, nullptr, nullptr) == RTXENH_OK);
+    st = rtxenh_fruc_process(f, &fb, out_ts, &fo, &rep);
+    rtxenh_fruc_destroy(f);
+    return st;
+}
+
+static void test_fruc_caps()
+{
+    rtxenh_session* s = open_session();
+    if (!s) return;
+    rtxenh_capabilities caps = {};
+    caps.struct_size = sizeof(caps);
+    CHECK(rtxenh_query_capabilities(s, &caps) == RTXENH_OK);
+    CHECK(caps.fruc_available == 1);
+    rtxenh_session_destroy(s);
+}
+
+static void test_fruc_null_args()
+{
+    rtxenh_session* s = open_session();
+    if (!s) return;
+
+    rtxenh_fruc* f = nullptr;
+    CHECK(rtxenh_fruc_create(nullptr, kPw, kPh, &f) == RTXENH_ERR_INVALID_ARG);
+    CHECK(rtxenh_fruc_create(s, 0, kPh, &f) == RTXENH_ERR_INVALID_ARG);
+    CHECK(rtxenh_fruc_create(s, kPw, 0, &f) == RTXENH_ERR_INVALID_ARG);
+    CHECK(rtxenh_fruc_create(s, 16385, kPh, &f) == RTXENH_ERR_INVALID_ARG);
+    CHECK(rtxenh_fruc_create(s, kPw, kPh, nullptr) == RTXENH_ERR_INVALID_ARG);
+    CHECK(f == nullptr);
+
+    std::vector<uint8_t> px(size_t(kPw) * kPh * 4, 0);
+    rtxenh_frame fr = pat_frame(px, 0.0);
+    CHECK(rtxenh_fruc_process(nullptr, &fr, 0.0, nullptr, nullptr) == RTXENH_ERR_INVALID_ARG);
+    CHECK(rtxenh_fruc_set_colorspace(nullptr, 0, 0) == RTXENH_ERR_INVALID_ARG);
+
+    rtxenh_fruc_destroy(nullptr);
+    rtxenh_session_destroy(s);
+}
+
+// A folder with nvngx_vsr.dll but without NvOFFRUC.dll: FRUC is reported unavailable and create names the file.
+static void test_fruc_missing_dll()
+{
+    wchar_t exe[MAX_PATH] = {};
+    GetModuleFileNameW(nullptr, exe, MAX_PATH);
+    const std::filesystem::path src = std::filesystem::path(exe).parent_path() / L"nvngx_vsr.dll";
+    const std::filesystem::path dir =
+        std::filesystem::temp_directory_path() / (std::wstring(L"rtxenh_nofruc_") + std::to_wstring(GetCurrentProcessId()));
+    std::error_code ec;
+    std::filesystem::create_directories(dir, ec);
+    std::filesystem::copy_file(src, dir / L"nvngx_vsr.dll", std::filesystem::copy_options::overwrite_existing, ec);
+    CHECK(!ec);
+
+    rtxenh_session* s = nullptr;
+    CHECK(rtxenh_session_create(dir.c_str(), &s) == RTXENH_OK);
+    if (s) {
+        rtxenh_capabilities caps = {};
+        caps.struct_size = sizeof(caps);
+        CHECK(rtxenh_query_capabilities(s, &caps) == RTXENH_OK);
+        CHECK(caps.fruc_available == 0);
+
+        rtxenh_fruc* f = nullptr;
+        CHECK(rtxenh_fruc_create(s, kPw, kPh, &f) == RTXENH_ERR_MISSING_DLL);
+        CHECK(f == nullptr);
+        const char* msg = rtxenh_last_error_message();
+        CHECK(msg != nullptr && std::strstr(msg, "NvOFFRUC.dll") != nullptr);
+        rtxenh_session_destroy(s);
+    }
+    std::filesystem::remove_all(dir, ec);
+}
+
+static void test_fruc_midpoint()
+{
+    rtxenh_session* s = open_session();
+    if (!s) return;
+
+    std::vector<uint8_t> a = make_pattern_rgba(0.0);
+    std::vector<uint8_t> b = make_pattern_rgba(40.0);
+    std::vector<uint8_t> out(size_t(kPw) * kPh * 4, 0);
+    rtxenh_fruc* f = nullptr;
+    CHECK(rtxenh_fruc_create(s, kPw, kPh, &f) == RTXENH_OK);
+    if (f) {
+        rtxenh_frame fa = pat_frame(a, 0.0);
+        rtxenh_frame fb = pat_frame(b, 40.0);
+        rtxenh_frame fo = pat_frame(out, 20.0);
+        CHECK(rtxenh_fruc_process(f, &fa, 0.0, nullptr, nullptr) == RTXENH_OK);
+        int32_t rep = -1;
+        CHECK(rtxenh_fruc_process(f, &fb, 20.0, &fo, &rep) == RTXENH_OK);
+        CHECK(rep == 0);
+
+        const std::vector<uint8_t> t20 = make_pattern_rgba(20.0);
+        const double m_mid = mse_rgba(out, t20);
+        const double m_prev = mse_rgba(out, a);
+        const double m_next = mse_rgba(out, b);
+        std::printf("  info: fruc_midpoint mse vs pattern(20)=%.3f vs pattern(0)=%.3f vs pattern(40)=%.3f repeated=%d\n",
+                    m_mid, m_prev, m_next, (int)rep);
+        CHECK(m_mid < m_prev);
+        CHECK(m_mid < m_next);
+    }
+    rtxenh_fruc_destroy(f);
+    rtxenh_session_destroy(s);
+}
+
+static void test_fruc_fractions()
+{
+    rtxenh_session* s = open_session();
+    if (!s) return;
+
+    std::vector<uint8_t> out1, out2;
+    int32_t rep1 = -1, rep2 = -1;
+    CHECK(fruc_pair_rgba(s, 0.0, 40.0, 10.0, out1, rep1) == RTXENH_OK);  // fraction 0.25
+    CHECK(fruc_pair_rgba(s, 0.0, 40.0, 30.0, out2, rep2) == RTXENH_OK);  // fraction 0.75
+    CHECK(rep1 == 0);
+    CHECK(rep2 == 0);
+
+    const std::vector<uint8_t> t10 = make_pattern_rgba(10.0);
+    const std::vector<uint8_t> t30 = make_pattern_rgba(30.0);
+    const double m1_10 = mse_rgba(out1, t10), m1_30 = mse_rgba(out1, t30);
+    const double m2_10 = mse_rgba(out2, t10), m2_30 = mse_rgba(out2, t30);
+    std::printf("  info: fruc_fractions 0.25: mse vs p(10)=%.3f vs p(30)=%.3f; 0.75: mse vs p(10)=%.3f vs p(30)=%.3f\n",
+                m1_10, m1_30, m2_10, m2_30);
+    CHECK(m1_10 < m1_30);
+    CHECK(m2_30 < m2_10);
+
+    rtxenh_session_destroy(s);
+}
+
+// Nine consecutive midpoints on one instance. Each must succeed, be closer to its own truth than to either
+// neighbour, and at least eight must not be repeats.
+static void test_fruc_sequence()
+{
+    rtxenh_session* s = open_session();
+    if (!s) return;
+    rtxenh_fruc* f = nullptr;
+    CHECK(rtxenh_fruc_create(s, kPw, kPh, &f) == RTXENH_OK);
+    if (f) {
+        std::vector<uint8_t> first = make_pattern_rgba(0.0);
+        rtxenh_frame ff = pat_frame(first, 0.0);
+        CHECK(rtxenh_fruc_process(f, &ff, 0.0, nullptr, nullptr) == RTXENH_OK);
+
+        int not_repeated = 0, good = 0;
+        for (int i = 1; i <= 9; ++i) {
+            const double ts = kPFrameMs * i;
+            const double mid = ts - kPFrameMs / 2.0;
+            std::vector<uint8_t> cur = make_pattern_rgba(ts);
+            std::vector<uint8_t> out(size_t(kPw) * kPh * 4, 0);
+            rtxenh_frame fc = pat_frame(cur, ts);
+            rtxenh_frame fo = pat_frame(out, mid);
+            int32_t rep = -1;
+            CHECK(rtxenh_fruc_process(f, &fc, mid, &fo, &rep) == RTXENH_OK);
+
+            const double m_mid = mse_rgba(out, make_pattern_rgba(mid));
+            const double m_prev = mse_rgba(out, make_pattern_rgba(ts - kPFrameMs));
+            const double m_next = mse_rgba(out, cur);
+            const bool closer = m_mid < m_prev && m_mid < m_next;
+            if (rep == 0) ++not_repeated;
+            if (rep == 0 && closer) ++good;
+        }
+        std::printf("  info: fruc_sequence not_repeated=%d of 9, closer_to_own_truth=%d of 9\n", not_repeated, good);
+        CHECK(good >= 8);
+    }
+    rtxenh_fruc_destroy(f);
+    rtxenh_session_destroy(s);
+}
+
+// A skipped frame (out_frame == NULL) becomes the previous frame of the next interpolation.
+static void test_fruc_skip_advances()
+{
+    rtxenh_session* s = open_session();
+    if (!s) return;
+    rtxenh_fruc* f = nullptr;
+    CHECK(rtxenh_fruc_create(s, kPw, kPh, &f) == RTXENH_OK);
+    if (f) {
+        std::vector<uint8_t> p0 = make_pattern_rgba(0.0);
+        std::vector<uint8_t> p40 = make_pattern_rgba(40.0);
+        std::vector<uint8_t> p80 = make_pattern_rgba(80.0);
+        std::vector<uint8_t> out(size_t(kPw) * kPh * 4, 0);
+        rtxenh_frame f0 = pat_frame(p0, 0.0);
+        rtxenh_frame f40 = pat_frame(p40, 40.0);
+        rtxenh_frame f80 = pat_frame(p80, 80.0);
+        rtxenh_frame fo = pat_frame(out, 60.0);
+        CHECK(rtxenh_fruc_process(f, &f0, 0.0, nullptr, nullptr) == RTXENH_OK);
+        CHECK(rtxenh_fruc_process(f, &f40, 0.0, nullptr, nullptr) == RTXENH_OK);
+        int32_t rep = -1;
+        CHECK(rtxenh_fruc_process(f, &f80, 60.0, &fo, &rep) == RTXENH_OK);
+        const std::vector<uint8_t> t60 = make_pattern_rgba(60.0);
+        const std::vector<uint8_t> t20 = make_pattern_rgba(20.0);
+        const double m60 = mse_rgba(out, t60), m20 = mse_rgba(out, t20);
+        std::printf("  info: fruc_skip_advances mse vs p(60)=%.3f vs p(20)=%.3f repeated=%d\n", m60, m20, (int)rep);
+        CHECK(m60 < m20);
+    }
+    rtxenh_fruc_destroy(f);
+    rtxenh_session_destroy(s);
+}
+
+static void test_fruc_first_must_skip()
+{
+    rtxenh_session* s = open_session();
+    if (!s) return;
+    rtxenh_fruc* f = nullptr;
+    CHECK(rtxenh_fruc_create(s, kPw, kPh, &f) == RTXENH_OK);
+    if (f) {
+        std::vector<uint8_t> p0 = make_pattern_rgba(0.0);
+        std::vector<uint8_t> out(size_t(kPw) * kPh * 4, 0);
+        rtxenh_frame f0 = pat_frame(p0, 0.0);
+        rtxenh_frame fo = pat_frame(out, 20.0);
+        int32_t rep = -1;
+        CHECK(rtxenh_fruc_process(f, &f0, 20.0, &fo, &rep) == RTXENH_ERR_INVALID_ARG);
+        // The rejected call changed nothing: the first frame can still be fed.
+        CHECK(rtxenh_fruc_process(f, &f0, 0.0, nullptr, nullptr) == RTXENH_OK);
+    }
+    rtxenh_fruc_destroy(f);
+    rtxenh_session_destroy(s);
+}
+
+static void test_fruc_bad_timestamps()
+{
+    rtxenh_session* s = open_session();
+    if (!s) return;
+    rtxenh_fruc* f = nullptr;
+    CHECK(rtxenh_fruc_create(s, kPw, kPh, &f) == RTXENH_OK);
+    if (f) {
+        std::vector<uint8_t> p0 = make_pattern_rgba(0.0);
+        std::vector<uint8_t> p40 = make_pattern_rgba(40.0);
+        std::vector<uint8_t> out(size_t(kPw) * kPh * 4, 0);
+        rtxenh_frame f0 = pat_frame(p0, 0.0);
+        CHECK(rtxenh_fruc_process(f, &f0, 0.0, nullptr, nullptr) == RTXENH_OK);
+
+        rtxenh_frame same = pat_frame(p40, 0.0);     // same timestamp as the previous frame
+        rtxenh_frame smaller = pat_frame(p40, -40.0);  // smaller timestamp
+        CHECK(rtxenh_fruc_process(f, &same, 0.0, nullptr, nullptr) == RTXENH_ERR_INVALID_ARG);
+        CHECK(rtxenh_fruc_process(f, &smaller, 0.0, nullptr, nullptr) == RTXENH_ERR_INVALID_ARG);
+
+        rtxenh_frame f40 = pat_frame(p40, 40.0);
+        rtxenh_frame fo = pat_frame(out, 20.0);
+        int32_t rep = -1;
+        CHECK(rtxenh_fruc_process(f, &f40, 40.0, &fo, &rep) == RTXENH_ERR_INVALID_ARG);  // equal to the end
+        CHECK(rtxenh_fruc_process(f, &f40, 0.0, &fo, &rep) == RTXENH_ERR_INVALID_ARG);   // equal to the start
+        CHECK(rtxenh_fruc_process(f, &f40, 50.0, &fo, &rep) == RTXENH_ERR_INVALID_ARG);  // outside the pair
+        CHECK(rtxenh_fruc_process(f, &f40, 20.0, &fo, nullptr) == RTXENH_ERR_INVALID_ARG);  // no out_repeated
+
+        // None of the rejected calls changed the state: the valid midpoint still works.
+        CHECK(rtxenh_fruc_process(f, &f40, 20.0, &fo, &rep) == RTXENH_OK);
+    }
+    rtxenh_fruc_destroy(f);
+    rtxenh_session_destroy(s);
+}
+
+static void test_fruc_size_mismatch()
+{
+    rtxenh_session* s = open_session();
+    if (!s) return;
+    rtxenh_fruc* f = nullptr;
+    CHECK(rtxenh_fruc_create(s, kPw, kPh, &f) == RTXENH_OK);
+    if (f) {
+        std::vector<uint8_t> p0 = make_pattern_rgba(0.0);
+        std::vector<uint8_t> p40 = make_pattern_rgba(40.0);
+        std::vector<uint8_t> small(size_t(320) * 240 * 4, 128);
+        rtxenh_frame f0 = pat_frame(p0, 0.0);
+        CHECK(rtxenh_fruc_process(f, &f0, 0.0, nullptr, nullptr) == RTXENH_OK);
+
+        rtxenh_frame fsmall = make_frame(320, 240, 320 * 4, small.data());
+        fsmall.timestamp_ms = 40.0;
+        CHECK(rtxenh_fruc_process(f, &fsmall, 0.0, nullptr, nullptr) == RTXENH_ERR_INVALID_ARG);
+
+        rtxenh_frame f40 = pat_frame(p40, 40.0);
+        rtxenh_frame fo_small = make_frame(320, 240, 320 * 4, small.data());
+        int32_t rep = -1;
+        CHECK(rtxenh_fruc_process(f, &f40, 20.0, &fo_small, &rep) == RTXENH_ERR_INVALID_ARG);
+    }
+    rtxenh_fruc_destroy(f);
+    rtxenh_session_destroy(s);
+}
+
+// Only one instance per process: a second create fails; after destroying the first, create works again.
+static void test_fruc_single_instance()
+{
+    rtxenh_session* s = open_session();
+    if (!s) return;
+    rtxenh_fruc* f1 = nullptr;
+    CHECK(rtxenh_fruc_create(s, kPw, kPh, &f1) == RTXENH_OK);
+    if (f1) {
+        rtxenh_fruc* f2 = nullptr;
+        CHECK(rtxenh_fruc_create(s, kPw, kPh, &f2) == RTXENH_ERR_FRUC_UNAVAILABLE);
+        CHECK(f2 == nullptr);
+        rtxenh_fruc_destroy(f1);
+    }
+    rtxenh_fruc* f3 = nullptr;
+    CHECK(rtxenh_fruc_create(s, kPw, kPh, &f3) == RTXENH_OK);
+    if (f3) {
+        std::vector<uint8_t> p0 = make_pattern_rgba(0.0);
+        std::vector<uint8_t> p40 = make_pattern_rgba(40.0);
+        std::vector<uint8_t> out(size_t(kPw) * kPh * 4, 0);
+        rtxenh_frame f0 = pat_frame(p0, 0.0);
+        rtxenh_frame f40 = pat_frame(p40, 40.0);
+        rtxenh_frame fo = pat_frame(out, 20.0);
+        int32_t rep = -1;
+        CHECK(rtxenh_fruc_process(f3, &f0, 0.0, nullptr, nullptr) == RTXENH_OK);
+        CHECK(rtxenh_fruc_process(f3, &f40, 20.0, &fo, &rep) == RTXENH_OK);
+        CHECK(mse_rgba(out, make_pattern_rgba(20.0)) < mse_rgba(out, p0));
+    }
+    rtxenh_fruc_destroy(f3);
+    rtxenh_session_destroy(s);
+}
+
+static void test_fruc_nv12()
+{
+    rtxenh_session* s = open_session();
+    if (!s) return;
+    rtxenh_fruc* f = nullptr;
+    CHECK(rtxenh_fruc_create(s, kPw, kPh, &f) == RTXENH_OK);
+    if (f) {
+        std::vector<uint8_t> n0 = make_pattern_nv12(0.0);
+        std::vector<uint8_t> n40 = make_pattern_nv12(40.0);
+        std::vector<uint8_t> t20 = make_pattern_nv12(20.0);
+        std::vector<uint8_t> out(nv12_bytes(kPw, kPh), 0);
+        rtxenh_frame f0 = pat_frame(n0, 0.0, true);
+        rtxenh_frame f40 = pat_frame(n40, 40.0, true);
+        rtxenh_frame fo = pat_frame(out, 20.0, true);
+        CHECK(rtxenh_fruc_process(f, &f0, 0.0, nullptr, nullptr) == RTXENH_OK);
+        int32_t rep = -1;
+        CHECK(rtxenh_fruc_process(f, &f40, 20.0, &fo, &rep) == RTXENH_OK);
+        CHECK(rep == 0);
+
+        const double m_mid = mse_luma(out, t20);
+        const double m_prev = mse_luma(out, n0);
+        const double m_next = mse_luma(out, n40);
+        std::printf("  info: fruc_nv12 luma mse vs p(20)=%.3f vs p(0)=%.3f vs p(40)=%.3f\n", m_mid, m_prev, m_next);
+        CHECK(m_mid < m_prev);
+        CHECK(m_mid < m_next);
+        const double cb = std::fabs(mean_chroma(out, kPw, kPh, kPw, 0) - mean_chroma(t20, kPw, kPh, kPw, 0));
+        const double cr = std::fabs(mean_chroma(out, kPw, kPh, kPw, 1) - mean_chroma(t20, kPw, kPh, kPw, 1));
+        std::printf("  info: fruc_nv12 chroma mean diff Cb=%.2f Cr=%.2f\n", cb, cr);
+        CHECK(cb <= 4.0);
+        CHECK(cr <= 4.0);
+    }
+    rtxenh_fruc_destroy(f);
+    rtxenh_session_destroy(s);
+}
+
+// Two unrelated noise frames: the call succeeds and the repetition flag reports what the library did.
+static void test_fruc_repeat_reported()
+{
+    rtxenh_session* s = open_session();
+    if (!s) return;
+    rtxenh_fruc* f = nullptr;
+    CHECK(rtxenh_fruc_create(s, kPw, kPh, &f) == RTXENH_OK);
+    if (f) {
+        std::mt19937 rng(1234u);
+        std::vector<uint8_t> n0(size_t(kPw) * kPh * 4), n1(size_t(kPw) * kPh * 4);
+        for (auto& v : n0) v = static_cast<uint8_t>(rng());
+        for (auto& v : n1) v = static_cast<uint8_t>(rng());
+        std::vector<uint8_t> out(size_t(kPw) * kPh * 4, 0);
+        rtxenh_frame f0 = pat_frame(n0, 0.0);
+        rtxenh_frame f1 = pat_frame(n1, 40.0);
+        rtxenh_frame fo = pat_frame(out, 20.0);
+        CHECK(rtxenh_fruc_process(f, &f0, 0.0, nullptr, nullptr) == RTXENH_OK);
+        int32_t rep = -1;
+        CHECK(rtxenh_fruc_process(f, &f1, 20.0, &fo, &rep) == RTXENH_OK);
+        std::printf("  info: fruc_repeat_reported noise pair repeated=%d\n", (int)rep);
+        CHECK(rep == 1);
+    }
+    rtxenh_fruc_destroy(f);
+    rtxenh_session_destroy(s);
+}
+
+// VSR and FRUC share one session (and one device) and run alternately.
+static void test_fruc_with_vsr()
+{
+    rtxenh_session* s = open_session();
+    if (!s) return;
+    const uint32_t ow = 1280, oh = 720;
+    rtxenh_vsr* v = nullptr;
+    rtxenh_fruc* f = nullptr;
+    CHECK(rtxenh_vsr_create(s, kPw, kPh, ow, oh, 4, &v) == RTXENH_OK);
+    CHECK(rtxenh_fruc_create(s, kPw, kPh, &f) == RTXENH_OK);
+    if (v && f) {
+        std::vector<uint8_t> p0 = make_pattern_rgba(0.0);
+        rtxenh_frame f0 = pat_frame(p0, 0.0);
+        CHECK(rtxenh_fruc_process(f, &f0, 0.0, nullptr, nullptr) == RTXENH_OK);
+        std::vector<uint8_t> vout(size_t(ow) * oh * 4, 0);
+        for (int i = 1; i <= 5; ++i) {
+            std::vector<uint8_t> in = make_pattern_rgba(kPFrameMs * i);
+            rtxenh_frame vi = make_frame(kPw, kPh, kPw * 4, in.data());
+            rtxenh_frame vo = make_frame(ow, oh, ow * 4, vout.data());
+            CHECK(rtxenh_vsr_process(v, &vi, &vo) == RTXENH_OK);
+
+            std::vector<uint8_t> fout(size_t(kPw) * kPh * 4, 0);
+            rtxenh_frame fi = pat_frame(in, kPFrameMs * i);
+            rtxenh_frame fo = pat_frame(fout, kPFrameMs * i - 20.0);
+            int32_t rep = -1;
+            CHECK(rtxenh_fruc_process(f, &fi, kPFrameMs * i - 20.0, &fo, &rep) == RTXENH_OK);
+        }
+    }
+    rtxenh_fruc_destroy(f);
+    rtxenh_vsr_destroy(v);
+    rtxenh_session_destroy(s);
+}
+
+static void test_fruc_reuse()
+{
+    rtxenh_session* s = open_session();
+    if (!s) return;
+    for (int round = 0; round < 3; ++round) {
+        rtxenh_fruc* f = nullptr;
+        CHECK(rtxenh_fruc_create(s, kPw, kPh, &f) == RTXENH_OK);
+        if (f) {
+            std::vector<uint8_t> p0 = make_pattern_rgba(0.0);
+            std::vector<uint8_t> p40 = make_pattern_rgba(40.0);
+            std::vector<uint8_t> p80 = make_pattern_rgba(80.0);
+            std::vector<uint8_t> out(size_t(kPw) * kPh * 4, 0);
+            rtxenh_frame f0 = pat_frame(p0, 0.0);
+            rtxenh_frame f40 = pat_frame(p40, 40.0);
+            rtxenh_frame f80 = pat_frame(p80, 80.0);
+            rtxenh_frame fo = pat_frame(out, 20.0);
+            int32_t rep = -1;
+            CHECK(rtxenh_fruc_process(f, &f0, 0.0, nullptr, nullptr) == RTXENH_OK);
+            CHECK(rtxenh_fruc_process(f, &f40, 20.0, &fo, &rep) == RTXENH_OK);
+            CHECK(rtxenh_fruc_process(f, &f80, 60.0, &fo, &rep) == RTXENH_OK);
+        }
+        rtxenh_fruc_destroy(f);
+    }
+    rtxenh_session_destroy(s);
+}
+
+// Informational: average time of one rtxenh_fruc_process call with output, 640x360 and 1920x1080.
+static void test_fruc_timing()
+{
+    rtxenh_session* s = open_session();
+    if (!s) return;
+    const uint32_t sizes[2][2] = { { 640, 360 }, { 1920, 1080 } };
+    for (const auto& sz : sizes) {
+        const uint32_t w = sz[0], h = sz[1];
+        rtxenh_fruc* f = nullptr;
+        CHECK(rtxenh_fruc_create(s, w, h, &f) == RTXENH_OK);
+        if (!f) continue;
+        std::vector<uint8_t> a(size_t(w) * h * 4), b(size_t(w) * h * 4), out(size_t(w) * h * 4);
+        for (size_t i = 0; i < a.size(); ++i) {
+            a[i] = static_cast<uint8_t>(i * 7u + 13u);
+            b[i] = static_cast<uint8_t>(i * 5u + 97u);
+        }
+        rtxenh_frame fa = make_frame(w, h, w * 4, a.data());
+        fa.timestamp_ms = 0.0;
+        CHECK(rtxenh_fruc_process(f, &fa, 0.0, nullptr, nullptr) == RTXENH_OK);
+
+        const int calls = 20;
+        bool all_ok = true;
+        const auto t0 = std::chrono::steady_clock::now();
+        for (int i = 1; i <= calls; ++i) {
+            rtxenh_frame fb = make_frame(w, h, w * 4, (i % 2) ? b.data() : a.data());
+            fb.timestamp_ms = 40.0 * i;
+            rtxenh_frame fo = make_frame(w, h, w * 4, out.data());
+            int32_t rep = 0;
+            if (rtxenh_fruc_process(f, &fb, 40.0 * i - 20.0, &fo, &rep) != RTXENH_OK) all_ok = false;
+        }
+        const auto t1 = std::chrono::steady_clock::now();
+        const double ms = std::chrono::duration<double, std::milli>(t1 - t0).count() / calls;
+        std::printf("  info: fruc_process %ux%u avg=%.3f ms per call (%d calls)\n", (unsigned)w, (unsigned)h, ms, calls);
+        CHECK(all_ok);
+        rtxenh_fruc_destroy(f);
+    }
+    rtxenh_session_destroy(s);
+}
+
 struct TestCase {
     const char* name;
     void (*fn)();
@@ -905,6 +1492,22 @@ static const TestCase kTests[] = {
     { "mixed_formats",      test_mixed_formats },
     { "nv12_detail_kept",   test_nv12_detail_kept },
     { "rgba_after_nv12",    test_rgba_after_nv12 },
+    { "fruc_caps",          test_fruc_caps },
+    { "fruc_null_args",     test_fruc_null_args },
+    { "fruc_missing_dll",   test_fruc_missing_dll },
+    { "fruc_midpoint",      test_fruc_midpoint },
+    { "fruc_fractions",     test_fruc_fractions },
+    { "fruc_sequence",      test_fruc_sequence },
+    { "fruc_skip_advances", test_fruc_skip_advances },
+    { "fruc_first_must_skip", test_fruc_first_must_skip },
+    { "fruc_bad_timestamps", test_fruc_bad_timestamps },
+    { "fruc_size_mismatch", test_fruc_size_mismatch },
+    { "fruc_single_instance", test_fruc_single_instance },
+    { "fruc_nv12",          test_fruc_nv12 },
+    { "fruc_repeat_reported", test_fruc_repeat_reported },
+    { "fruc_with_vsr",      test_fruc_with_vsr },
+    { "fruc_reuse",         test_fruc_reuse },
+    { "fruc_timing",        test_fruc_timing },
 };
 
 int main()
