@@ -276,3 +276,19 @@ Lo que sale de M0 es desechable: no se reutiliza su código sin pasar por el cic
 - Parámetros concretos de NVENC (preajuste, control de tasa).
 - Biblioteca de pruebas nativas.
 - Estructura interna de la app WPF (MVVM recomendado).
+
+## 10. Enmiendas tras M0 (2026-11-20)
+
+Aprobadas por el usuario al cerrar M0. Donde contradigan el texto anterior, **manda esta sección**. Datos de respaldo en `docs/m0-conclusiones.md`.
+
+1. **Formato de píxel:** RGBA de 8 bits (`DXGI_FORMAT_R8G8B8A8_UNORM`, `-pix_fmt rgba`), no BGRA. Afecta a 5.2, 5.3 y 5.4.
+2. **Tamaño exacto (5.5):** VSR acepta cualquier tamaño de salida, así que escala directamente al tamaño pedido. No hay paso de reducción con Lanczos. Se rechaza lo que supere 4x en cualquiera de los dos ejes, y lo que sea menor que el original.
+3. **Factores de escala (5.5):** 1x, 1.5x, 2x, 3x, 4x.
+4. **Calidad:** niveles 1 a 4 de VSR, mostrados como Baja, Media, Alta, Máxima.
+5. **Orden VSR / FRUC (5.4):** el motor admite ambos. Por defecto FRUC → VSR, por velocidad. La decisión final es del usuario, por calidad, en la revisión de M3.
+6. **Repetición de fotogramas:** FRUC devuelve el fotograma anterior cuando no alcanza su umbral de calidad. El motor cuenta esas repeticiones y la interfaz avisa cuando superan una proporción apreciable del total.
+7. **Interpolación sustituible:** FRUC queda detrás de una interfaz propia del motor. NVIDIA retira el hardware de Optical Flow en las GPU posteriores a la serie 50; ahí la opción de 60/120 fps se desactiva con su motivo.
+8. **Núcleo C++:** compilado con `/MT`; integra NGX directamente (no la envoltura `rtx_video_api_*`) para poder informar códigos de error y driver mínimo; recibe la carpeta de las DLL de NVIDIA como parámetro en lugar de depender del directorio de trabajo.
+9. **Transporte en la tubería (5.4):** en M2 se evalúa NV12 en lugar de RGBA entre ffmpeg y el motor. En 4K la tubería RGBA se queda en ≈ 13 fps.
+10. **Requisitos mínimos:** GPU RTX serie 20 o posterior, driver 550.58 o posterior, Windows 10 1703 o posterior.
+11. **`rtxenh.h` congelado** significa: desde M1 solo se añade (funciones y campos al final de estructuras con `struct_size`); no se cambia ni se quita lo existente. La parte de FRUC se añade en M3.
