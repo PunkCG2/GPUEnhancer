@@ -63,11 +63,12 @@
             <RowDefinition Height="*"/>
         </Grid.RowDefinitions>
 
-        <StackPanel Grid.Row="0" Orientation="Horizontal" Margin="0,0,0,6">
-            <Button Content="Añadir…" Padding="12,4" Click="Add_Click"/>
-            <Button Content="Quitar" Padding="12,4" Margin="6,0,0,0" Command="{Binding RemoveSelectedCommand}"/>
-            <Button Content="Quitar los terminados" Padding="12,4" Margin="6,0,0,0" Command="{Binding RemoveFinishedCommand}"/>
-        </StackPanel>
+        <WrapPanel Grid.Row="0" Margin="0,0,0,2">
+            <Button Content="Añadir…" Padding="12,4" Margin="0,0,6,4" Click="Add_Click"/>
+            <Button Content="Quitar" Padding="12,4" Margin="0,0,6,4" Command="{Binding RemoveSelectedCommand}"/>
+            <Button Content="Quitar terminados" Padding="12,4" Margin="0,0,6,4" Command="{Binding RemoveFinishedCommand}"
+                    ToolTip="Quita de la lista los archivos listos, con error, cancelados o no admitidos"/>
+        </WrapPanel>
 
         <ListBox Grid.Row="1" x:Name="Rows" ItemsSource="{Binding Items}" SelectedItem="{Binding Selected, Mode=TwoWay}"
                  Background="Transparent" BorderThickness="0"
@@ -93,6 +94,7 @@
                 <Style TargetType="ListBoxItem" BasedOn="{StaticResource {x:Type ListBoxItem}}">
                     <Setter Property="AutomationProperties.Name" Value="{Binding DisplayName}"/>
                     <Setter Property="ToolTip" Value="{Binding InputPath}"/>
+                    <Setter Property="Margin" Value="0,0,0,2"/>
                 </Style>
             </ListBox.ItemContainerStyle>
         </ListBox>

@@ -60,12 +60,16 @@ public sealed class LayoutPlacementTests
 
             Assert.Single(window.Board.ColumnDefinitions);
             Assert.Equal(5, window.Board.RowDefinitions.Count);
-            Assert.Equal(84, window.Board.RowDefinitions[1].Height.Value);
+            // 84 px strip of file cards plus 40 px for the Add / Remove buttons above it.
+            Assert.Equal(124, window.Board.RowDefinitions[1].Height.Value);
             PreviewPanel preview = Panel<PreviewPanel>(window);
             int row = Grid.GetRow(preview);
             Assert.Equal(2, row);
             Assert.True(window.Board.RowDefinitions[row].Height.IsStar);
-            Assert.Equal(220, preview.MinHeight);
+            // 220 px for the picture plus 124 px for the controls under it; the minimum is on the star row,
+            // because a star row does not grow for its child's MinHeight.
+            Assert.Equal(344, window.Board.RowDefinitions[2].MinHeight);
+            Assert.Equal(344, preview.MinHeight);
         });
     }
 

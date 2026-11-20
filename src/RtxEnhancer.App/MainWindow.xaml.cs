@@ -16,8 +16,12 @@ public partial class MainWindow : Window
     private const double LandscapeSettingsWidth = 340;
     private const double UltrawideQueueWidth = 340;
     private const double UltrawideSettingsWidth = 620;
-    private const double PortraitQueueHeight = 84;
-    private const double PortraitPreviewMinHeight = 220;
+    private const double PortraitQueueHeight = 84;          // the strip of file cards
+    private const double PortraitQueueButtonsHeight = 40;   // the Add / Remove buttons above the strip
+    private const double PortraitQueueRowHeight = PortraitQueueHeight + PortraitQueueButtonsHeight;
+    private const double PortraitPreviewMinHeight = 220;    // the picture itself
+    private const double PortraitPreviewControlsHeight = 124; // timeline, preview button and file line under it
+    private const double PortraitPreviewRowMinHeight = PortraitPreviewMinHeight + PortraitPreviewControlsHeight;
 
     private readonly QueueViewModel _queue;
     private readonly LayoutSelector _layout = new();
@@ -68,15 +72,17 @@ public partial class MainWindow : Window
 
         if (mode == LayoutMode.Portrait)
         {
-            AddRows(GridLength.Auto, new GridLength(PortraitQueueHeight), new GridLength(1, GridUnitType.Star),
+            AddRows(GridLength.Auto, new GridLength(PortraitQueueRowHeight), new GridLength(1, GridUnitType.Star),
                 GridLength.Auto, GridLength.Auto);
+            // A star row does not grow for its child's MinHeight: the minimum goes on the row itself.
+            RootGrid.RowDefinitions[2].MinHeight = PortraitPreviewRowMinHeight;
             AddColumns(new GridLength(1, GridUnitType.Star));
             PlaceElement(HeaderBar, 0, 0);
             PlaceElement(QueuePanel, 1, 0);
             PlaceElement(PreviewPanel, 2, 0);
             PlaceElement(SettingsPanel, 3, 0);
             PlaceElement(FooterPanel, 4, 0);
-            PreviewPanel.MinHeight = PortraitPreviewMinHeight;
+            PreviewPanel.MinHeight = PortraitPreviewRowMinHeight;
         }
         else
         {
@@ -108,8 +114,8 @@ public partial class MainWindow : Window
             SettingsPanel.MaxHeight = double.PositiveInfinity;
             return;
         }
-        double available = RootGrid.ActualHeight - HeaderBar.ActualHeight - PortraitQueueHeight
-            - PortraitPreviewMinHeight - FooterPanel.ActualHeight - 16;
+        double available = RootGrid.ActualHeight - HeaderBar.ActualHeight - PortraitQueueRowHeight
+            - PortraitPreviewRowMinHeight - FooterPanel.ActualHeight - 16;
         SettingsPanel.MaxHeight = Math.Max(120, available);
     }
 

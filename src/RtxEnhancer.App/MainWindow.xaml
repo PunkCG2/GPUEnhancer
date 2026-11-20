@@ -10,7 +10,7 @@
         Closing="Window_Closing">
     <!-- The four blocks (queue, preview, settings, footer) are created once. MainWindow.Place only moves them
          between the three layouts: rows and columns change, the controls do not. -->
-    <Grid x:Name="RootGrid" SizeChanged="RootGrid_SizeChanged">
+    <Grid x:Name="RootGrid" Margin="16,10,16,12" SizeChanged="RootGrid_SizeChanged">
         <!-- Header: name, detected hardware and a startup error -->
         <Grid x:Name="HeaderBar" Margin="0,0,0,8">
             <TextBlock Text="RTX Enhancer" Style="{StaticResource TitleTextBlockStyle}" VerticalAlignment="Center"/>
@@ -21,9 +21,9 @@
                        Visibility="{Binding StartupError, Converter={StaticResource TextToVisibility}}"/>
         </Grid>
 
-        <controls:QueueList x:Name="QueuePanel" Margin="0,0,8,8"/>
+        <controls:QueueList x:Name="QueuePanel" Margin="0,0,12,8"/>
 
-        <controls:PreviewPanel x:Name="PreviewPanel" Margin="0,0,8,8"
+        <controls:PreviewPanel x:Name="PreviewPanel" Margin="0,0,12,8"
                                IsEnabled="{Binding IsReady, FallbackValue=False}"/>
 
         <controls:SettingsPanel x:Name="SettingsPanel" Margin="0,0,0,8"
