@@ -4,11 +4,12 @@ using Microsoft.ML.OnnxRuntime.Tensors;
 namespace RtxEnhancer.Engine;
 
 /// Generative super-resolution (realesr-general-x4v3) through ONNX Runtime with DirectML. The network always
-/// enlarges 4x. There are two model files (made by tools\make_onnx_fast.py): one gives the 4x picture, the other
-/// averages it to 2x on the GPU. Both compute in half precision and give bytes, which is about twice as fast as the
-/// float model: most of a frame's time was the copy of the 4x float picture from the GPU. A size that is neither is
-/// reduced from the smallest of the two that covers it, with an area average. The result is an IVsr, so the
-/// pipelines use it the same way as the native VSR.
+/// enlarges 4x. The model files (made by tools\make_onnx_fast.py) come in pairs: one gives the 4x picture, the other
+/// averages it to 2x on the GPU. All compute in half precision and give bytes, which is about twice as fast as the
+/// float model: most of a frame's time was the copy of the 4x float picture from the GPU. One pair gives RGB; the
+/// other converts to NV12 on the GPU too, and is used for NV12 frames whose requested size is exactly 2x or 4x. A
+/// size that is neither is reduced from the smallest RGB result that covers it, with an area average. The result is
+/// an IVsr, so the pipelines use it the same way as the native VSR.
 public static class GenerativeUpscaler
 {
     public const int Factor = 4;
@@ -18,6 +19,9 @@ public static class GenerativeUpscaler
     public const string ModelFileName = "real_esrgan_general_x4v3_fp16.onnx";
     /// The same model followed by a 2x2 average: its result is 2 times the input.
     public const string Model2xFileName = "real_esrgan_general_x4v3_fp16_2x.onnx";
+    /// The 4x and 2x models with the conversion to NV12 inside.
+    public const string ModelNv12FileName = "real_esrgan_general_x4v3_fp16_nv12.onnx";
+    public const string Model2xNv12FileName = "real_esrgan_general_x4v3_fp16_2x_nv12.onnx";
 
     /// Largest output side for this method: the 4x result of the largest allowed input.
     public const int MaxOutputSide = 8192;
@@ -61,8 +65,13 @@ public static class GenerativeUpscaler
             throw new EngineException(reason);
 
         int factor = ModelFactor(inWidth, inHeight, outWidth, outHeight);
-        LoadedModel model = LoadModel(modelDirectory, factor == 2 ? Model2xFileName : ModelFileName);
-        return new Upscaler(model, factor, inWidth, inHeight, outWidth, outHeight, format, colorSpace);
+        // NV12 at exactly the model's size: the model that converts on the GPU. Otherwise the RGB one.
+        bool direct = format == PixelFormat.Nv12 && outWidth == factor * inWidth && outHeight == factor * inHeight;
+        string file = direct
+            ? (factor == 2 ? Model2xNv12FileName : ModelNv12FileName)
+            : (factor == 2 ? Model2xFileName : ModelFileName);
+        LoadedModel model = LoadModel(modelDirectory, file);
+        return new Upscaler(model, factor, direct, inWidth, inHeight, outWidth, outHeight, format, colorSpace);
     }
 
     /// Factor of the model used for these sizes: 2 when the 2x result covers the requested size, otherwise 4.
@@ -88,7 +97,7 @@ public static class GenerativeUpscaler
                 options.AppendExecutionProvider_DML(0);
 
                 var session = new InferenceSession(path, options);
-                var loaded = new LoadedModel(session, session.InputMetadata.Keys.Single());
+                var loaded = new LoadedModel(session);
                 Models[path] = loaded;
                 return loaded;
             }
@@ -101,7 +110,11 @@ public static class GenerativeUpscaler
         }
     }
 
-    private sealed record LoadedModel(InferenceSession Session, string InputName);
+    private sealed record LoadedModel(InferenceSession Session);
+
+    // Names fixed by tools\make_onnx_fast.py.
+    private const string ImageInput = "image", WeightInput = "yuv_weight", BiasInput = "yuv_bias";
+    private const string LumaOutput = "luma", ChromaOutput = "chroma";
 
     /// One upscaler for fixed sizes. It owns its buffers and is used by one thread at a time; the session is shared.
     private sealed class Upscaler : IVsr
@@ -112,17 +125,19 @@ public static class GenerativeUpscaler
         private readonly PixelFormat _format;
         private readonly ColorSpace _colorSpace;
         private readonly bool _exact;                  // the model output already has the requested size
+        private readonly bool _direct;                 // the model gives NV12 itself
         private readonly float[] _input;               // planar RGB of the frame, 0..1
-        private readonly DenseTensor<float> _tensor;   // views _input
+        private readonly NamedOnnxValue[] _feed;       // the picture (views _input) and, when direct, the colour matrix
         private readonly AreaResampler.Weights? _horizontal, _vertical;
         private readonly float[]? _temp;
         private readonly byte[]? _resampled;
         private bool _disposed;
 
-        public Upscaler(LoadedModel model, int factor, int inWidth, int inHeight, int outWidth, int outHeight,
-            PixelFormat format, ColorSpace colorSpace)
+        public Upscaler(LoadedModel model, int factor, bool direct, int inWidth, int inHeight, int outWidth,
+            int outHeight, PixelFormat format, ColorSpace colorSpace)
         {
             _model = model;
+            _direct = direct;
             _inWidth = inWidth;
             _inHeight = inHeight;
             _outWidth = outWidth;
@@ -134,7 +149,22 @@ public static class GenerativeUpscaler
             _exact = outWidth == _modelWidth && outHeight == _modelHeight;
 
             _input = new float[3 * inWidth * inHeight];
-            _tensor = new DenseTensor<float>(_input, [1, 3, inHeight, inWidth]);
+            NamedOnnxValue image = NamedOnnxValue.CreateFromTensor(ImageInput,
+                new DenseTensor<float>(_input, [1, 3, inHeight, inWidth]));
+            if (direct)
+            {
+                (float[] weight, float[] bias) = FrameConvert.YuvCoefficients(colorSpace);
+                _feed =
+                [
+                    image,
+                    NamedOnnxValue.CreateFromTensor(WeightInput, new DenseTensor<float>(weight, [3, 3, 1, 1])),
+                    NamedOnnxValue.CreateFromTensor(BiasInput, new DenseTensor<float>(bias, [3])),
+                ];
+            }
+            else
+            {
+                _feed = [image];
+            }
 
             if (!_exact)
             {
@@ -164,7 +194,17 @@ public static class GenerativeUpscaler
                 // The result stays alive until the end of this block: its buffer is read below.
                 lock (RunLock)
                 {
-                    using var results = _model.Session.Run([NamedOnnxValue.CreateFromTensor(_model.InputName, _tensor)]);
+                    using var results = _model.Session.Run(_feed);
+                    if (_direct)
+                    {
+                        // Luma and interleaved chroma arrive as NV12 stores them: two copies fill the frame.
+                        ReadOnlySpan<byte> luma = Plane(results, LumaOutput, _outWidth * _outHeight);
+                        ReadOnlySpan<byte> chroma = Plane(results, ChromaOutput, _outWidth * _outHeight / 2);
+                        luma.CopyTo(output);
+                        chroma.CopyTo(output[luma.Length..]);
+                        return;
+                    }
+
                     // The runtime already gives a dense tensor: converting it again would copy the whole frame.
                     Tensor<byte> tensor = results[0].AsTensor<byte>();
                     DenseTensor<byte> dense = tensor as DenseTensor<byte> ?? tensor.ToDenseTensor();
@@ -196,6 +236,18 @@ public static class GenerativeUpscaler
             {
                 throw EngineException.WithDetail("Err_GenerativeFailed", ex.Message, " ");
             }
+        }
+
+        // The bytes of one output of the NV12 model, checked against the size the frame needs.
+        private static ReadOnlySpan<byte> Plane(IDisposableReadOnlyCollection<DisposableNamedOnnxValue> results,
+            string name, int expected)
+        {
+            Tensor<byte> tensor = results.First(r => r.Name == name).AsTensor<byte>();
+            DenseTensor<byte> dense = tensor as DenseTensor<byte> ?? tensor.ToDenseTensor();
+            if (dense.Buffer.Length != expected)
+                throw EngineException.WithDetail("Err_GenerativeFailed",
+                    $"Dimensiones de salida inesperadas ({name}): {string.Join("x", dense.Dimensions.ToArray())}", " ");
+            return dense.Buffer.Span;
         }
 
         public void Dispose()

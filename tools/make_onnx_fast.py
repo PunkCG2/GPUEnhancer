@@ -1,12 +1,22 @@
-"""Makes the two model files the application runs from the free-size float model.
+"""Makes the four model files the application runs from the free-size float model.
 
 Usage: python -I make_onnx_fast.py <prepared folder>
   reads  real_esrgan_general_x4v3.onnx and its .data file (the result of make_onnx_dynamic.py)
-  writes real_esrgan_general_x4v3_fp16.onnx     4x, half precision inside, bytes out
-         real_esrgan_general_x4v3_fp16_2x.onnx  the same followed by a 2x2 average: 2x
+  writes real_esrgan_general_x4v3_fp16.onnx          4x, half precision inside, RGB bytes out
+         real_esrgan_general_x4v3_fp16_2x.onnx       the same followed by a 2x2 average: 2x
+         real_esrgan_general_x4v3_fp16_nv12.onnx     4x, NV12 bytes out
+         real_esrgan_general_x4v3_fp16_2x_nv12.onnx  2x, NV12 bytes out
 
-Both take the same input as the float model (float 0..1, 1 x 3 x height x width) and give bytes 0..255
-(1 x 3 x height x width of the result), already clipped and rounded. Each is one file with the weights inside.
+All take the same picture as the float model: input "image", float 0..1, 1 x 3 x height x width. Each is one file
+with the weights inside.
+
+The RGB files give bytes 0..255 (1 x 3 x height x width of the result), already clipped and rounded.
+
+The NV12 files convert to YUV on the GPU as well. They take two more inputs, so one file serves every colour
+space: "yuv_weight" (float, 3 x 3 x 1 x 1) and "yuv_bias" (float, 3) turn RGB 0..1 into the Y, Cb and Cr codes,
+with the 0.5 of the rounding already in the bias. They give "luma" (bytes, 1 x 1 x height x width) and "chroma"
+(bytes, 1 x height/2 x width/2 x 2: Cb and Cr of each 2x2 block, interleaved as NV12 stores them). The result must
+have even sides.
 
 Why: measured on an RTX 5070 Ti, half precision and a byte output make a frame take about half the time. Most of
 the rest of the saving is the copy from the GPU: bytes are a quarter of the floats, and the 2x file copies a
@@ -26,8 +36,12 @@ import sys
 
 FLOAT, UINT8, FLOAT16 = 1, 2, 10
 SOURCE = "real_esrgan_general_x4v3.onnx"
-TARGET_4X = "real_esrgan_general_x4v3_fp16.onnx"
-TARGET_2X = "real_esrgan_general_x4v3_fp16_2x.onnx"
+# (file, 2x2 average, NV12 output)
+TARGETS = (("real_esrgan_general_x4v3_fp16.onnx", False, False),
+           ("real_esrgan_general_x4v3_fp16_2x.onnx", True, False),
+           ("real_esrgan_general_x4v3_fp16_nv12.onnx", False, True),
+           ("real_esrgan_general_x4v3_fp16_2x_nv12.onnx", True, True))
+INT64 = 7
 
 
 def read_varint(buf, pos):
@@ -109,12 +123,16 @@ def half_scalar(name, value):
     return build([(2, 0, FLOAT16), (8, 2, text(name)), (9, 2, struct.pack("<e", value))])
 
 
-def byte_output(name):
-    """Declaration of the graph output: bytes, 1 x 3 x free height x free width."""
-    dims = [(1, 2, build([(1, 0, 1)])), (1, 2, build([(1, 0, 3)])),
-            (1, 2, build([(2, 2, b"out_height")])), (1, 2, build([(2, 2, b"out_width")]))]
-    tensor = build([(1, 0, UINT8), (2, 2, build(dims))])
+def declare(name, elem, dims):
+    """Declaration of a graph input or output. A dimension is a number, or a name for a free one."""
+    shape = build([(1, 2, build([(1, 0, d)] if isinstance(d, int) else [(2, 2, text(d))])) for d in dims])
+    tensor = build([(1, 0, elem), (2, 2, shape)])
     return build([(1, 2, text(name)), (2, 2, build([(1, 2, tensor)]))])
+
+
+def int64_vector(name, values):
+    return build([(1, 0, len(values)), (2, 0, INT64), (8, 2, text(name)),
+                  (9, 2, struct.pack("<%dq" % len(values), *values))])
 
 
 def first(fields, number):
@@ -159,7 +177,7 @@ def half_initializer(raw_tensor, folder, keep_float):
     return build(kept + [(2, 0, dtype), (9, 2, data)])
 
 
-def convert(model, folder, pool):
+def convert(model, folder, pool, nv12):
     out_model = []
     for number, wire, value in model:
         if number != 7:
@@ -201,15 +219,38 @@ def convert(model, folder, pool):
             out.append((1, 2, node("AveragePool", [current], ["fast_pooled"],
                                    [attr_ints("kernel_shape", [2, 2]), attr_ints("strides", [2, 2])])))
             current = "fast_pooled"
-        for name, constant in (("fast_zero", 0.0), ("fast_one", 1.0), ("fast_255", 255.0), ("fast_half", 0.5)):
-            out.append((5, 2, half_scalar(name, constant)))
-        # Clip to 0..1, scale to 0..255 and round to nearest: floor(x * 255 + 0.5).
+        out.append((5, 2, half_scalar("fast_zero", 0.0)))
+        out.append((5, 2, half_scalar("fast_one", 1.0)))
         out.append((1, 2, node("Clip", [current, "fast_zero", "fast_one"], ["fast_clipped"])))
-        out.append((1, 2, node("Mul", ["fast_clipped", "fast_255"], ["fast_scaled"])))
-        out.append((1, 2, node("Add", ["fast_scaled", "fast_half"], ["fast_shifted"])))
-        out.append((1, 2, node("Floor", ["fast_shifted"], ["fast_floored"])))
-        out.append((1, 2, node("Cast", ["fast_floored"], [output_name.decode()], [attr_int("to", UINT8)])))
-        out.append((12, 2, byte_output(output_name.decode())))
+        if not nv12:
+            # Scale to 0..255 and round to nearest: floor(x * 255 + 0.5).
+            out.append((5, 2, half_scalar("fast_255", 255.0)))
+            out.append((5, 2, half_scalar("fast_half", 0.5)))
+            out.append((1, 2, node("Mul", ["fast_clipped", "fast_255"], ["fast_scaled"])))
+            out.append((1, 2, node("Add", ["fast_scaled", "fast_half"], ["fast_shifted"])))
+            out.append((1, 2, node("Floor", ["fast_shifted"], ["fast_floored"])))
+            out.append((1, 2, node("Cast", ["fast_floored"], [output_name.decode()], [attr_int("to", UINT8)])))
+            out.append((12, 2, declare(output_name.decode(), UINT8, [1, 3, "out_height", "out_width"])))
+        else:
+            # The colour conversion runs in single precision: half precision steps by 0.125 near 255, which would
+            # move some codes by one. It is three channels, so it costs little next to the network.
+            out.append((11, 2, declare("yuv_weight", FLOAT, [3, 3, 1, 1])))
+            out.append((11, 2, declare("yuv_bias", FLOAT, [3])))
+            out.append((1, 2, node("Cast", ["fast_clipped"], ["fast_rgb"], [attr_int("to", FLOAT)])))
+            out.append((1, 2, node("Conv", ["fast_rgb", "yuv_weight", "yuv_bias"], ["fast_yuv"],
+                                   [attr_ints("kernel_shape", [1, 1])])))
+            out.append((5, 2, int64_vector("fast_split", [1, 2])))
+            out.append((1, 2, node("Split", ["fast_yuv", "fast_split"], ["fast_y", "fast_cbcr"], [attr_int("axis", 1)])))
+            out.append((1, 2, node("Floor", ["fast_y"], ["fast_y_floored"])))
+            out.append((1, 2, node("Cast", ["fast_y_floored"], ["luma"], [attr_int("to", UINT8)])))
+            # The bias already holds the 0.5; the mean of a block keeps it.
+            out.append((1, 2, node("AveragePool", ["fast_cbcr"], ["fast_cbcr_mean"],
+                                   [attr_ints("kernel_shape", [2, 2]), attr_ints("strides", [2, 2])])))
+            out.append((1, 2, node("Floor", ["fast_cbcr_mean"], ["fast_cbcr_floored"])))
+            out.append((1, 2, node("Cast", ["fast_cbcr_floored"], ["fast_cbcr_bytes"], [attr_int("to", UINT8)])))
+            out.append((1, 2, node("Transpose", ["fast_cbcr_bytes"], ["chroma"], [attr_ints("perm", [0, 2, 3, 1])])))
+            out.append((12, 2, declare("luma", UINT8, [1, 1, "out_height", "out_width"])))
+            out.append((12, 2, declare("chroma", UINT8, [1, "chroma_height", "chroma_width", 2])))
         out_model.append((number, wire, build(out)))
     return build(out_model)
 
@@ -220,8 +261,8 @@ def main():
         return 2
     folder = os.path.abspath(sys.argv[1])
     model = parse(open(os.path.join(folder, SOURCE), "rb").read())
-    for target, pool in ((TARGET_4X, False), (TARGET_2X, True)):
-        data = convert(model, folder, pool)
+    for target, pool, nv12 in TARGETS:
+        data = convert(model, folder, pool, nv12)
         with open(os.path.join(folder, target), "wb") as f:
             f.write(data)
         print("%s: %d bytes" % (target, len(data)))

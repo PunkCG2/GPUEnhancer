@@ -99,6 +99,33 @@ public sealed class FrameConvertTests
         Assert.Equal(192, nv12[5]);
     }
 
+    [Theory]
+    [MemberData(nameof(ColorSpaces))]
+    public void Yuv_coefficients_give_the_codes_of_the_byte_conversion(ColorMatrix matrix, bool fullRange)
+    {
+        var colorSpace = new ColorSpace(matrix, fullRange);
+        (float[] weight, float[] bias) = FrameConvert.YuvCoefficients(colorSpace);
+        var random = new Random(11);
+        var nv12 = new byte[6];
+
+        for (int n = 0; n < 300; n++)
+        {
+            // One colour over a 2x2 block: the chroma mean is the chroma of that colour.
+            byte r = (byte)random.Next(256), g = (byte)random.Next(256), b = (byte)random.Next(256);
+            byte[] rgb = [r, r, r, r, g, g, g, g, b, b, b, b];
+            FrameConvert.RgbPlanarToNv12(rgb, 2, 2, colorSpace, nv12);
+
+            for (int c = 0; c < 3; c++)
+            {
+                double code = Math.Floor(weight[3 * c] * (r / 255.0) + weight[3 * c + 1] * (g / 255.0)
+                    + weight[3 * c + 2] * (b / 255.0) + bias[c]);
+                int expected = nv12[c == 0 ? 0 : 3 + c];   // Y, then U at 4 and V at 5
+                // Single and double precision can fall on different sides of a rounding boundary: 1 apart at most.
+                Assert.True(Math.Abs(code - expected) <= 1, $"colour {r},{g},{b} channel {c}: {code} vs {expected}");
+            }
+        }
+    }
+
     // A 2x2 NV12 frame with neutral chroma and the given luma; returns its RGB planes.
     private static float[] ReadBack(byte y, ColorSpace colorSpace)
     {

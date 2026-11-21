@@ -78,7 +78,8 @@ Copy-Item -LiteralPath $lanzExe -Destination $lanzDestino -Force
 # 5. Generative model: optional. Missing files are a warning, not a failure.
 $genEstado = 'no incluido'
 $modeloDir = Join-Path $appDir 'models'
-$modeloArchivos = 'real_esrgan_general_x4v3_fp16.onnx', 'real_esrgan_general_x4v3_fp16_2x.onnx'
+$modeloArchivos = 'real_esrgan_general_x4v3_fp16.onnx', 'real_esrgan_general_x4v3_fp16_2x.onnx',
+                  'real_esrgan_general_x4v3_fp16_nv12.onnx', 'real_esrgan_general_x4v3_fp16_2x_nv12.onnx'
 $faltan = @($modeloArchivos | Where-Object { -not (Test-Path -LiteralPath (Join-Path $modeloDir $_)) })
 if ($faltan.Count -eq 0) {
     $genEstado = 'incluido'

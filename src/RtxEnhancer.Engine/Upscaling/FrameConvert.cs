@@ -128,6 +128,25 @@ internal static unsafe class FrameConvert
         }
     }
 
+    /// The same conversion as RgbPlanarToNv12 before the chroma mean, as numbers for the models that convert on the
+    /// GPU: code of channel c (Y, Cb, Cr) = Weight[3c] R + Weight[3c + 1] G + Weight[3c + 2] B + Bias[c], with R, G
+    /// and B in 0..1. The bias holds the 0.5 that makes a floor round to nearest.
+    public static (float[] Weight, float[] Bias) YuvCoefficients(ColorSpace colorSpace)
+    {
+        (float kr, float kb) = MatrixCoefficients(colorSpace.Matrix);
+        float kg = 1 - kr - kb;
+        bool full = colorSpace.FullRange;
+        float lumaScale = full ? 255f : 219f, chromaScale = full ? 255f : 224f;
+        float cb = chromaScale / (2 * (1 - kb)), cr = chromaScale / (2 * (1 - kr));
+        float[] weight =
+        [
+            lumaScale * kr, lumaScale * kg, lumaScale * kb,
+            -cb * kr, -cb * kg, cb * (1 - kb),
+            cr * (1 - kr), -cr * kg, -cr * kb,
+        ];
+        return (weight, [(full ? 0f : 16f) + 0.5f, 128.5f, 128.5f]);
+    }
+
     /// Converts an RGBA8 frame to planar RGB. The alpha channel is not part of the model input.
     public static void RgbaToRgbPlanar(ReadOnlySpan<byte> rgba, int width, int height, Span<float> rgb)
     {

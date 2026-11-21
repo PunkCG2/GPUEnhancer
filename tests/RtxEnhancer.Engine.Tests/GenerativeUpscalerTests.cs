@@ -56,10 +56,10 @@ public sealed class GenerativeUpscalerTests : IDisposable
     }
 
     private static byte[] Run(string modelDirectory, int inW, int inH, int outW, int outH, PixelFormat format,
-        byte[] input)
+        byte[] input, ColorSpace? colorSpace = null)
     {
         using IVsr vsr = GenerativeUpscaler.Create(modelDirectory, inW, inH, outW, outH, format,
-            new ColorSpace(ColorMatrix.Bt709, FullRange: false));
+            colorSpace ?? new ColorSpace(ColorMatrix.Bt709, FullRange: false));
         var output = new byte[FrameLayout.ByteCount(format, outW, outH)];
         vsr.Process(input, output);
         return output;
@@ -96,11 +96,11 @@ public sealed class GenerativeUpscalerTests : IDisposable
     [Fact]
     public void Damaged_model_throws_then_is_reported_unavailable()
     {
-        // The real 2x model and a 4x file that is not a model: the session of the 4x model cannot be created.
+        // The other real models and a 4x file that is not a model: the session of the 4x model cannot be created.
         string damaged = Path.Combine(_emptyFolder, "damaged");
         Directory.CreateDirectory(damaged);
-        File.Copy(Path.Combine(Model, GenerativeUpscaler.Model2xFileName),
-            Path.Combine(damaged, GenerativeUpscaler.Model2xFileName));
+        foreach (string file in GenerativeComponents.ModelFiles.Where(f => f != GenerativeUpscaler.ModelFileName))
+            File.Copy(Path.Combine(Model, file), Path.Combine(damaged, file));
         var junk = new byte[10];
         Random.Shared.NextBytes(junk);
         File.WriteAllBytes(Path.Combine(damaged, GenerativeUpscaler.ModelFileName), junk);
@@ -207,6 +207,65 @@ public sealed class GenerativeUpscalerTests : IDisposable
         Assert.Equal(128 * 96 * 3 / 2, output.Length);
         int min = output.Take(128 * 96).Min(), max = output.Take(128 * 96).Max();
         Assert.True(max - min > 50, $"luma spread {max - min}");
+    }
+
+    public static TheoryData<ColorMatrix, bool, int> Nv12Cases()
+    {
+        var data = new TheoryData<ColorMatrix, bool, int>();
+        foreach (ColorMatrix matrix in new[] { ColorMatrix.Bt709, ColorMatrix.Bt601 })
+            foreach (bool full in new[] { false, true })
+                foreach (int factor in new[] { 2, 4 })
+                    data.Add(matrix, full, factor);
+        return data;
+    }
+
+    [Theory]
+    [MemberData(nameof(Nv12Cases))]
+    public void Nv12_from_the_model_matches_the_rgb_result_converted_on_the_cpu(ColorMatrix matrix, bool fullRange, int factor)
+    {
+        const int w = 64, h = 48;
+        var colorSpace = new ColorSpace(matrix, fullRange);
+        // Luma ramp; chroma that differs between U and V and across the picture, so a swap or a shift would show.
+        var nv12 = new byte[FrameLayout.ByteCount(PixelFormat.Nv12, w, h)];
+        for (int y = 0; y < h; y++)
+            for (int x = 0; x < w; x++)
+                nv12[y * w + x] = (byte)(40 + x * 2 + y);
+        for (int cy = 0; cy < h / 2; cy++)
+            for (int cx = 0; cx < w / 2; cx++)
+            {
+                nv12[w * h + cy * w + cx * 2] = (byte)(90 + cx * 2);
+                nv12[w * h + cy * w + cx * 2 + 1] = (byte)(170 - cy * 3);
+            }
+        int outW = w * factor, outH = h * factor;
+
+        byte[] direct = Run(Model, w, h, outW, outH, PixelFormat.Nv12, nv12, colorSpace);
+
+        // The same picture through the RGB model: NV12 -> RGB bytes -> model -> RGB bytes -> NV12 on the CPU.
+        var floats = new float[3 * w * h];
+        FrameConvert.Nv12ToRgbPlanar(nv12, w, h, colorSpace, floats);
+        var rgba = new byte[w * h * 4];
+        for (int i = 0; i < w * h; i++)
+            for (int c = 0; c < 3; c++)
+                rgba[i * 4 + c] = (byte)(floats[c * w * h + i] * 255f + 0.5f);
+        byte[] upscaled = Run(Model, w, h, outW, outH, PixelFormat.Rgba8, rgba, colorSpace);
+        var planar = new byte[3 * outW * outH];
+        for (int i = 0; i < outW * outH; i++)
+            for (int c = 0; c < 3; c++)
+                planar[c * outW * outH + i] = upscaled[i * 4 + c];
+        var expected = new byte[direct.Length];
+        FrameConvert.RgbPlanarToNv12(planar, outW, outH, colorSpace, expected);
+
+        // The RGB route rounds the input and the result to bytes once more, so the two differ a little everywhere,
+        // never by much: a wrong matrix, swapped chroma or a misplaced plane gives differences of tens.
+        double luma = 0, chroma = 0;
+        int plane = outW * outH;
+        for (int i = 0; i < plane; i++) luma += Math.Abs(direct[i] - expected[i]);
+        for (int i = plane; i < direct.Length; i++) chroma += Math.Abs(direct[i] - expected[i]);
+        luma /= plane;
+        chroma /= direct.Length - plane;
+        Assert.True(luma < 1.0, $"mean luma difference {luma:0.00}");
+        Assert.True(chroma < 1.0, $"mean chroma difference {chroma:0.00}");
+        Assert.True(direct.Skip(plane).Max() - direct.Skip(plane).Min() > 30, "chroma is flat");
     }
 
     [Fact]
