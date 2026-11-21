@@ -128,6 +128,20 @@ public sealed class ImageIoTests : IDisposable
     }
 
     [Fact]
+    public void Fast_png_has_the_same_pixels_and_alpha()
+    {
+        var img = ImageIo.Decode(_media.AlphaPng);
+        string normal = Path.Combine(_media.Dir, "normal.png");
+        string fast = Path.Combine(_media.Dir, "rapido.png");
+
+        ImageIo.Encode(normal, img, ImageFormat.Png, 92, keepAlpha: true);
+        ImageIo.Encode(fast, img, ImageFormat.Png, 92, keepAlpha: true, fastPng: true);
+
+        Assert.Equal(ImageIo.Decode(normal).Pixels, ImageIo.Decode(fast).Pixels);
+        Assert.True(ImageIo.Probe(fast).HasAlpha);
+    }
+
+    [Fact]
     public void Decode_missing()
     {
         Assert.Throws<EngineException>(() => ImageIo.Decode(Path.Combine(_media.Dir, "no-existe.png")));

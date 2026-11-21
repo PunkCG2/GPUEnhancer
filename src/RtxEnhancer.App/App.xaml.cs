@@ -12,6 +12,14 @@ public partial class App : Application
 {
     private const string SelfTestSwitch = "--selftest";
     private static readonly TimeSpan PreviewDebounce = TimeSpan.FromMilliseconds(300);
+    private static readonly TimeSpan HandOffTimeout = TimeSpan.FromSeconds(5);
+    private const int AnyProcess = -1;
+
+    private SingleInstance? _instance;
+
+    // Lets the running program take the foreground when this one asks it to.
+    [System.Runtime.InteropServices.DllImport("user32.dll")]
+    private static extern bool AllowSetForegroundWindow(int processId);
 
     // Set by a host that only wants the resources of App.xaml (the window tests): the program is then not started.
     // WPF calls OnStartup from the message loop for any App object, including one created by loading App.xaml.
@@ -34,6 +42,17 @@ public partial class App : Application
             return;
         }
 
+        // One program per user. A second one hands its files to the first, which comes to the front, and exits.
+        string[] startPaths = ExistingPaths(Arguments(e.Args));
+        _instance = SingleInstance.TryAcquire(SingleInstance.DefaultName);
+        if (_instance is null)
+        {
+            AllowSetForegroundWindow(AnyProcess);
+            SingleInstance.Send(SingleInstance.DefaultName, startPaths, HandOffTimeout);
+            Shutdown(0);
+            return;
+        }
+
         // --lang es|en|pt-BR forces the language of this run only: it is not saved in the settings.
         AppLanguage? forced = ForcedLanguage(e.Args);
 
@@ -48,15 +67,66 @@ public partial class App : Application
         _ = queue.InitializeAsync();
 
         // Files and folders given on the command line are added to the queue at start (not the value of --lang).
-        string[] paths = Arguments(e.Args)
-            .Where(arg => !arg.StartsWith("--", StringComparison.Ordinal))
-            .Select(Path.GetFullPath)
-            .Where(path => File.Exists(path) || Directory.Exists(path))
-            .ToArray();
-        if (paths.Length > 0)
+        if (startPaths.Length > 0)
         {
-            _ = queue.AddAsync(paths);
+            _ = queue.AddAsync(startPaths);
         }
+
+        // A later program: its window is this one. The paths come from another process, so they are checked again.
+        _instance.Listen(received => Dispatcher.BeginInvoke(() =>
+        {
+            BringToFront(window);
+            string[] added = ExistingPaths(received);
+            if (added.Length > 0)
+            {
+                _ = queue.AddAsync(added);
+            }
+        }));
+    }
+
+    protected override void OnExit(ExitEventArgs e)
+    {
+        _instance?.Dispose();
+        base.OnExit(e);
+    }
+
+    // The arguments that are files or folders that exist, as full paths. Options ("--x") are dropped.
+    private static string[] ExistingPaths(IEnumerable<string> arguments)
+    {
+        var paths = new List<string>();
+        foreach (string argument in arguments)
+        {
+            if (argument.StartsWith("--", StringComparison.Ordinal))
+            {
+                continue;
+            }
+            try
+            {
+                string full = Path.GetFullPath(argument);
+                if (File.Exists(full) || Directory.Exists(full))
+                {
+                    paths.Add(full);
+                }
+            }
+            catch (Exception ex) when (ex is ArgumentException or NotSupportedException or PathTooLongException)
+            {
+                // Not a path: dropped.
+            }
+        }
+        return paths.ToArray();
+    }
+
+    private static void BringToFront(Window window)
+    {
+        if (window.WindowState == WindowState.Minimized)
+        {
+            window.WindowState = WindowState.Normal;
+        }
+        window.Activate();
+        // Windows may only flash the taskbar button; a short topmost toggle puts the window above the others.
+        window.Topmost = true;
+        window.Topmost = false;
+        window.Focus();
     }
 
     // The language of "--lang <code>", or null when it is missing or not one of the three.

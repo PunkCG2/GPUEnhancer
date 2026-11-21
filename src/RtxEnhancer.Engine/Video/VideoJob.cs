@@ -14,7 +14,8 @@ public sealed record VideoJob(string InputPath, string OutputPath, ScaleRequest?
     int? TargetFps = null,
     FrameOrder Order = FrameOrder.InterpolateFirst,
     WorkerCommand? Worker = null,
-    int? EncodeMaxSide = null);   // when set, the finished frames are scaled down to fit this side before encoding
+    int? EncodeMaxSide = null,    // when set, the finished frames are scaled down to fit this side before encoding
+    bool IncludeAudio = true);    // false: the output has no audio track (previews)
 
 public readonly record struct VideoProgress(long FramesDone, long FramesTotal, double FramesPerSecond, TimeSpan Elapsed);
 

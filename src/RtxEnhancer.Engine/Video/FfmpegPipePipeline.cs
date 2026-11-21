@@ -53,13 +53,7 @@ public sealed class FfmpegPipePipeline(ICore core) : IVideoPipeline
             throw new EngineException(EngineText.Get("Err_FrucHelperMissing"));
 
         // 4. Size: the displayed size rounded down to even, then the scale rules of the core.
-        int inWidth = info.Width - info.Width % 2;
-        int inHeight = info.Height - info.Height % 2;
-        if (inWidth < 2 || inHeight < 2)
-            throw new EngineException(EngineText.Get("Err_VideoTooSmall"));
-        (int outWidth, int outHeight) = job.Scale is { } scale
-            ? SizeCalculator.Compute(inWidth, inHeight, scale, caps.VsrMaxScale, caps.MaxDimension, requireEven: true)
-            : (inWidth, inHeight);
+        (int inWidth, int inHeight, int outWidth, int outHeight) = Sizes(job, caps, info.Width, info.Height);
         // The codec limit applies to the encoded size, which EncodeMaxSide may reduce.
         (int encWidth, int encHeight) = FfmpegArguments.EncodedSize(outWidth, outHeight, job.EncodeMaxSide);
         CheckCodecLimit(job.Codec, encWidth, encHeight);
@@ -80,7 +74,7 @@ public sealed class FfmpegPipePipeline(ICore core) : IVideoPipeline
         IReadOnlyList<string> decoderArgs = FfmpegArguments.Decoder(inputFull, info, job.Start, job.Duration);
         string temp = outputFull + ".tmp-" + Guid.NewGuid().ToString("N") + ".mp4";
         IReadOnlyList<string> encoderArgs = FfmpegArguments.Encoder(inputFull, info, outWidth, outHeight,
-            job.Codec, temp, job.Start, job.Duration, (outRateNum, outRateDen), job.EncodeMaxSide);
+            job.Codec, temp, job.Start, job.Duration, (outRateNum, outRateDen), job.EncodeMaxSide, job.IncludeAudio);
         string ffmpeg = FfmpegLocator.Find("ffmpeg.exe");
 
         // 5. Core session for NV12 frames, only when the frames are upscaled.
@@ -305,7 +299,7 @@ public sealed class FfmpegPipePipeline(ICore core) : IVideoPipeline
                 Height: encHeight,
                 Frames: frames,
                 Elapsed: clock.Elapsed,
-                AudioReencoded: info.HasAudio && !FfmpegArguments.AudioIsCopied(info),
+                AudioReencoded: job.IncludeAudio && info.HasAudio && !FfmpegArguments.AudioIsCopied(info),
                 FrameRateNormalized: info.IsVariableFrameRate,
                 InterpolatedFrames: interpolated,
                 RepeatedFrames: repeated,
@@ -325,6 +319,29 @@ public sealed class FfmpegPipePipeline(ICore core) : IVideoPipeline
             }
             session.DisposeProcesses();
         }
+    }
+
+    /// The size of the frames this job encodes for a source of the given displayed size: the same computation Run
+    /// makes, for callers that need the size before the job has run.
+    public static (int Width, int Height) EncodedSize(VideoJob job, CoreCapabilities caps, int sourceWidth, int sourceHeight)
+    {
+        ArgumentNullException.ThrowIfNull(job);
+        (_, _, int outWidth, int outHeight) = Sizes(job, caps, sourceWidth, sourceHeight);
+        return FfmpegArguments.EncodedSize(outWidth, outHeight, job.EncodeMaxSide);
+    }
+
+    // Input size (the displayed size rounded down to even) and output size (the scale rules of the core).
+    private static (int InWidth, int InHeight, int OutWidth, int OutHeight) Sizes(VideoJob job, CoreCapabilities caps,
+        int sourceWidth, int sourceHeight)
+    {
+        int inWidth = sourceWidth - sourceWidth % 2;
+        int inHeight = sourceHeight - sourceHeight % 2;
+        if (inWidth < 2 || inHeight < 2)
+            throw new EngineException(EngineText.Get("Err_VideoTooSmall"));
+        (int outWidth, int outHeight) = job.Scale is { } scale
+            ? SizeCalculator.Compute(inWidth, inHeight, scale, caps.VsrMaxScale, caps.MaxDimension, requireEven: true)
+            : (inWidth, inHeight);
+        return (inWidth, inHeight, outWidth, outHeight);
     }
 
     // Nonzero phases of source frame k: the instants that the next interpolation must produce.

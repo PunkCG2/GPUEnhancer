@@ -36,7 +36,7 @@ internal static class FfmpegArguments
     /// encodeMaxSide, when set, scales the frames down to fit that side just before encoding (see EncodedSize).
     public static IReadOnlyList<string> Encoder(string inputPath, VideoInfo info, int outWidth, int outHeight,
         VideoCodec codec, string outputPath, TimeSpan? start, TimeSpan? duration, (int Num, int Den)? outRate = null,
-        int? encodeMaxSide = null)
+        int? encodeMaxSide = null, bool includeAudio = true)
     {
         (int rateNum, int rateDen) = outRate ?? (info.FpsNum, info.FpsDen);
         bool bt601 = info.ColorSpace.Matrix == ColorMatrix.Bt601;
@@ -56,7 +56,10 @@ internal static class FfmpegArguments
         };
 
         AddSegment(a, start, duration);
-        a.AddRange(["-i", inputPath, "-map", "0:v:0", "-map", "1:a?"]);
+        // The source is the second input: its audio (unless left out) and its metadata.
+        a.AddRange(["-i", inputPath, "-map", "0:v:0"]);
+        if (includeAudio)
+            a.AddRange(["-map", "1:a?"]);
 
         (int encWidth, int encHeight) = EncodedSize(outWidth, outHeight, encodeMaxSide);
         if (encWidth != outWidth || encHeight != outHeight)
@@ -69,7 +72,7 @@ internal static class FfmpegArguments
         if (hevc)
             a.AddRange(["-tag:v", "hvc1"]);
 
-        a.AddRange(AudioArguments(info));
+        a.AddRange(includeAudio ? AudioArguments(info) : ["-an"]);
 
         a.AddRange(["-sn", "-map_metadata", "1", "-movflags", "+faststart", "-f", "mp4", outputPath]);
         return a;

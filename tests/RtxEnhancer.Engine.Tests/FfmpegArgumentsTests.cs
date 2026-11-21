@@ -113,6 +113,19 @@ public sealed class FfmpegArgumentsTests
     }
 
     [Fact]
+    public void Encoder_audio_left_out_on_request()
+    {
+        var args = FfmpegArguments.Encoder("in.mp4", Info(audioCodec: "aac"), 320, 240, VideoCodec.H264, "out.tmp.mp4",
+            null, null, includeAudio: false);
+
+        Assert.DoesNotContain("1:a?", args);
+        Assert.DoesNotContain("-c:a", args);
+        Assert.Contains("-an", args);
+        // The source stays as second input: its metadata is still copied.
+        AssertSequence(args, "-map_metadata", "1");
+    }
+
+    [Fact]
     public void Encoder_no_audio()
     {
         var args = Encoder(Info(audioCodec: null));

@@ -64,8 +64,9 @@ public static class ImageIo
     /// Writes to "<path>.tmp-<guid>" in the same folder and renames it when done. The output format
     /// is the format parameter, not the extension of path. keepAlpha selects the pixel format of PNG and WebP.
     /// JPG never keeps alpha: the caller composites it over white first.
+    /// fastPng writes a PNG with light compression (the pixels are the same; the file is larger).
     public static void Encode(string path, RgbaImage image, ImageFormat format, int compression, bool keepAlpha,
-        CancellationToken cancel = default)
+        CancellationToken cancel = default, bool fastPng = false)
     {
         ArgumentNullException.ThrowIfNull(image);
         if (compression < 1 || compression > 100)
@@ -83,7 +84,7 @@ public static class ImageIo
         try
         {
             string ffmpeg = FfmpegLocator.Find("ffmpeg.exe");
-            var args = EncoderArguments(image.Width, image.Height, format, compression, keepAlpha, temp);
+            var args = EncoderArguments(image.Width, image.Height, format, compression, keepAlpha, temp, fastPng);
             FfmpegRunner.Run(ffmpeg, args, cancel,
                 writeStdin: s => s.Write(image.Pixels, 0, image.Pixels.Length));
 
@@ -100,7 +101,7 @@ public static class ImageIo
     }
 
     private static List<string> EncoderArguments(int width, int height, ImageFormat format, int compression,
-        bool keepAlpha, string outputPath)
+        bool keepAlpha, string outputPath, bool fastPng = false)
     {
         var a = new List<string>
         {
@@ -116,6 +117,8 @@ public static class ImageIo
         {
             case ImageFormat.Png:
                 a.AddRange(["-c:v", "png", "-pix_fmt", keepAlpha ? "rgba" : "rgb24"]);
+                if (fastPng)
+                    a.AddRange(["-compression_level", "1"]);
                 break;
             case ImageFormat.Jpg:
                 a.AddRange(["-c:v", "mjpeg", "-q:v", JpegQuality(compression).ToString(CultureInfo.InvariantCulture),

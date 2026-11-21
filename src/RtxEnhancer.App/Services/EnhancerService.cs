@@ -414,7 +414,7 @@ public sealed class EnhancerService : IEnhancerService
         string folder = EnsurePreviewFolder();
         string output = Path.Combine(folder, Guid.NewGuid().ToString("N") + ".png");
         var job = new Engine.ImageJob(request.Media.Path, output, ToEngineScale(request.Scale), request.Quality,
-            Engine.ImageFormat.Png, PreviewPngCompression, Overwrite: true);
+            Engine.ImageFormat.Png, PreviewPngCompression, Overwrite: true, FastPng: true);
         new Engine.ImageProcessor(core).Process(job, token);
         return new PreviewResult(request.Media.Path, output, false, TimeSpan.Zero, TimeSpan.Zero);
     }
@@ -427,43 +427,56 @@ public sealed class EnhancerService : IEnhancerService
 
         string folder = EnsurePreviewFolder();
         string id = Guid.NewGuid().ToString("N");
-        string withAudio = Path.Combine(folder, id + "-processing.mp4");
         string processed = Path.Combine(folder, id + "-processed.mp4");
         string original = Path.Combine(folder, id + "-original.mp4");
+
+        // Processed segment: H.264, capped at 1920 px per side, without audio.
+        var job = new Engine.VideoJob(media.Path, processed,
+            request.Scale.Kind == ScaleKind.None ? null : ToEngineScale(request.Scale), request.Quality,
+            Engine.VideoCodec.H264, Start: start, Duration: length, Overwrite: true,
+            TargetFps: request.TargetFps, Order: Engine.FrameOrder.InterpolateFirst,
+            Worker: request.TargetFps is null ? null : worker, EncodeMaxSide: PreviewMaxSide, IncludeAudio: false);
+
+        // The original segment is encoded at the same time, at the size the processed one will have.
+        int width;
+        int height;
         try
         {
-            // Processed segment: H.264, capped at 1920 px per side, without audio (removed by the copy below).
-            var job = new Engine.VideoJob(media.Path, withAudio,
-                request.Scale.Kind == ScaleKind.None ? null : ToEngineScale(request.Scale), request.Quality,
-                Engine.VideoCodec.H264, Start: start, Duration: length, Overwrite: true,
-                TargetFps: request.TargetFps, Order: Engine.FrameOrder.InterpolateFirst,
-                Worker: request.TargetFps is null ? null : worker, EncodeMaxSide: PreviewMaxSide);
-            new Engine.FfmpegPipePipeline(core).Run(job, null, token);
-
-            RunFfmpeg(["-i", withAudio, "-map", "0:v:0", "-c:v", "copy", "-an", "-movflags", "+faststart", processed], token);
-            Engine.VideoInfo done = Engine.VideoProbe.Probe(processed, token);
-
-            // Original segment at the size of the processed one, H.264, no audio.
-            string size = string.Create(CultureInfo.InvariantCulture, $"{done.Width}:{done.Height}");
-            RunFfmpeg(["-ss", Seconds(start), "-t", Seconds(length), "-i", media.Path, "-map", "0:v:0", "-an",
-                "-vf", "scale=" + size + ":flags=lanczos", "-c:v", "h264_nvenc", "-preset", "p5",
-                "-pix_fmt", "yuv420p", "-movflags", "+faststart", original], token);
-
-            return new PreviewResult(original, processed, true, start, length);
+            (width, height) = Engine.FfmpegPipePipeline.EncodedSize(job, core.Capabilities, media.Width, media.Height);
         }
         catch (Engine.EngineException ex)
         {
-            DeleteQuietly(original, processed);
             throw Failure(ex);
         }
-        catch
+        using var both = CancellationTokenSource.CreateLinkedTokenSource(token);
+        string size = string.Create(CultureInfo.InvariantCulture, $"{width}:{height}");
+        Task originalTask = Task.Run(() => RunFfmpeg(["-ss", Seconds(start), "-t", Seconds(length), "-i", media.Path,
+            "-map", "0:v:0", "-an", "-vf", "scale=" + size + ":flags=lanczos", "-c:v", "h264_nvenc", "-preset", "p5",
+            "-pix_fmt", "yuv420p", "-movflags", "+faststart", original], both.Token));
+        try
         {
-            DeleteQuietly(original, processed);
-            throw;
+            new Engine.FfmpegPipePipeline(core).Run(job, null, token);
+            originalTask.GetAwaiter().GetResult();
+            return new PreviewResult(original, processed, true, start, length);
         }
-        finally
+        catch (Exception ex)
         {
-            DeleteQuietly(withAudio);
+            // Whichever half failed, the other stops and both files go.
+            both.Cancel();
+            try
+            {
+                originalTask.GetAwaiter().GetResult();
+            }
+            catch (Exception)
+            {
+                // Already failing: the first error is the one reported.
+            }
+            DeleteQuietly(original, processed);
+            if (ex is Engine.EngineException engine)
+            {
+                throw Failure(engine);
+            }
+            throw;
         }
     }
 
