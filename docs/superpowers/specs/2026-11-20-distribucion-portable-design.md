@@ -1,6 +1,6 @@
 # Distribución portable — diseño
 
-Fecha: 2026-11-20. Revisado: 2026-11-21, tras M11 (escalado generativo). Estado: pendiente de aprobación.
+Fecha: 2026-11-20. Revisado: 2026-11-21, tras M11 (escalado generativo). Estado: aprobado el 2026-11-21.
 
 ## Qué se quiere y por qué
 
