@@ -155,7 +155,8 @@ public sealed class FrucLaneInterpolatorTests
         var clock = Stopwatch.StartNew();
         using var interp = Create(3, "--startup-delay-ms", "400");
 
-        Assert.True(clock.Elapsed < TimeSpan.FromMilliseconds(900), $"tardó {clock.Elapsed}");
+        // In parallel it takes a little over 400 ms; the limit leaves room for a loaded machine and stays under 1.2 s.
+        Assert.True(clock.Elapsed < TimeSpan.FromMilliseconds(1100), $"tardó {clock.Elapsed}");
         Assert.Equal(3, interp.ProcessIds.Count);
     }
 

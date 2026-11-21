@@ -47,6 +47,8 @@ internal static partial class Strings
         ["Settings_Title"] = "Configurações",
         ["Settings_NoSelectionHint"] = "Selecione um arquivo da fila para ver as configurações.",
         ["Settings_Scale"] = "Escala",
+        ["Settings_CleanImage"] = "Limpar imagem",
+        ["Settings_CleanImageTip"] = "Passa a imagem pelo VSR para remover artefatos de compressão. Em 1x pode ser desativado para adicionar apenas quadros: mais rápido e sem alterar a imagem. Com as demais escalas fica sempre ativo.",
         ["Settings_WidthTip"] = "Largura",
         ["Settings_HeightTip"] = "Altura",
         ["Settings_Times"] = "×",
@@ -91,7 +93,7 @@ internal static partial class Strings
         ["Msg_OutputNameEmpty"] = "Informe o nome do arquivo de saída.",
         ["Msg_OutputNameInvalid"] = "O nome não pode conter \\ / : * ? \" < > |",
         ["Msg_ExactInvalid"] = "Largura e altura devem ser números inteiros maiores que zero.",
-        ["Msg_NoUpscaleNeedsFps"] = "Sem escalar, é preciso adicionar quadros (60 ou 120 fps).",
+        ["Msg_NoUpscaleNeedsFps"] = "Sem limpar a imagem, é preciso adicionar quadros (60 ou 120 fps).",
         ["Msg_H264TooBig"] = "H.264 suporta até 4096 pixels por lado.",
         ["Msg_AlphaWarning"] = "A transparência se perde: o fundo fica branco em JPG.",
         ["Msg_FluidityWarning"] = "Aviso de fluidez: mais de 10% dos quadros interpolados foram repetidos.",
@@ -105,7 +107,7 @@ internal static partial class Strings
 
         // Options and labels
         ["Option_Exact"] = "Exato",
-        ["Option_NoScale"] = "Sem escala",
+        ["Option_NoScale"] = "Sem limpeza",
         ["Option_Factor"] = "{0:0.#}x",
         ["Option_OriginalFps"] = "Original",
         ["Option_SameFormat"] = "Igual",

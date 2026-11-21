@@ -37,7 +37,6 @@ public sealed partial class QueueItemViewModel : ObservableObject
 
     private readonly OptionViewModel<ScaleChoice> _scale2x;
     private readonly OptionViewModel<ScaleChoice> _scaleExact;
-    private readonly OptionViewModel<ScaleChoice> _scaleNone;
     private readonly OptionViewModel<int?> _fpsOriginal;
     private readonly OptionViewModel<CodecChoice> _codecHevc;
     private readonly OptionViewModel<CodecChoice> _codecH264;
@@ -66,6 +65,7 @@ public sealed partial class QueueItemViewModel : ObservableObject
     private bool _outputNameEdited;
 
     private OptionViewModel<ScaleChoice> _selectedScale;
+    private bool _cleanImage = true;
     private OptionViewModel<int> _selectedQuality;
     private OptionViewModel<int?> _selectedFps;
     private OptionViewModel<CodecChoice> _selectedCodec;
@@ -101,9 +101,8 @@ public sealed partial class QueueItemViewModel : ObservableObject
                 () => L.Format("Option_Factor", factor)));
         }
         _scaleExact = new OptionViewModel<ScaleChoice>(new ScaleChoice(ScaleKind.Exact), () => L["Option_Exact"]);
-        _scaleNone = new OptionViewModel<ScaleChoice>(new ScaleChoice(ScaleKind.None), () => L["Option_NoScale"]);
+        // No "no scaling" choice here: it is the 1x choice with "Limpiar imagen" unticked (see CleanImage).
         scale.Add(_scaleExact);
-        scale.Add(_scaleNone);
         ScaleOptions = scale;
         _scale2x = scale.Single(o => o.Value.Kind == ScaleKind.Factor && o.Value.Factor == 2);
 

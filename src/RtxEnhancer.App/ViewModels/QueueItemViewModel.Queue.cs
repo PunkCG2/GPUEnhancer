@@ -135,11 +135,13 @@ public sealed partial class QueueItemViewModel
     }
 
     // Caller holds the gate. Copies the options of the source row, adapting what is not allowed here
-    // (in this order: FPS, "Sin escalar" with Original FPS, scale, H.264). Returns true when anything was adapted.
+    // (in this order: FPS, unticked 1x with Original FPS, scale, H.264). Returns true when anything was adapted.
     internal bool ApplySettingsFrom(QueueItemViewModel source)
     {
         bool video = IsVideo;
         _selectedScale = ScaleOptions.Single(o => o.Value == source._selectedScale.Value);
+        // The choice as the source shows it: a source at 2x shows it ticked, so the copy is ticked too.
+        _cleanImage = source.CleanImage;
         _exactWidthText = source._exactWidthText;
         _exactHeightText = source._exactHeightText;
         _selectedQuality = QualityOptions.Single(o => o.Value == source._selectedQuality.Value);
@@ -166,16 +168,16 @@ public sealed partial class QueueItemViewModel
             Refresh();
         }
 
-        // 2. "Sin escalar" needs added frames: with Original FPS it becomes 2x.
-        if (_selectedScale.Value.Kind == ScaleKind.None && _selectedFps.Value is null)
+        // 2. Unticked 1x needs added frames: with Original FPS the image is cleaned (1x stays).
+        if (EffectiveScale().Kind == ScaleKind.None && _selectedFps.Value is null)
         {
-            _selectedScale = _scale2x;
+            _cleanImage = true;
             adapted = true;
             Refresh();
         }
 
         // 3. Factor or exact size not allowed here: the largest allowed factor.
-        if (_selectedScale.Value.Kind != ScaleKind.None && (!_selectedScale.IsEnabled || _outputSizeIsError))
+        if (EffectiveScale().Kind != ScaleKind.None && (!_selectedScale.IsEnabled || _outputSizeIsError))
         {
             OptionViewModel<ScaleChoice>? fallback = new[] { 4.0, 3.0, 2.0, 1.5, 1.0 }
                 .Select(f => ScaleOptions.Single(o => o.Value.Kind == ScaleKind.Factor && o.Value.Factor == f))

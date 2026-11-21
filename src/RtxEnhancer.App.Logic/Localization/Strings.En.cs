@@ -47,6 +47,8 @@ internal static partial class Strings
         ["Settings_Title"] = "Settings",
         ["Settings_NoSelectionHint"] = "Select a file in the queue to see its settings.",
         ["Settings_Scale"] = "Scale",
+        ["Settings_CleanImage"] = "Clean image",
+        ["Settings_CleanImageTip"] = "Runs the image through VSR to remove compression artifacts. At 1x it can be turned off to add frames only: faster, and the image is left untouched. With the other scales it is always on.",
         ["Settings_WidthTip"] = "Width",
         ["Settings_HeightTip"] = "Height",
         ["Settings_Times"] = "×",
@@ -91,7 +93,7 @@ internal static partial class Strings
         ["Msg_OutputNameEmpty"] = "Enter the output file name.",
         ["Msg_OutputNameInvalid"] = "The name cannot contain \\ / : * ? \" < > |",
         ["Msg_ExactInvalid"] = "Width and height must be whole numbers greater than zero.",
-        ["Msg_NoUpscaleNeedsFps"] = "Without upscaling, frames must be added (60 or 120 fps).",
+        ["Msg_NoUpscaleNeedsFps"] = "Without cleaning the image, frames must be added (60 or 120 fps).",
         ["Msg_H264TooBig"] = "H.264 supports up to 4096 pixels per side.",
         ["Msg_AlphaWarning"] = "Transparency is lost: the background becomes white in JPG.",
         ["Msg_FluidityWarning"] = "Smoothness warning: more than 10% of the interpolated frames were repeated.",
@@ -105,7 +107,7 @@ internal static partial class Strings
 
         // Options and labels
         ["Option_Exact"] = "Exact",
-        ["Option_NoScale"] = "No scaling",
+        ["Option_NoScale"] = "No clean-up",
         ["Option_Factor"] = "{0:0.#}x",
         ["Option_OriginalFps"] = "Original",
         ["Option_SameFormat"] = "Same",

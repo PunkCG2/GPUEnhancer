@@ -58,6 +58,13 @@
                             </ListBox.ItemsPanel>
                         </ListBox>
 
+                        <!-- Clean image: only 1x of a video can untick it. Other choices and images always clean. -->
+                        <CheckBox Margin="0,6,0,0" IsChecked="{Binding Selected.CleanImage, Mode=TwoWay}"
+                                  IsEnabled="{Binding Selected.IsCleanImageEditable, FallbackValue=False}"
+                                  Content="{Binding Path=[Settings_CleanImage], Mode=OneWay, Source={x:Static loc:Loc.Source}}"
+                                  ToolTip="{Binding Path=[Settings_CleanImageTip], Mode=OneWay, Source={x:Static loc:Loc.Source}}"
+                                  ToolTipService.ShowOnDisabled="True"/>
+
                         <!-- Exact size: only with "Exacto". Inputs and presets share one line. -->
                         <WrapPanel Margin="0,6,0,0" Visibility="{Binding Selected.IsExactScale, Converter={StaticResource BoolToVisibility}}">
                             <TextBox Width="64" MinWidth="0" Padding="6,3" Margin="0,0,0,4" Text="{Binding Selected.ExactWidthText, UpdateSourceTrigger=PropertyChanged}"

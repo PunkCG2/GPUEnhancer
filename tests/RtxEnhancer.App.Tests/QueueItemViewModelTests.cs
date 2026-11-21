@@ -195,8 +195,11 @@ public sealed class QueueItemViewModelTests
         Assert.False(Pick.ScaleFactor(item, 2).IsEnabled);
         Assert.Equal("Driver sin VSR.", Pick.ScaleFactor(item, 2).DisabledReason);
         Assert.False(Pick.ScaleOf(item, ScaleKind.Exact).IsEnabled);
-        item.SelectedFps = Pick.Fps(item, 60); // "Sin escalar" needs added frames, not VSR
-        Assert.True(Pick.ScaleOf(item, ScaleKind.None).IsEnabled);
+        item.SelectedFps = Pick.Fps(item, 60); // "Sin limpiar" needs added frames, not VSR
+        item.SelectedScale = Pick.ScaleFactor(item, 1);
+        item.CleanImage = false;
+        Assert.False(Pick.ScaleFactor(item, 1).IsEnabled);
+        Assert.True(item.IsValid);
     }
 
     [Fact]
@@ -324,14 +327,15 @@ public sealed class QueueItemViewModelTests
         await using var queue = await Harness.ReadyAsync(fake);
         var item = await Harness.AddAsync(queue, Samples.Clip);
 
-        var none = Pick.ScaleOf(item, ScaleKind.None);
-        Assert.True(none.IsVisible);
-        Assert.False(none.IsEnabled);
-        Assert.NotNull(none.DisabledReason);
+        // Unticked 1x adds frames only, so the row needs a target fps.
+        item.SelectedScale = Pick.ScaleFactor(item, 1);
+        item.CleanImage = false;
+        Assert.False(item.IsValid);
+        Assert.NotNull(item.InvalidReason);
 
         item.SelectedFps = Pick.Fps(item, 60);
 
-        Assert.True(none.IsEnabled);
+        Assert.True(item.IsValid);
     }
 
     [Fact]
@@ -341,12 +345,16 @@ public sealed class QueueItemViewModelTests
         await using var queue = await Harness.ReadyAsync(fake);
         var item = await Harness.AddAsync(queue, Samples.Clip);
         item.SelectedFps = Pick.Fps(item, 60);
-        item.SelectedScale = Pick.ScaleOf(item, ScaleKind.None);
+        item.SelectedScale = Pick.ScaleFactor(item, 1);
+        item.CleanImage = false;
 
         item.SelectedFps = Pick.Fps(item, null);
 
-        Assert.Equal(ScaleKind.Factor, item.SelectedScale.Value.Kind);
-        Assert.Equal(2, item.SelectedScale.Value.Factor);
+        // Without added frames there is nothing left to do: the image is cleaned again, and 1x stays.
+        Assert.Equal(1, item.SelectedScale.Value.Factor);
+        Assert.True(item.CleanImage);
+        Assert.True(item.IsCleanImageEditable);
+        Assert.True(item.IsValid);
     }
 
     [Fact]
@@ -356,7 +364,8 @@ public sealed class QueueItemViewModelTests
         await using var queue = await Harness.ReadyAsync(fake);
         var item = await Harness.AddAsync(queue, Samples.Clip);
         item.SelectedFps = Pick.Fps(item, 60);
-        item.SelectedScale = Pick.ScaleOf(item, ScaleKind.None);
+        item.SelectedScale = Pick.ScaleFactor(item, 1);
+        item.CleanImage = false;
 
         Assert.False(item.IsQualityEnabled);
         Assert.Equal("Salida: 1280×720", item.OutputSizeText);
@@ -380,8 +389,111 @@ public sealed class QueueItemViewModelTests
         clip.SelectedFps = Pick.Fps(clip, 60);
         Assert.Equal("2x · 60 fps", clip.SummaryText);
         clip.SelectedFps = Pick.Fps(clip, 120);
-        clip.SelectedScale = Pick.ScaleOf(clip, ScaleKind.None);
+        clip.SelectedScale = Pick.ScaleFactor(clip, 1);
+        clip.CleanImage = false;
         Assert.Equal("120 fps", clip.SummaryText);
+    }
+
+    // ---------- Clean image (1x of a video) ----------
+
+    [Fact]
+    public async Task Scale_options_have_no_none_choice()
+    {
+        var fake = Samples.NewFake();
+        await using var queue = await Harness.ReadyAsync(fake);
+
+        var item = await Harness.AddAsync(queue, Samples.Clip);
+
+        Assert.DoesNotContain(item.ScaleOptions, o => o.Value.Kind == ScaleKind.None);
+    }
+
+    [Fact]
+    public async Task Clean_image_default_ticked()
+    {
+        var fake = Samples.NewFake();
+        await using var queue = await Harness.ReadyAsync(fake);
+
+        var item = await Harness.AddAsync(queue, Samples.Clip);
+
+        Assert.True(item.CleanImage);
+    }
+
+    [Fact]
+    public async Task Clean_image_editable_only_at_1x_of_a_video()
+    {
+        var fake = Samples.NewFake();
+        await using var queue = await Harness.ReadyAsync(fake);
+        var clip = await Harness.AddAsync(queue, Samples.Clip);
+
+        Assert.False(clip.IsCleanImageEditable); // 2x by default
+        clip.SelectedScale = Pick.ScaleFactor(clip, 1);
+        Assert.True(clip.IsCleanImageEditable);
+        clip.SelectedScale = Pick.ScaleFactor(clip, 2);
+        Assert.False(clip.IsCleanImageEditable);
+        clip.SelectedScale = Pick.ScaleOf(clip, ScaleKind.Exact);
+        Assert.False(clip.IsCleanImageEditable);
+    }
+
+    [Fact]
+    public async Task Clean_image_never_editable_for_an_image()
+    {
+        var fake = Samples.NewFake();
+        await using var queue = await Harness.ReadyAsync(fake);
+        var photo = await Harness.AddAsync(queue, Samples.Photo);
+
+        Assert.False(photo.IsCleanImageEditable);
+        photo.SelectedScale = Pick.ScaleFactor(photo, 1);
+        Assert.False(photo.IsCleanImageEditable);
+        Assert.True(photo.CleanImage);
+    }
+
+    [Fact]
+    public async Task Clean_image_false_changes_nothing_at_2x_or_on_an_image()
+    {
+        var fake = Samples.NewFake();
+        await using var queue = await Harness.ReadyAsync(fake);
+        var photo = await Harness.AddAsync(queue, Samples.Photo);
+        var clip = await Harness.AddAsync(queue, Samples.Clip);
+
+        photo.CleanImage = false;
+        clip.CleanImage = false;
+
+        Assert.True(photo.CleanImage);
+        Assert.True(clip.CleanImage);
+        Assert.Equal(2, clip.SelectedScale.Value.Factor);
+        Assert.Equal("Salida: 3840×2160", photo.OutputSizeText);
+        Assert.Equal("Salida: 2560×1440", clip.OutputSizeText);
+    }
+
+    [Fact]
+    public async Task Clean_image_unticked_at_1x_keeps_the_choice_when_leaving_1x()
+    {
+        var fake = Samples.NewFake();
+        await using var queue = await Harness.ReadyAsync(fake);
+        var clip = await Harness.AddAsync(queue, Samples.Clip);
+        clip.SelectedScale = Pick.ScaleFactor(clip, 1);
+        clip.CleanImage = false;
+
+        clip.SelectedScale = Pick.ScaleFactor(clip, 2);
+
+        Assert.True(clip.CleanImage);
+        Assert.Equal("Salida: 2560×1440", clip.OutputSizeText);
+
+        clip.SelectedScale = Pick.ScaleFactor(clip, 1);
+
+        Assert.False(clip.CleanImage);
+    }
+
+    [Fact]
+    public async Task Clean_image_unticked_at_1x_summary_says_no_clean_up()
+    {
+        var fake = Samples.NewFake();
+        await using var queue = await Harness.ReadyAsync(fake);
+        var clip = await Harness.AddAsync(queue, Samples.Clip);
+        clip.SelectedScale = Pick.ScaleFactor(clip, 1);
+        clip.CleanImage = false;
+
+        Assert.Equal("Sin limpiar", clip.SummaryText);
     }
 
     // ---------- FPS, codec, format ----------

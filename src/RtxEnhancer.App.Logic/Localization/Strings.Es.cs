@@ -47,6 +47,8 @@ internal static partial class Strings
         ["Settings_Title"] = "Ajustes",
         ["Settings_NoSelectionHint"] = "Selecciona un archivo de la cola para ver sus ajustes.",
         ["Settings_Scale"] = "Escala",
+        ["Settings_CleanImage"] = "Limpiar imagen",
+        ["Settings_CleanImageTip"] = "Pasa la imagen por VSR para quitar artefactos de compresión. Con 1x se puede desactivar para añadir solo fotogramas, más rápido y sin tocar la imagen. Con las demás escalas siempre está activo.",
         ["Settings_WidthTip"] = "Ancho",
         ["Settings_HeightTip"] = "Alto",
         ["Settings_Times"] = "×",
@@ -91,7 +93,7 @@ internal static partial class Strings
         ["Msg_OutputNameEmpty"] = "Indica el nombre del archivo de salida.",
         ["Msg_OutputNameInvalid"] = "El nombre no puede contener \\ / : * ? \" < > |",
         ["Msg_ExactInvalid"] = "Ancho y alto deben ser números enteros mayores que cero.",
-        ["Msg_NoUpscaleNeedsFps"] = "Sin escalar requiere añadir fotogramas (60 o 120 fps).",
+        ["Msg_NoUpscaleNeedsFps"] = "Sin limpiar la imagen hay que añadir fotogramas (60 o 120 fps).",
         ["Msg_H264TooBig"] = "H.264 admite hasta 4096 píxeles por lado.",
         ["Msg_AlphaWarning"] = "La transparencia se pierde: el fondo pasa a blanco en JPG.",
         ["Msg_FluidityWarning"] = "Aviso de fluidez: más del 10 % de los fotogramas interpolados se repitieron.",
@@ -105,7 +107,7 @@ internal static partial class Strings
 
         // Options and labels
         ["Option_Exact"] = "Exacto",
-        ["Option_NoScale"] = "Sin escalar",
+        ["Option_NoScale"] = "Sin limpiar",
         ["Option_Factor"] = "{0:0.#}x",
         ["Option_OriginalFps"] = "Original",
         ["Option_SameFormat"] = "Igual",

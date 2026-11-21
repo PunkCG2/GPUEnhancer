@@ -107,7 +107,7 @@ internal static class SelfTest
             QueueItemViewModel source = rows[0];
             queue.Selected = source;
 
-            // The frame rate first: "Sin escalar" is only enabled when frames are added.
+            // The frame rate first: unticked 1x is only enabled when frames are added.
             if (kind == MediaKind.Video && options.Fps is { } fps)
             {
                 OptionViewModel<int?> fpsOption = source.FpsOptions.Single(o => o.Value == fps);
@@ -125,6 +125,8 @@ internal static class SelfTest
                 return false;
             }
             source.SelectedScale = scale;
+            // "none" is 1x with "Limpiar imagen" unticked. The row ignores it for an image or another scale.
+            source.CleanImage = options.Scale != "none";
 
             if (rows.Length > 1 && queue.ApplyToAllCommand.CanExecute(null))
             {
@@ -138,11 +140,11 @@ internal static class SelfTest
         out string? error)
     {
         error = null;
-        OptionViewModel<ScaleChoice> option = scale == "none"
-            ? row.ScaleOptions.Single(o => o.Value.Kind == ScaleKind.None)
-            : row.ScaleOptions.Single(o => o.Value.Kind == ScaleKind.Factor
-                                           && o.Value.Factor == double.Parse(scale, CultureInfo.InvariantCulture));
-        if (!option.IsEnabled)
+        // "none" is 1x. Unticked, it does not use VSR, so a missing VSR does not block it.
+        bool unticked = scale == "none";
+        OptionViewModel<ScaleChoice> option = row.ScaleOptions.Single(o => o.Value.Kind == ScaleKind.Factor
+            && o.Value.Factor == (unticked ? 1 : double.Parse(scale, CultureInfo.InvariantCulture)));
+        if (!unticked && !option.IsEnabled)
         {
             error = option.DisabledReason ?? localizer["Msg_SelfScaleUnavailable"];
             return null;

@@ -17,6 +17,7 @@ public sealed partial class QueueItemViewModel
         _state = QueueItemState.Queued;
         ClearError();
         _selectedScale = _scale2x;
+        _cleanImage = true;
         _selectedQuality = _qualityDefault;
         _selectedFps = _fpsOriginal;
         _selectedCodec = _codecHevc;
@@ -118,10 +119,16 @@ public sealed partial class QueueItemViewModel
         return _host.Startup.FrucAvailable ? null : _host.Startup.FrucReason ?? L["Msg_FrucUnavailable"];
     }
 
+    // True for the only choice where "Limpiar imagen" can be changed: 1x of a video.
+    private bool CleanImageApplies => IsVideo && _selectedScale.Value is { Kind: ScaleKind.Factor, Factor: 1 };
+
+    // The scale the engine gets. Unticked 1x of a video means no VSR (ScaleKind.None); otherwise the selected scale.
+    private ScaleChoice EffectiveScale() =>
+        CleanImageApplies && !_cleanImage ? new ScaleChoice(ScaleKind.None) : _selectedScale.Value;
+
     private void RefreshScaleOptions()
     {
         string? vsrBlock = VsrBlock();
-        bool video = IsVideo;
         foreach (var option in ScaleOptions)
         {
             switch (option.Value.Kind)
@@ -147,11 +154,6 @@ public sealed partial class QueueItemViewModel
 
                 case ScaleKind.Exact:
                     option.Update(vsrBlock is null, vsrBlock, visible: true);
-                    break;
-
-                case ScaleKind.None:
-                    bool needsFps = _selectedFps.Value is null;
-                    option.Update(!needsFps, needsFps ? L["Msg_NoUpscaleNeedsFps"] : null, visible: video);
                     break;
             }
         }
@@ -201,7 +203,7 @@ public sealed partial class QueueItemViewModel
             return;
         }
 
-        if (!_selectedScale.IsEnabled)
+        if (EffectiveScale().Kind != ScaleKind.None && !_selectedScale.IsEnabled)
         {
             _outputSizeText = _selectedScale.DisabledReason ?? L["Msg_ExactInvalid"];
             _outputSizeIsError = true;
@@ -288,7 +290,7 @@ public sealed partial class QueueItemViewModel
     {
         if (_selectedScale.Value.Kind != ScaleKind.Exact)
         {
-            return _selectedScale.Value;
+            return EffectiveScale();
         }
         if (!TryParsePositive(_exactWidthText, out int width) || !TryParsePositive(_exactHeightText, out int height))
         {
@@ -300,7 +302,7 @@ public sealed partial class QueueItemViewModel
     // Why an action on the options cannot be done now, or null.
     private string? OptionsBlockReason()
     {
-        if (!_selectedScale.IsEnabled)
+        if (EffectiveScale().Kind != ScaleKind.None && !_selectedScale.IsEnabled)
         {
             return _selectedScale.DisabledReason ?? L["Msg_ExactInvalid"];
         }
@@ -308,7 +310,7 @@ public sealed partial class QueueItemViewModel
         {
             return _outputSizeText;
         }
-        if (_selectedFps.Value is null && _selectedScale.Value.Kind == ScaleKind.None)
+        if (_selectedFps.Value is null && EffectiveScale().Kind == ScaleKind.None)
         {
             return L["Msg_NoUpscaleNeedsFps"];
         }
@@ -452,10 +454,11 @@ public sealed partial class QueueItemViewModel
             return string.Empty;
         }
         var parts = new List<string>();
-        switch (_selectedScale.Value.Kind)
+        var scale = EffectiveScale();
+        switch (scale.Kind)
         {
             case ScaleKind.Factor:
-                parts.Add(L.Format("Option_Factor", _selectedScale.Value.Factor));
+                parts.Add(L.Format("Option_Factor", scale.Factor));
                 break;
             case ScaleKind.Exact:
                 if (CurrentScaleChoice() is { } exact)

@@ -323,7 +323,8 @@ public sealed class QueueViewModelTests
         await using var queue = await Harness.ReadyAsync(fake);
         var source = await Harness.AddAsync(queue, Samples.Clip);
         source.SelectedFps = Pick.Fps(source, 60);
-        source.SelectedScale = Pick.ScaleOf(source, ScaleKind.None);
+        source.SelectedScale = Pick.ScaleFactor(source, 1);
+        source.CleanImage = false;
         var target = await Harness.AddAsync(queue, Samples.Clip60);
 
         queue.Selected = source;
@@ -331,7 +332,8 @@ public sealed class QueueViewModelTests
 
         Assert.Null(target.SelectedFps.Value);
         Assert.Equal(ScaleKind.Factor, target.SelectedScale.Value.Kind);
-        Assert.Equal(2, target.SelectedScale.Value.Factor);
+        Assert.Equal(1, target.SelectedScale.Value.Factor);
+        Assert.True(target.CleanImage);
         Assert.True(target.AdjustedNotice);
         Assert.True(target.IsValid);
     }
@@ -536,7 +538,8 @@ public sealed class QueueViewModelTests
         await using var queue = await Harness.ReadyAsync(fake);
         var item = await Harness.AddAsync(queue, Samples.Clip);
         item.SelectedFps = Pick.Fps(item, 60);
-        item.SelectedScale = Pick.ScaleOf(item, ScaleKind.None);
+        item.SelectedScale = Pick.ScaleFactor(item, 1);
+        item.CleanImage = false;
         item.SelectedCodec = Pick.Codec(item, CodecChoice.H264);
 
         queue.ProcessCommand.Execute(null);
@@ -549,6 +552,82 @@ public sealed class QueueViewModelTests
         Assert.StartsWith(@"C:\Usuario\Videos\RTX Enhancer\Video\", request.OutputPath);
         fake.ProcessCalls[0].Complete(new ProcessResult(request.OutputPath, 1280, 720, TimeSpan.Zero, 10, 0, []));
         await Wait.UntilAsync(() => !queue.IsBusy, "fin del lote");
+    }
+
+    [Fact]
+    public async Task Process_request_1x_ticked_runs_vsr()
+    {
+        var fake = Samples.NewFake();
+        await using var queue = await Harness.ReadyAsync(fake);
+        var item = await Harness.AddAsync(queue, Samples.Clip);
+        item.SelectedFps = Pick.Fps(item, 60);
+        item.SelectedScale = Pick.ScaleFactor(item, 1);
+
+        queue.ProcessCommand.Execute(null);
+        await Wait.UntilAsync(() => fake.ProcessCalls.Count == 1, "proceso");
+
+        var request = fake.ProcessCalls[0].Request;
+        Assert.Equal(ScaleKind.Factor, request.Scale.Kind);
+        Assert.Equal(1, request.Scale.Factor);
+        fake.ProcessCalls[0].Complete(new ProcessResult(request.OutputPath, 1280, 720, TimeSpan.Zero, 10, 0, []));
+        await Wait.UntilAsync(() => !queue.IsBusy, "fin del lote");
+    }
+
+    [Fact]
+    public async Task Process_request_1x_unticked_without_fps_is_blocked()
+    {
+        var fake = Samples.NewFake();
+        await using var queue = await Harness.ReadyAsync(fake);
+        var item = await Harness.AddAsync(queue, Samples.Clip);
+        item.SelectedScale = Pick.ScaleFactor(item, 1);
+        item.CleanImage = false;
+
+        Assert.False(item.IsValid);
+        Assert.False(queue.CanProcess);
+    }
+
+    [Fact]
+    public async Task Process_request_unticked_then_2x_runs_2x()
+    {
+        var fake = Samples.NewFake();
+        await using var queue = await Harness.ReadyAsync(fake);
+        var item = await Harness.AddAsync(queue, Samples.Clip);
+        item.SelectedFps = Pick.Fps(item, 60);
+        item.SelectedScale = Pick.ScaleFactor(item, 1);
+        item.CleanImage = false;
+        item.SelectedScale = Pick.ScaleFactor(item, 2);
+
+        Assert.True(item.CleanImage);
+
+        queue.ProcessCommand.Execute(null);
+        await Wait.UntilAsync(() => fake.ProcessCalls.Count == 1, "proceso");
+
+        var request = fake.ProcessCalls[0].Request;
+        Assert.Equal(ScaleKind.Factor, request.Scale.Kind);
+        Assert.Equal(2, request.Scale.Factor);
+        fake.ProcessCalls[0].Complete(new ProcessResult(request.OutputPath, 2560, 1440, TimeSpan.Zero, 10, 0, []));
+        await Wait.UntilAsync(() => !queue.IsBusy, "fin del lote");
+    }
+
+    [Fact]
+    public async Task Apply_copies_clean_image()
+    {
+        var fake = Samples.NewFake();
+        await using var queue = await Harness.ReadyAsync(fake);
+        var source = await Harness.AddAsync(queue, Samples.Clip);
+        source.SelectedFps = Pick.Fps(source, 60);
+        source.SelectedScale = Pick.ScaleFactor(source, 1);
+        source.CleanImage = false;
+        var target = await Harness.AddAsync(queue, Samples.Short);
+        target.SelectedScale = Pick.ScaleFactor(target, 1);
+        Assert.True(target.CleanImage);
+
+        queue.Selected = source;
+        queue.ApplyToAllCommand.Execute(null);
+
+        Assert.False(target.CleanImage);
+        Assert.Equal(1, target.SelectedScale.Value.Factor);
+        Assert.True(target.IsValid);
     }
 
     [Fact]

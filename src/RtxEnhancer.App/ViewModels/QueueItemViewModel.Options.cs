@@ -32,6 +32,42 @@ public sealed partial class QueueItemViewModel
 
     public bool IsExactScale => _selectedScale.Value.Kind == ScaleKind.Exact;
 
+    // "Limpiar imagen": VSR cleans the frames of a video at 1x. Unticked, the frames are not touched and only the
+    // FPS is added. Only 1x of a video can change it; every other choice always cleans.
+    public bool CleanImage
+    {
+        get
+        {
+            lock (_host.Gate)
+            {
+                return !IsCleanImageEditable || _cleanImage;
+            }
+        }
+        set
+        {
+            lock (_host.Gate)
+            {
+                if (!IsCleanImageEditable || _cleanImage == value)
+                {
+                    return;
+                }
+                _cleanImage = value;
+                OptionChanged(affectsPreview: true);
+            }
+        }
+    }
+
+    public bool IsCleanImageEditable
+    {
+        get
+        {
+            lock (_host.Gate)
+            {
+                return IsEditable && CleanImageApplies;
+            }
+        }
+    }
+
     public string ExactWidthText
     {
         get => _exactWidthText;
@@ -100,7 +136,7 @@ public sealed partial class QueueItemViewModel
         }
     }
 
-    public bool IsQualityEnabled => _selectedScale.Value.Kind != ScaleKind.None;
+    public bool IsQualityEnabled => EffectiveScale().Kind != ScaleKind.None;
 
     public IReadOnlyList<OptionViewModel<int?>> FpsOptions { get; }
 
@@ -116,10 +152,10 @@ public sealed partial class QueueItemViewModel
                     return;
                 }
                 _selectedFps = value;
-                // "Sin escalar" only makes sense when frames are added; without them it reverts to 2x.
-                if (value.Value is null && _selectedScale.Value.Kind == ScaleKind.None)
+                // Unticked 1x only makes sense when frames are added; without them the image is cleaned again.
+                if (value.Value is null && EffectiveScale().Kind == ScaleKind.None)
                 {
-                    _selectedScale = _scale2x;
+                    _cleanImage = true;
                 }
                 OptionChanged(affectsPreview: true);
             }
