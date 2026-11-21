@@ -61,6 +61,7 @@ public sealed class QueueViewModel : ObservableObject, IAsyncDisposable
         _shell = shell;
         _localizer = localizer;
         _host = new QueueHost(service, CapturedContext, previewDebounce, localizer);
+        _host.GenerativeChanged = OnGenerativeChanged;
         _items = new ObservedList<QueueItemViewModel>(Dispatch);
 
         AppSettings saved = settings.Load();
@@ -734,6 +735,8 @@ public sealed class QueueViewModel : ObservableObject, IAsyncDisposable
                 // failure is null only when the row has no text of its own: the row then shows the unknown error.
                 row.FailProcessing(failure, detail);
                 _runFailed++;
+                // The failure may be a model that cannot be opened: the generative method is asked about again.
+                _host.RecheckGenerative();
             }
             RaiseBatchProgress();
             Refresh();
@@ -985,6 +988,17 @@ public sealed class QueueViewModel : ObservableObject, IAsyncDisposable
         {
             item.RefreshState();
         }
+    }
+
+    // Caller holds the gate. The generative method stopped being usable (or came back): every row reads it again, and a
+    // row that had it selected goes back to VSR with the notice of "Aplicar a todos".
+    private void OnGenerativeChanged()
+    {
+        foreach (QueueItemViewModel item in _items)
+        {
+            item.GenerativeChanged();
+        }
+        RefreshAll();
     }
 
     private void RaiseBatchProgress()

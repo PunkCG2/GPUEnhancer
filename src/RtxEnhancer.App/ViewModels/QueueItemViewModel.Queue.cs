@@ -64,6 +64,22 @@ public sealed partial class QueueItemViewModel
     // Caller holds the gate.
     internal void RefreshState() => Refresh();
 
+    // Caller holds the gate. The generative method changed: the options are read again. A row that had it selected goes
+    // back to VSR with the notice of "Aplicar a todos" (the same as ApplySettingsFrom does). A row being processed keeps
+    // its request as it is, and a finished row keeps showing the method its file was made with.
+    internal void GenerativeChanged()
+    {
+        Refresh();
+        if (_state is QueueItemState.Processing or QueueItemState.Done
+            || _selectedMethod.Value != MethodChoice.Generative || _methodGenerative.IsEnabled)
+        {
+            return;
+        }
+        _selectedMethod = _methodVsr;
+        _adjustedNotice = true;
+        Refresh();
+    }
+
     // Caller holds the gate. Starts the automatic preview of the selected image when it has none: a preview asked
     // for while the GPU was still being detected was blocked, and nothing else asks again.
     internal void ResumeImagePreview()

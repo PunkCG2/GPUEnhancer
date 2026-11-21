@@ -381,6 +381,15 @@ public sealed class EnhancerService : IEnhancerService
             result.InterpolatedFrames, result.RepeatedFrames, notices);
     }
 
+    // ---------- Generative status ----------
+
+    // Only files and the remembered open failure are looked at: the core is not used and the model is not opened.
+    public (bool Available, string? Reason) GenerativeStatus()
+    {
+        bool available = Engine.GenerativeUpscaler.IsAvailable(ModelDirectory, out string reason);
+        return (available, available ? null : reason);
+    }
+
     // ---------- Preview ----------
 
     public async Task<PreviewResult> PreviewAsync(JobRequest request, TimeSpan cursor, CancellationToken cancel)

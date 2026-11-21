@@ -16,6 +16,14 @@ public sealed class FakeEnhancerService : IEnhancerService
 
     public Exception? InitializeException { get; set; }
 
+    // What GenerativeStatus reports now. A test changes it to model a generative model that stopped working.
+    public bool GenerativeAvailable { get; set; } = true;
+
+    public string? GenerativeReason { get; set; }
+
+    public (bool Available, string? Reason) GenerativeStatus() =>
+        (GenerativeAvailable, GenerativeAvailable ? null : GenerativeReason);
+
     // Medios que ProbeAsync devuelve, por ruta. Cualquier otra ruta lanza ServiceException.
     public Dictionary<string, MediaInfo> Files { get; } = new(StringComparer.OrdinalIgnoreCase);
 

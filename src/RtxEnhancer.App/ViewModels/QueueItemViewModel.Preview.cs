@@ -198,6 +198,8 @@ public sealed partial class QueueItemViewModel
                 {
                     SetProperty(ref _previewErrorText, ex.Message, nameof(PreviewErrorText));
                 }
+                // The failure may be a generative model that cannot be opened: the method is asked about again.
+                _host.RecheckGenerative();
             }
         }
         finally

@@ -12,4 +12,7 @@ public interface IEnhancerService : IAsyncDisposable
     string SuggestOutputName(JobRequest request);
     Task<ProcessResult> ProcessAsync(JobRequest request, IProgress<ProgressInfo> progress, CancellationToken cancel);
     Task<PreviewResult> PreviewAsync(JobRequest request, TimeSpan cursor, CancellationToken cancel);
+    // Whether the generative method can be used now, and why not. Asked again after a failed job or preview, since a
+    // model that cannot be opened is only known then.
+    (bool Available, string? Reason) GenerativeStatus();
 }

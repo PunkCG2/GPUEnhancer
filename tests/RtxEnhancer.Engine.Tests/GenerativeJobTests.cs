@@ -68,7 +68,8 @@ public sealed class GenerativeJobTests : IDisposable
             _media.OpaquePng, output, new ScaleRequest.Factor(2), 4,
             Method: UpscaleMethod.Generative, ModelDirectory: _emptyFolder)));
 
-        Assert.Equal(EngineText.Format("Err_GenerativeModelMissing", _emptyFolder), ex.Message);
+        Assert.Equal(EngineText.Format("Err_GenerativeComponentMissing",
+            Path.GetFullPath(Path.Combine(_emptyFolder, GenerativeUpscaler.ModelFileName))), ex.Message);
         Assert.False(File.Exists(output));
     }
 
@@ -112,7 +113,8 @@ public sealed class GenerativeJobTests : IDisposable
         var ex = Assert.Throws<EngineException>(() => pipeline.Run(new VideoJob(_video.Basic, output,
             new ScaleRequest.Factor(2), 4, Method: UpscaleMethod.Generative, ModelDirectory: _emptyFolder)));
 
-        Assert.Equal(EngineText.Format("Err_GenerativeModelMissing", _emptyFolder), ex.Message);
+        Assert.Equal(EngineText.Format("Err_GenerativeComponentMissing",
+            Path.GetFullPath(Path.Combine(_emptyFolder, GenerativeUpscaler.ModelFileName))), ex.Message);
         Assert.Empty(pipeline.LastRunProcessIds);
         Assert.False(File.Exists(output));
     }

@@ -337,6 +337,31 @@ public sealed class QueueViewModelTests
     }
 
     [Fact]
+    public async Task Failed_job_with_generative_unusable_moves_row_to_vsr_and_disables_it()
+    {
+        var fake = Samples.NewFake();
+        await using var queue = await Harness.ReadyAsync(fake);
+        var row = await Harness.AddAsync(queue, Samples.Clip);
+        row.SelectedMethod = Pick.Method(row, MethodChoice.Generative);
+        queue.ProcessCommand.Execute(null);
+        await Wait.UntilAsync(() => fake.ProcessCalls.Count == 1, "proceso");
+
+        // The model cannot be opened now: the job fails and the status reports it.
+        fake.GenerativeAvailable = false;
+        fake.GenerativeReason = "El modelo generativo no se puede abrir: archivo dañado";
+        fake.ProcessCalls[0].Fail(new ServiceException("El escalado generativo falló:"));
+        await Wait.UntilAsync(() => !queue.IsBusy, "fin del lote");
+
+        Assert.Equal(QueueItemState.Failed, row.State);
+        Assert.Equal(MethodChoice.Vsr, row.SelectedMethod.Value);
+        Assert.True(row.AdjustedNotice);
+        var generative = Pick.Method(row, MethodChoice.Generative);
+        Assert.False(generative.IsEnabled);
+        Assert.Contains("archivo dañado", generative.DisabledReason);
+        Assert.Equal(queue.Localizer.Format("Msg_GenerativeUnavailable", fake.GenerativeReason), generative.DisabledReason);
+    }
+
+    [Fact]
     public async Task Apply_adapts_no_upscale()
     {
         var fake = Samples.NewFake();

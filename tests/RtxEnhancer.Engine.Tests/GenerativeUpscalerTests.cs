@@ -88,7 +88,29 @@ public sealed class GenerativeUpscalerTests : IDisposable
         var ex = Assert.Throws<EngineException>(() =>
             GenerativeUpscaler.Create(_emptyFolder, 64, 48, 256, 192, PixelFormat.Rgba8, default));
 
-        Assert.Equal(EngineText.Format("Err_GenerativeModelMissing", _emptyFolder), ex.Message);
+        // The first missing file of the list is the model itself.
+        Assert.Equal(EngineText.Format("Err_GenerativeComponentMissing",
+            Path.GetFullPath(Path.Combine(_emptyFolder, GenerativeUpscaler.ModelFileName))), ex.Message);
+    }
+
+    [Fact]
+    public void Damaged_model_throws_then_is_reported_unavailable()
+    {
+        // The real .data file and an .onnx that is not a model: the session cannot be created.
+        string damaged = Path.Combine(_emptyFolder, "damaged");
+        Directory.CreateDirectory(damaged);
+        File.Copy(Path.Combine(Model, GenerativeUpscaler.ModelDataFileName),
+            Path.Combine(damaged, GenerativeUpscaler.ModelDataFileName));
+        var junk = new byte[10];
+        Random.Shared.NextBytes(junk);
+        File.WriteAllBytes(Path.Combine(damaged, GenerativeUpscaler.ModelFileName), junk);
+
+        Assert.Throws<EngineException>(() =>
+            GenerativeUpscaler.Create(damaged, 64, 48, 256, 192, PixelFormat.Rgba8, default));
+
+        bool available = GenerativeUpscaler.IsAvailable(damaged, out string reason);
+        Assert.False(available);
+        Assert.StartsWith(EngineText.Format("Err_GenerativeUnusable", string.Empty).TrimEnd(), reason);
     }
 
     [Fact]

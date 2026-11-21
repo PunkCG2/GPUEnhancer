@@ -29,6 +29,26 @@ internal sealed class QueueHost(IEnhancerService service, SynchronizationContext
 
     public bool Disposed { get; set; }
 
+    // Raised (caller holds Gate) when RecheckGenerative finds that the generative method changed. The queue refreshes its rows.
+    public Action? GenerativeChanged { get; set; }
+
+    // Caller holds Gate. Asks the service again whether the generative method can be used, and updates Startup when
+    // that changed. A failed job or preview calls this, since a model that cannot be opened is only known then.
+    public void RecheckGenerative()
+    {
+        if (Startup is not { } startup)
+        {
+            return;
+        }
+        (bool available, string? reason) = Service.GenerativeStatus();
+        if (available == startup.GenerativeAvailable && reason == startup.GenerativeReason)
+        {
+            return;
+        }
+        Startup = startup with { GenerativeAvailable = available, GenerativeReason = available ? null : reason };
+        GenerativeChanged?.Invoke();
+    }
+
     // Caller holds Gate.
     public void Track(Task task)
     {

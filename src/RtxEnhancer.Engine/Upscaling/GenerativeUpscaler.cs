@@ -25,19 +25,10 @@ public static class GenerativeUpscaler
     /// <AppContext.BaseDirectory>\models: where the application keeps the model.
     public static string DefaultModelDirectory => Path.Combine(AppContext.BaseDirectory, ModelFolderName);
 
-    /// True when both model files are in the folder. reason is empty when available, otherwise the message to show.
-    public static bool IsAvailable(string modelDirectory, out string reason)
-    {
-        if (File.Exists(Path.Combine(modelDirectory, ModelFileName)) &&
-            File.Exists(Path.Combine(modelDirectory, ModelDataFileName)))
-        {
-            reason = "";
-            return true;
-        }
-
-        reason = EngineText.Format("Err_GenerativeModelMissing", modelDirectory);
-        return false;
-    }
+    /// True when the model and the libraries are in place and the model has not failed to open. reason is empty when
+    /// available, otherwise the message to show.
+    public static bool IsAvailable(string modelDirectory, out string reason) =>
+        GenerativeComponents.Check(modelDirectory, AppContext.BaseDirectory, out reason);
 
     /// Throws EngineException when a frame of this size is too large for the model.
     internal static void CheckInputSize(int inWidth, int inHeight)
@@ -89,6 +80,8 @@ public static class GenerativeUpscaler
             }
             catch (OnnxRuntimeException ex)
             {
+                // Remembered, so that IsAvailable reports the model as unusable from now on.
+                GenerativeComponents.ReportOpenFailure(modelDirectory, ex.Message);
                 throw EngineException.WithDetail("Err_GenerativeFailed", ex.Message, " ");
             }
         }
