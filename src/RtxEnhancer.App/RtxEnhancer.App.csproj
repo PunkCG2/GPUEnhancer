@@ -12,15 +12,13 @@
     <ImplicitUsings>enable</ImplicitUsings>
     <!-- Folder with the native build: rtxenh.dll, nvngx_vsr.dll, NvOFFRUC.dll and cudart64_110.dll for this configuration. -->
     <NativeBuildDir>$(MSBuildThisFileDirectory)..\..\build\$(Configuration)\</NativeBuildDir>
-    <!-- Console build: its whole output folder becomes the FRUC worker folder (worker\rtxenh.exe fruc-worker). -->
-    <CliBuildDir>$(MSBuildThisFileDirectory)..\RtxEnhancer.Cli\bin\$(Configuration)\net10.0\win-x64\</CliBuildDir>
+    <!-- Entry point: the FRUC worker is this program started with 'fruc-worker' (see Program.cs). -->
+    <StartupObject>RtxEnhancer.App.Program</StartupObject>
   </PropertyGroup>
 
   <ItemGroup>
     <ProjectReference Include="..\RtxEnhancer.Engine\RtxEnhancer.Engine.csproj" />
     <ProjectReference Include="..\RtxEnhancer.App.Logic\RtxEnhancer.App.Logic.csproj" />
-    <!-- Built before the app, but not referenced: its managed rtxenh.dll would clash with the native rtxenh.dll. -->
-    <ProjectReference Include="..\RtxEnhancer.Cli\RtxEnhancer.Cli.csproj" ReferenceOutputAssembly="false" />
   </ItemGroup>
 
   <!-- Fail early with a clear message when the native core has not been built for this configuration. -->
@@ -54,21 +52,9 @@
              Condition="Exists('$(MSBuildThisFileDirectory)..\..\third_party\realesrgan_model\prepared\real_esrgan_general_x4v3.data')" />
   </ItemGroup>
 
-  <!-- The FRUC worker is the whole console build (its own native\ subfolder and NVIDIA DLLs included). -->
-  <Target Name="StageFrucWorker" AfterTargets="Build">
-    <ItemGroup>
-      <!-- The worker only interpolates: it creates its core without VSR, so the 19 MB VSR library is left out.
-           It also has no use for the generative model and the ONNX Runtime / DirectML libraries. -->
-      <CliBuildFile Include="$(CliBuildDir)**\*" Exclude="$(CliBuildDir)**\nvngx_vsr.dll;$(CliBuildDir)models\**;$(CliBuildDir)onnxruntime*.dll;$(CliBuildDir)onnxruntime*.lib;$(CliBuildDir)DirectML*.dll;$(CliBuildDir)DirectML*.pdb" />
-    </ItemGroup>
-    <Copy SourceFiles="@(CliBuildFile)" DestinationFiles="$(OutDir)worker\%(RecursiveDir)%(Filename)%(Extension)"
-          SkipUnchangedFiles="true" />
-  </Target>
-
-  <!-- Debug files of the DirectML and ONNX Runtime packages: not needed to run, and the .lib only links. The worker
-       folder is copied without deleting, so the same names are removed from it too (left by earlier builds). -->
+  <!-- Debug files of the DirectML and ONNX Runtime packages: not needed to run, and the .lib only links. -->
   <Target Name="RemoveOnnxDebugFiles" AfterTargets="Build">
-    <Delete Files="$(OutDir)DirectML.Debug.dll;$(OutDir)DirectML.Debug.pdb;$(OutDir)DirectML.pdb;$(OutDir)onnxruntime.lib;$(OutDir)worker\DirectML.Debug.dll;$(OutDir)worker\DirectML.Debug.pdb;$(OutDir)worker\DirectML.pdb;$(OutDir)worker\onnxruntime.lib" />
+    <Delete Files="$(OutDir)DirectML.Debug.dll;$(OutDir)DirectML.Debug.pdb;$(OutDir)DirectML.pdb;$(OutDir)onnxruntime.lib" />
   </Target>
 
 </Project>

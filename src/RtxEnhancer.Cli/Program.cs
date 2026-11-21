@@ -36,8 +36,8 @@ internal static class Program
         NativeLibrary.SetDllImportResolver(typeof(ImageIo).Assembly, ResolveNative);
 
         // The worker's stdout carries protocol bytes only, so it skips the console setup below.
-        if (args.Length > 0 && args[0] == "fruc-worker")
-            return RunFrucWorker(args);
+        if (args.Length > 0 && args[0] == FrucWorkerProgram.Argument)
+            return FrucWorkerProgram.Run(args, AppContext.BaseDirectory);
 
         Console.OutputEncoding = new UTF8Encoding(encoderShouldEmitUTF8Identifier: false);
 
@@ -107,43 +107,9 @@ internal static class Program
         return ExitOk;
     }
 
-    // The FRUC lane processes are this same executable started with 'fruc-worker'.
+    // The FRUC lane processes are this same executable started with 'fruc-worker' (see FrucWorkerProgram).
     private static WorkerCommand FrucWorker() =>
-        new(Path.Combine(AppContext.BaseDirectory, "rtxenh.exe"), ["fruc-worker"]);
-
-    // Lane process of the FRUC interpolation: binary protocol on stdin/stdout, diagnostics on stderr only.
-    // 'fruc-worker --probe' creates and destroys one 640x360 instance and exits 0, or exits 1 with the reason.
-    private static int RunFrucWorker(string[] args)
-    {
-        bool probe = args.Length == 2 && args[1] == "--probe";
-        if (args.Length > 1 && !probe)
-        {
-            Console.Error.WriteLine("Error: opción desconocida para fruc-worker: '" + args[1] + "'.");
-            return ExitUsage;
-        }
-
-        try
-        {
-            // A lane only interpolates: skipping VSR saves the ~2.7 s that NGX takes to initialise.
-            using var core = new NativeCore(AppContext.BaseDirectory, enableVsr: false);
-            if (probe)
-            {
-                using IFruc probeInstance = core.CreateFruc(640, 360, PixelFormat.Nv12,
-                    new ColorSpace(ColorMatrix.Bt709, FullRange: false));
-                return ExitOk;
-            }
-
-            using Stream input = Console.OpenStandardInput();
-            using Stream output = Console.OpenStandardOutput();
-            return FrucWorkerHost.Run(input, output,
-                (width, height, format, colorSpace) => core.CreateFruc(width, height, format, colorSpace));
-        }
-        catch (Exception ex)
-        {
-            Console.Error.WriteLine("Error: " + ex.Message);
-            return ExitFailure;
-        }
-    }
+        new(Path.Combine(AppContext.BaseDirectory, "rtxenh.exe"), [FrucWorkerProgram.Argument]);
 
     private static string FindFfmpeg()
     {

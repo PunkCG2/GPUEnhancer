@@ -142,20 +142,20 @@ internal static class TestTools
 {
     public static string Ffmpeg => Engine.FfmpegLocator.Find("ffmpeg.exe");
 
-    // Folder with the built application (RtxEnhancer.exe, rtxenh.dll and the worker folder), copied by the test project.
+    // Folder with the built application (RtxEnhancer.exe, rtxenh.dll and the other files), copied by the test project.
     public static string AppDirectory => Path.Combine(AppContext.BaseDirectory, "app");
 
-    // Worker processes (rtxenh.exe fruc-worker) still running from the application folder.
+    // Worker processes (RtxEnhancer.exe fruc-worker) still running from the application folder.
     public static int WorkerProcessesAlive()
     {
-        string worker = Path.Combine(AppDirectory, "worker") + Path.DirectorySeparatorChar;
+        string appFolder = AppDirectory + Path.DirectorySeparatorChar;
         int count = 0;
-        foreach (Process process in Process.GetProcessesByName("rtxenh"))
+        foreach (Process process in Process.GetProcessesByName("RtxEnhancer"))
         {
             try
             {
                 string? file = process.MainModule?.FileName;
-                if (file is not null && file.StartsWith(worker, StringComparison.OrdinalIgnoreCase))
+                if (file is not null && file.StartsWith(appFolder, StringComparison.OrdinalIgnoreCase))
                 {
                     count++;
                 }

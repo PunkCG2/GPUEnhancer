@@ -11,9 +11,6 @@ namespace RtxEnhancer.App.Services;
 // preview is cancelled and the process waits for the core only as long as the cancelled preview needs to stop.
 public sealed class EnhancerService : IEnhancerService
 {
-    private const string WorkerFolder = "worker";
-    private const string WorkerExe = "rtxenh.exe";
-    private const string WorkerArgument = "fruc-worker";
     private const int PreviewMaxSide = 1920;
     private const int ThumbnailMaxSide = 1280;
     private const int PreviewPngCompression = 92;
@@ -38,7 +35,7 @@ public sealed class EnhancerService : IEnhancerService
         _sweepStalePreviews = true;
     }
 
-    // appDirectory holds rtxenh.dll, nvngx_vsr.dll and the worker folder. previewRoot is emptied on start and removed on dispose.
+    // appDirectory holds rtxenh.dll, nvngx_vsr.dll and RtxEnhancer.exe (the FRUC worker). previewRoot is emptied on start and removed on dispose.
     // The engine messages follow the language of the localizer (EngineText.Language, process-wide), now and on each change.
     public EnhancerService(string appDirectory, string previewRoot, Localizer? localizer = null)
     {
@@ -97,7 +94,8 @@ public sealed class EnhancerService : IEnhancerService
             Engine.FfmpegLocator.Find("ffprobe.exe");
 
             // The FRUC check starts a helper process (about 0.4 s) and the core takes 2 to 3 s to create: both at once.
-            var worker = new Engine.WorkerCommand(Path.Combine(_appDirectory, WorkerFolder, WorkerExe), [WorkerArgument]);
+            // The worker is this application's own executable, started with 'fruc-worker' (see Program.cs).
+            var worker = new Engine.WorkerCommand(Path.Combine(_appDirectory, "RtxEnhancer.exe"), [Engine.FrucWorkerProgram.Argument]);
             Task<(bool Available, string Reason)> frucCheck = Task.Run(() =>
             {
                 bool available = Engine.FrucLaneInterpolator.IsAvailable(worker, out string reason);
