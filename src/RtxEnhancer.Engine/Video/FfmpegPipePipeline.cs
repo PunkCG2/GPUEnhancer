@@ -44,13 +44,13 @@ public sealed class FfmpegPipePipeline(ICore core) : IVideoPipeline
         if (info.IsHdr)
             throw new EngineException("El video es HDR (transferencia PQ o HLG). El superescalado HDR no se admite en esta versión.");
 
-        // 3. Frame schedule and worker. A source that already reaches the target, or a worker that does not answer,
-        //    fails here, before any process of the pipeline starts.
+        // 3. Frame schedule. A source that already reaches the target fails here, before any process starts. Only a
+        //    job with more than one lane needs the worker; a single lane is interpolated in process.
         FrameSchedule? schedule = job.TargetFps is { } targetFps
             ? FrameSchedule.Create(info.FpsNum, info.FpsDen, targetFps)
             : null;
-        if (schedule is not null && !FrucLaneInterpolator.IsAvailable(job.Worker!, out string workerReason))
-            throw new EngineException(workerReason);
+        if (schedule is { Lanes: > 1 } && job.Worker is null)
+            throw new EngineException("Falta el auxiliar de FRUC para interpolar fotogramas.");
 
         // 4. Size: the displayed size rounded down to even, then the scale rules of the core.
         int inWidth = info.Width - info.Width % 2;
@@ -109,12 +109,29 @@ public sealed class FfmpegPipePipeline(ICore core) : IVideoPipeline
         long repeated = 0;
         try
         {
-            // 6. Interpolator: one worker process per lane, started before ffmpeg.
-            FrucLaneInterpolator? interpolator = null;
+            // 6. Interpolator, started before ffmpeg. One lane: in process. Several lanes: one worker process per lane,
+            //    started together; their processes are registered as they start, so a cancellation during startup
+            //    kills them.
+            IFrameInterpolator? interpolator = null;
             if (schedule is not null)
             {
-                interpolator = new FrucLaneInterpolator(job.Worker!, schedule.Lanes, interpWidth, interpHeight,
-                    PixelFormat.Nv12, info.ColorSpace);
+                if (schedule.Lanes <= 1)
+                {
+                    interpolator = new InProcessFrameInterpolator(core, interpWidth, interpHeight,
+                        PixelFormat.Nv12, info.ColorSpace);
+                }
+                else
+                {
+                    try
+                    {
+                        interpolator = FrucLaneInterpolator.Start(job.Worker!, schedule.Lanes, interpWidth,
+                            interpHeight, PixelFormat.Nv12, info.ColorSpace, linked.Token, session.AddProcess);
+                    }
+                    catch (Exception) when (cancel.IsCancellationRequested)
+                    {
+                        throw new OperationCanceledException(cancel);
+                    }
+                }
                 session.AttachInterpolator(interpolator);
                 LastInterpolatorSize = (interpWidth, interpHeight);
             }
@@ -366,9 +383,6 @@ public sealed class FfmpegPipePipeline(ICore core) : IVideoPipeline
                     $"La calidad debe estar entre {caps.VsrQualityMin} y {caps.VsrQualityMax}.");
         }
 
-        if (job.TargetFps is not null && job.Worker is null)
-            throw new EngineException("Falta el auxiliar de FRUC para interpolar fotogramas.");
-
         if (job.Start is { } start && start < TimeSpan.Zero)
             throw new EngineException("El inicio del segmento no puede ser negativo.");
         if (job.Duration is { } duration && duration <= TimeSpan.Zero)
@@ -551,7 +565,7 @@ public sealed class FfmpegPipePipeline(ICore core) : IVideoPipeline
         private readonly object _lock = new();
         private Process? _decoder;
         private Process? _encoder;
-        private FrucLaneInterpolator? _interpolator;
+        private IFrameInterpolator? _interpolator;
         private Exception? _error;
         private bool _decoderKilled;
         private bool _encoderKilled;
@@ -596,12 +610,20 @@ public sealed class FfmpegPipePipeline(ICore core) : IVideoPipeline
             return process;
         }
 
-        public void AttachInterpolator(FrucLaneInterpolator interpolator)
+        // Records a process started by the interpolator's lanes.
+        public void AddProcess(int pid)
+        {
+            lock (_lock)
+            {
+                pids.Add(pid);
+            }
+        }
+
+        public void AttachInterpolator(IFrameInterpolator interpolator)
         {
             lock (_lock)
             {
                 _interpolator = interpolator;
-                pids.AddRange(interpolator.ProcessIds);
             }
         }
 
@@ -634,7 +656,7 @@ public sealed class FfmpegPipePipeline(ICore core) : IVideoPipeline
                     _encoderKilled = true;
                     FfmpegRunner.Kill(_encoder);
                 }
-                _interpolator?.Abort();
+                (_interpolator as FrucLaneInterpolator)?.Abort();
             }
         }
 
@@ -654,7 +676,7 @@ public sealed class FfmpegPipePipeline(ICore core) : IVideoPipeline
         public void DisposeProcesses()
         {
             Process? decoder, encoder;
-            FrucLaneInterpolator? interpolator;
+            IFrameInterpolator? interpolator;
             lock (_lock)
             {
                 decoder = _decoder;

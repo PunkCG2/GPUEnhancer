@@ -147,4 +147,46 @@ public sealed class FrucLaneInterpolatorTests
         Assert.False(FrucLaneInterpolator.IsAvailable(missing, out string reason));
         Assert.Contains("no-existe.exe", reason);
     }
+
+    [Fact]
+    public void Lanes_start_in_parallel()
+    {
+        // Each lane takes 400 ms to answer its startup. Started one after another, three lanes take over 1.2 s.
+        var clock = Stopwatch.StartNew();
+        using var interp = Create(3, "--startup-delay-ms", "400");
+
+        Assert.True(clock.Elapsed < TimeSpan.FromMilliseconds(900), $"tardó {clock.Elapsed}");
+        Assert.Equal(3, interp.ProcessIds.Count);
+    }
+
+    [Fact]
+    public void Lane_fails_to_start()
+    {
+        // Every lane refuses to start, so the first error is reported and all three processes must exit.
+        var pids = new List<int>();
+        var ex = Assert.Throws<EngineException>(() =>
+            FrucLaneInterpolator.Start(FakeWorkerTools.Command("--startup-fail"), 3, 4, 4, PixelFormat.Rgba8,
+                Bt709, CancellationToken.None, pids.Add));
+
+        Assert.Contains("no está disponible al arrancar", ex.Message);
+        Assert.Equal(3, pids.Count);
+        foreach (int pid in pids) FakeWorkerTools.AssertExited(pid);
+    }
+
+    [Fact]
+    public void Cancel_during_startup()
+    {
+        // Lanes answer after 2 s; the cancellation at 200 ms must end the start well before that.
+        var pids = new List<int>();
+        using var cts = new CancellationTokenSource(TimeSpan.FromMilliseconds(200));
+        var clock = Stopwatch.StartNew();
+
+        Assert.Throws<EngineException>(() =>
+            FrucLaneInterpolator.Start(FakeWorkerTools.Command("--startup-delay-ms", "2000"), 3, 4, 4,
+                PixelFormat.Rgba8, Bt709, cts.Token, pids.Add));
+
+        Assert.True(clock.Elapsed < TimeSpan.FromMilliseconds(1500), $"tardó {clock.Elapsed}");
+        Assert.Equal(3, pids.Count);
+        foreach (int pid in pids) FakeWorkerTools.AssertExited(pid);
+    }
 }

@@ -7,6 +7,8 @@ using RtxEnhancer.FakeWorker;
 //   --fail-at N        request N (zero-based, skips included) answers with an error
 //   --hang-at N        request N never gets an answer
 //   --repeat-every N   every N-th interpolation is reported as a repeated frame
+//   --startup-delay-ms N  the startup reply comes N milliseconds late
+//   --startup-fail     the FRUC instance cannot be created: the startup reply is an error
 if (args.Contains("--probe"))
 {
     if (args.Contains("--probe-fail"))
@@ -20,11 +22,18 @@ if (args.Contains("--probe"))
 int failAt = OptionValue(args, "--fail-at");
 int hangAt = OptionValue(args, "--hang-at");
 int repeatEvery = OptionValue(args, "--repeat-every");
+int startupDelayMs = OptionValue(args, "--startup-delay-ms");
+bool startupFail = args.Contains("--startup-fail");
 
 using Stream input = Console.OpenStandardInput();
 using Stream output = Console.OpenStandardOutput();
 return FrucWorkerHost.Run(input, output, (width, height, format, colorSpace) =>
-    new FaultyFruc(new FakeFruc(width, height, format, colorSpace, repeatEvery), failAt, hangAt));
+{
+    if (startupDelayMs > 0) Thread.Sleep(startupDelayMs);
+    if (startupFail)
+        throw new InvalidOperationException("El auxiliar FRUC de prueba no está disponible al arrancar.");
+    return new FaultyFruc(new FakeFruc(width, height, format, colorSpace, repeatEvery), failAt, hangAt);
+});
 
 static int OptionValue(string[] args, string name)
 {

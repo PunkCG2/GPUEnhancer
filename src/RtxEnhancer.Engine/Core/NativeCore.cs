@@ -18,7 +18,13 @@ public sealed class NativeCore : ICore
     public CoreCapabilities Capabilities { get; }
 
     /// nvidiaDllDir: folder that contains nvngx_vsr.dll. null means the folder of rtxenh.dll.
-    public NativeCore(string? nvidiaDllDir = null)
+    public NativeCore(string? nvidiaDllDir = null) : this(nvidiaDllDir, enableVsr: true)
+    {
+    }
+
+    /// enableVsr false creates a session without NGX / VSR (RTXENH_SESSION_NO_VSR): FRUC works, VSR is unavailable
+    /// and nvngx_vsr.dll is not needed.
+    public NativeCore(string? nvidiaDllDir, bool enableVsr)
     {
         CheckNativeLayout();
 
@@ -39,7 +45,9 @@ public sealed class NativeCore : ICore
         if (abi != ExpectedAbiVersion)
             throw new EngineException($"rtxenh.dll tiene la versión de interfaz {abi}; se esperaba {ExpectedAbiVersion}.");
 
-        NativeErrors.ThrowIfFailed(NativeMethods.rtxenh_session_create(nvidiaDllDir, out _session));
+        NativeErrors.ThrowIfFailed(enableVsr
+            ? NativeMethods.rtxenh_session_create(nvidiaDllDir, out _session)
+            : NativeMethods.rtxenh_session_create_ex(nvidiaDllDir, RtxenhSessionFlags.NoVsr, out _session));
 
         try
         {

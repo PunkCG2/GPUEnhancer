@@ -35,29 +35,126 @@ public sealed class FrucLaneInterpolator : IFrameInterpolator
     private long _index;
     private bool _disposed;    // no more pushes
     private bool _released;    // processes killed and disposed
+    private bool _aborted;     // Abort was called: lanes started later are killed at once
     private Exception? _failure;
+    private CancellationTokenRegistration _cancelRegistration;
+
+    private FrucLaneInterpolator(int width, int height, PixelFormat format)
+    {
+        _frameBytes = FrameLayout.ByteCount(format, width, height);
+        _frame = new byte[_frameBytes];
+    }
 
     public FrucLaneInterpolator(WorkerCommand worker, int lanes, int width, int height,
         PixelFormat format, ColorSpace colorSpace)
+        : this(width, height, format)
     {
         ArgumentNullException.ThrowIfNull(worker);
         if (lanes < 0) throw new ArgumentOutOfRangeException(nameof(lanes));
 
-        _frameBytes = FrameLayout.ByteCount(format, width, height);
-        _frame = new byte[_frameBytes];
-
         try
         {
-            // StartLane registers the lane itself (before the handshake); adding it again here would make
-            // Push talk to the same process twice at once.
-            for (int i = 0; i < lanes; i++)
-                StartLane(worker, width, height, format, colorSpace);
+            StartLanes(worker, lanes, width, height, format, colorSpace, onProcessStarted: null);
         }
         catch
         {
             Abort();
             WaitAndDispose();
             throw;
+        }
+    }
+
+    /// Starts the lanes of a run. Every process is reported through onProcessStarted as soon as it exists, and a
+    /// cancellation of cancel kills the lanes even while they are still starting. The lanes answer their startup
+    /// in parallel. Any failure throws an EngineException after every process has exited.
+    internal static FrucLaneInterpolator Start(WorkerCommand worker, int lanes, int width, int height,
+        PixelFormat format, ColorSpace colorSpace, CancellationToken cancel, Action<int>? onProcessStarted)
+    {
+        ArgumentNullException.ThrowIfNull(worker);
+        if (lanes < 1) throw new ArgumentOutOfRangeException(nameof(lanes));
+
+        var interpolator = new FrucLaneInterpolator(width, height, format);
+        interpolator._cancelRegistration = cancel.Register(interpolator.Abort);
+        try
+        {
+            interpolator.StartLanes(worker, lanes, width, height, format, colorSpace, onProcessStarted);
+        }
+        catch
+        {
+            interpolator.Abort();
+            interpolator.WaitAndDispose();
+            throw;
+        }
+        return interpolator;
+    }
+
+    // Starts every process first, so that a failure or a cancellation finds all of them, then runs the startup
+    // handshakes in parallel. The first failure is reported; it kills the other lanes, which then fail too.
+    private void StartLanes(WorkerCommand worker, int lanes, int width, int height, PixelFormat format,
+        ColorSpace colorSpace, Action<int>? onProcessStarted)
+    {
+        for (int i = 0; i < lanes; i++)
+        {
+            // A cancellation during startup stops the launches that have not begun yet.
+            lock (_lock)
+            {
+                if (_aborted) throw new EngineException("El arranque de los carriles FRUC se canceló.");
+            }
+            LaunchLane(worker, onProcessStarted);
+        }
+
+        Lane[] started;
+        lock (_lock) started = _lanes.ToArray();
+
+        var handshakes = new Task[started.Length];
+        for (int i = 0; i < started.Length; i++)
+        {
+            Lane lane = started[i];
+            handshakes[i] = Task.Run(() => Handshake(lane, width, height, format, colorSpace));
+        }
+        Task.WaitAll(handshakes);
+
+        lock (_lock)
+        {
+            if (_failure is not null)
+                throw _failure;
+        }
+    }
+
+    // Startup handshake of one lane. A failure is recorded like a frame failure: the others are killed.
+    private void Handshake(Lane lane, int width, int height, PixelFormat format, ColorSpace colorSpace)
+    {
+        try
+        {
+            Task<(int Status, string? Message)> reply = Task.Run(() =>
+            {
+                FrucWorkerProtocol.WriteStartup(lane.Process.StandardInput.BaseStream, width, height, format,
+                    colorSpace);
+                int status = FrucWorkerProtocol.ReadStatus(lane.Process.StandardOutput.BaseStream, out string? message);
+                return (status, message);
+            });
+
+            bool answered;
+            try
+            {
+                answered = reply.Wait(StartupTimeoutMs);
+            }
+            catch (AggregateException ex) when (ex.InnerException is IOException or EndOfStreamException
+                or InvalidDataException)
+            {
+                throw new EngineException(
+                    $"El auxiliar FRUC terminó al arrancar. Últimas líneas de stderr:\n{lane.Stderr.Text()}");
+            }
+            if (!answered)
+                throw new EngineException("El auxiliar FRUC no respondió al arrancar.");
+
+            (int status, string? text) = reply.Result;
+            if (status != 0)
+                throw new EngineException(text ?? $"El auxiliar FRUC devolvió el estado {status} al arrancar.");
+        }
+        catch (Exception ex)
+        {
+            Fail(ex);
         }
     }
 
@@ -188,6 +285,7 @@ public sealed class FrucLaneInterpolator : IFrameInterpolator
     {
         lock (_lock)
         {
+            _aborted = true;
             if (_released) return;
             foreach (Lane lane in _lanes)
                 FfmpegRunner.Kill(lane.Process);
@@ -249,7 +347,9 @@ public sealed class FrucLaneInterpolator : IFrameInterpolator
         }
     }
 
-    private Lane StartLane(WorkerCommand worker, int width, int height, PixelFormat format, ColorSpace colorSpace)
+    // Starts one lane process and registers it. Registration comes before any handshake, so a failing lane is killed
+    // with the others. A process started after Abort is killed at once.
+    private void LaunchLane(WorkerCommand worker, Action<int>? onProcessStarted)
     {
         var psi = new ProcessStartInfo(worker.ExePath)
         {
@@ -282,36 +382,14 @@ public sealed class FrucLaneInterpolator : IFrameInterpolator
         }
         process.BeginErrorReadLine();
 
-        // Registered before the handshake so that a failing lane is killed with the others.
         var lane = new Lane(process, stderr, new byte[_frameBytes]);
-        _lanes.Add(lane);
-        _processIds.Add(process.Id);
-
-        Task<(int Status, string? Message)> reply = Task.Run(() =>
+        lock (_lock)
         {
-            FrucWorkerProtocol.WriteStartup(process.StandardInput.BaseStream, width, height, format, colorSpace);
-            int status = FrucWorkerProtocol.ReadStatus(process.StandardOutput.BaseStream, out string? message);
-            return (status, message);
-        });
-
-        bool answered;
-        try
-        {
-            answered = reply.Wait(StartupTimeoutMs);
+            _lanes.Add(lane);
+            _processIds.Add(process.Id);
+            if (_aborted) FfmpegRunner.Kill(process);
         }
-        catch (AggregateException ex) when (ex.InnerException is IOException or EndOfStreamException
-            or InvalidDataException)
-        {
-            throw new EngineException(
-                $"El auxiliar FRUC terminó al arrancar. Últimas líneas de stderr:\n{stderr.Text()}");
-        }
-        if (!answered)
-            throw new EngineException("El auxiliar FRUC no respondió al arrancar.");
-
-        (int status, string? text) = reply.Result;
-        if (status != 0)
-            throw new EngineException(text ?? $"El auxiliar FRUC devolvió el estado {status} al arrancar.");
-        return lane;
+        onProcessStarted?.Invoke(process.Id);
     }
 
     // Waits for every lane to exit after its input is closed, kills the rest, and releases the processes.
@@ -346,5 +424,8 @@ public sealed class FrucLaneInterpolator : IFrameInterpolator
             }
             _released = true;
         }
+
+        // Outside the lock: a cancellation callback that is running takes the lock, and it finds _released set.
+        _cancelRegistration.Dispose();
     }
 }

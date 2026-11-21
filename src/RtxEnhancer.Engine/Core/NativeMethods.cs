@@ -17,6 +17,10 @@ internal static unsafe partial class NativeMethods
     [LibraryImport(LibraryName, StringMarshalling = StringMarshalling.Utf16)]
     public static partial int rtxenh_session_create(string? nvidiaDllDir, out nint outSession);
 
+    // Added in the same ABI version: flags == 0 behaves exactly like rtxenh_session_create.
+    [LibraryImport(LibraryName, StringMarshalling = StringMarshalling.Utf16)]
+    public static partial int rtxenh_session_create_ex(string? nvidiaDllDir, uint flags, out nint outSession);
+
     [LibraryImport(LibraryName)]
     public static partial void rtxenh_session_destroy(nint session);
 
@@ -48,6 +52,12 @@ internal static unsafe partial class NativeMethods
 
     [LibraryImport(LibraryName)]
     public static partial void rtxenh_fruc_destroy(nint fruc);
+}
+
+// RTXENH_SESSION_NO_VSR: the session does not initialise NGX / VSR; it can only do FRUC.
+internal static class RtxenhSessionFlags
+{
+    public const uint NoVsr = 0x1u;
 }
 
 internal enum RtxenhStatus : int

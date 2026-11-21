@@ -21,6 +21,18 @@ public sealed class FakeCore : ICore
     /// Called with the zero-based frame index before each frame is processed.
     public Action<int>? FrameHook { get; set; }
 
+    /// Zero-based FRUC request (skips included) at which the in-process FRUC throws. null = never.
+    public int? FrucFailOnRequest { get; set; }
+
+    /// When set, CreateFruc throws an EngineException with this message.
+    public string? FrucCreateError { get; set; }
+
+    /// Every n-th FRUC interpolation is reported as repeated. 0 = never.
+    public int FrucRepeatEvery { get; set; }
+
+    /// Number of FRUC instances created.
+    public int FrucCreateCount { get; private set; }
+
     public CoreCapabilities Capabilities { get; }
 
     public FakeCore(float maxScale = 4.0f, int maxDimension = 16384)
@@ -40,7 +52,12 @@ public sealed class FakeCore : ICore
     }
 
     public IFruc CreateFruc(int width, int height, PixelFormat format, ColorSpace colorSpace)
-        => new RtxEnhancer.FakeWorker.FakeFruc(width, height, format, colorSpace);
+    {
+        if (FrucCreateError is { } error) throw new EngineException(error);
+        FrucCreateCount++;
+        IFruc fruc = new RtxEnhancer.FakeWorker.FakeFruc(width, height, format, colorSpace, FrucRepeatEvery);
+        return FrucFailOnRequest is { } at ? new RtxEnhancer.FakeWorker.FaultyFruc(fruc, at, -1) : fruc;
+    }
 
     public IVsr CreateVsr(int inWidth, int inHeight, int outWidth, int outHeight, int quality)
         => CreateVsr(inWidth, inHeight, outWidth, outHeight, quality, PixelFormat.Rgba8, default);

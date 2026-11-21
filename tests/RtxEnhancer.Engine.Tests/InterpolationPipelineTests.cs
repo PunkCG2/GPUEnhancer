@@ -171,34 +171,127 @@ public sealed class InterpolationPipelineTests : IDisposable
         Assert.False(string.IsNullOrEmpty(ex.Message));
     }
 
+    // Adapted: a single-lane job (60 fps from 30 fps) no longer needs a worker, so the missing-worker case is
+    // a job with more than one lane (120 fps from 30 fps).
     [Fact]
     public void Missing_worker()
     {
-        var job = new VideoJob(_media.Basic, Out("noworker.mp4"), null, 4, TargetFps: 60);
+        var job = new VideoJob(_media.Basic, Out("noworker.mp4"), null, 4, TargetFps: 120);
 
         Assert.Throws<EngineException>(() => Run(job));
         Assert.False(File.Exists(Out("noworker.mp4")));
     }
 
+    // Adapted: no probe runs before a job any more, so an unavailable worker shows when its lanes start.
     [Fact]
     public void Worker_unavailable()
     {
         string output = Out("unavailable.mp4");
-        var job = Job(_media.Basic, output, worker: FakeWorkerTools.Command("--probe-fail"));
+        var pipeline = new FfmpegPipePipeline(_core);
+        var job = Job(_media.Basic, output, fps: 120, worker: FakeWorkerTools.Command("--startup-fail"));
 
-        var ex = Assert.Throws<EngineException>(() => Run(job));
+        var ex = Assert.Throws<EngineException>(() => pipeline.Run(job));
 
         Assert.Contains("no está disponible", ex.Message);
-        Assert.False(File.Exists(output));
+        AssertWorkersExited(pipeline, output);
     }
 
+    // Adapted: a single-lane job is interpolated in process, so the repeat counter is checked with three lanes.
     [Fact]
     public void Repeats_counted()
     {
         string output = Out("repeats.mp4");
-        var result = Run(Job(_media.Basic, output, worker: FakeWorkerTools.Command("--repeat-every", "5")));
+        var result = Run(Job(_media.Basic, output, fps: 120, worker: FakeWorkerTools.Command("--repeat-every", "5")));
 
         Assert.True(result.RepeatedFrames > 0, "ningún fotograma repetido contado");
+    }
+
+    [Fact]
+    public void Single_lane_in_process()
+    {
+        string output = Out("inprocess60.mp4");
+        var pipeline = new FfmpegPipePipeline(_core);
+        var job = new VideoJob(_media.Basic, output, null, 4, TargetFps: 60);
+
+        var result = pipeline.Run(job);
+
+        var info = VideoProbe.Probe(output);
+        Assert.Equal((60, 1), (info.FpsNum, info.FpsDen));
+        Assert.True(Math.Abs(info.EstimatedFrames - 120) <= 1, $"fotogramas {info.EstimatedFrames}");
+        Assert.Equal(result.Frames, info.EstimatedFrames);
+        Assert.Equal(2, pipeline.LastRunProcessIds.Count);   // decoder and encoder only
+        Assert.Equal(1, _core.FrucCreateCount);
+        AssertWorkersExited(pipeline, output);
+    }
+
+    [Fact]
+    public void Single_lane_ignores_worker()
+    {
+        // The worker would fail on its first request if it were started.
+        string output = Out("ignoreworker.mp4");
+        var pipeline = new FfmpegPipePipeline(_core);
+        var job = Job(_media.Basic, output, worker: FakeWorkerTools.Command("--fail-at", "0"));
+
+        pipeline.Run(job);
+
+        Assert.Equal(2, pipeline.LastRunProcessIds.Count);
+        Assert.True(File.Exists(output));
+    }
+
+    [Fact]
+    public void Multi_lane_needs_worker()
+    {
+        string output = Out("multinoworker.mp4");
+        var pipeline = new FfmpegPipePipeline(_core);
+        var job = new VideoJob(_media.Basic, output, null, 4, TargetFps: 120);
+
+        Assert.Throws<EngineException>(() => pipeline.Run(job));
+
+        Assert.Empty(pipeline.LastRunProcessIds);
+        Assert.False(File.Exists(output));
+    }
+
+    [Fact]
+    public void No_probe_per_job()
+    {
+        // The worker answers --probe with an error, but its lanes work: a 120 fps job must succeed with
+        // exactly three lanes and the two ffmpeg processes.
+        string output = Out("noprobe.mp4");
+        var pipeline = new FfmpegPipePipeline(_core);
+        var job = Job(_media.Basic, output, fps: 120, worker: FakeWorkerTools.Command("--probe-fail"));
+
+        pipeline.Run(job);
+
+        Assert.True(File.Exists(output));
+        Assert.Equal(5, pipeline.LastRunProcessIds.Count);
+    }
+
+    [Fact]
+    public void In_process_fruc_failure()
+    {
+        string output = Out("inprocessfail.mp4");
+        _core.FrucCreateError = "FRUC no disponible";
+        var pipeline = new FfmpegPipePipeline(_core);
+
+        var ex = Assert.Throws<EngineException>(() => pipeline.Run(Job(_media.Basic, output)));
+
+        Assert.Contains("FRUC no disponible", ex.Message);
+        Assert.False(File.Exists(output));
+        AssertWorkersExited(pipeline, output);
+    }
+
+    [Fact]
+    public void Scale_and_fps_in_process_same_counts()
+    {
+        // Both orders at 60 fps in process: same size, rate and frame count, and the same count from both.
+        var interpFirst = Run(Job(_media.Basic, Out("order-if.mp4"), scale: new ScaleRequest.Factor(2)));
+        var upFirst = Run(Job(_media.Basic, Out("order-uf.mp4"), scale: new ScaleRequest.Factor(2),
+            order: FrameOrder.UpscaleFirst));
+
+        Assert.Equal(interpFirst.Frames, upFirst.Frames);
+        Assert.Equal(interpFirst.InterpolatedFrames, upFirst.InterpolatedFrames);
+        Assert.Equal((interpFirst.Width, interpFirst.Height), (upFirst.Width, upFirst.Height));
+        Assert.Equal((60, 1), (upFirst.OutFpsNum, upFirst.OutFpsDen));
     }
 
     [Fact]
@@ -230,9 +323,10 @@ public sealed class InterpolationPipelineTests : IDisposable
     [Fact]
     public void Worker_failure()
     {
+        // Adapted to 120 fps: a single-lane job no longer uses the worker. Every lane fails at its request 10.
         string output = Out("workerfail.mp4");
         var pipeline = new FfmpegPipePipeline(_core);
-        var job = Job(_media.Basic, output, worker: FakeWorkerTools.Command("--fail-at", "10"));
+        var job = Job(_media.Basic, output, fps: 120, worker: FakeWorkerTools.Command("--fail-at", "10"));
 
         var ex = Assert.Throws<EngineException>(() => pipeline.Run(job));
 
