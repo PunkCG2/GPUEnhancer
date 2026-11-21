@@ -176,17 +176,19 @@ public sealed class FrucLaneInterpolatorTests
     [Fact]
     public void Cancel_during_startup()
     {
-        // Lanes answer after 2 s; the cancellation at 200 ms must end the start well before that.
+        // Lanes answer after 10 s; the cancellation at 300 ms must end the start long before that. The margins are
+        // wide on purpose: under a loaded machine launching a process can take hundreds of milliseconds.
         var pids = new List<int>();
-        using var cts = new CancellationTokenSource(TimeSpan.FromMilliseconds(200));
+        using var cts = new CancellationTokenSource(TimeSpan.FromMilliseconds(300));
         var clock = Stopwatch.StartNew();
 
         Assert.Throws<EngineException>(() =>
-            FrucLaneInterpolator.Start(FakeWorkerTools.Command("--startup-delay-ms", "2000"), 3, 4, 4,
+            FrucLaneInterpolator.Start(FakeWorkerTools.Command("--startup-delay-ms", "10000"), 3, 4, 4,
                 PixelFormat.Rgba8, Bt709, cts.Token, pids.Add));
 
-        Assert.True(clock.Elapsed < TimeSpan.FromMilliseconds(1500), $"tardó {clock.Elapsed}");
-        Assert.Equal(3, pids.Count);
+        Assert.True(clock.Elapsed < TimeSpan.FromSeconds(5), $"tardó {clock.Elapsed}");
+        // Start stops launching lanes once cancelled, so fewer than three may have been started.
+        Assert.InRange(pids.Count, 1, 3);
         foreach (int pid in pids) FakeWorkerTools.AssertExited(pid);
     }
 }

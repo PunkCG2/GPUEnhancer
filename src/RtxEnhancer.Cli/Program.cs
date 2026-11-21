@@ -117,7 +117,8 @@ internal static class Program
 
         try
         {
-            using var core = new NativeCore(AppContext.BaseDirectory);
+            // A lane only interpolates: skipping VSR saves the ~2.7 s that NGX takes to initialise.
+            using var core = new NativeCore(AppContext.BaseDirectory, enableVsr: false);
             if (probe)
             {
                 using IFruc probeInstance = core.CreateFruc(640, 360, PixelFormat.Nv12,
@@ -179,7 +180,8 @@ internal static class Program
     private static int RunVideo(CliOptions options, CancellationToken cancel)
     {
         string input = Path.GetFullPath(options.Input!);
-        using var core = new NativeCore(AppContext.BaseDirectory);
+        // Without upscaling the job never touches VSR: skipping it saves the ~2.7 s NGX takes to initialise.
+        using var core = new NativeCore(AppContext.BaseDirectory, enableVsr: options.Scale is not null);
         CoreCapabilities caps = core.Capabilities;
 
         VideoInfo info = VideoProbe.Probe(input, cancel);
