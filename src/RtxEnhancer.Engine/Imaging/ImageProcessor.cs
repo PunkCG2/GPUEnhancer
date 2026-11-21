@@ -69,28 +69,26 @@ public sealed class ImageProcessor(ICore core)
     private void Validate(ImageJob job, CoreCapabilities caps, string inputFull, string outputFull)
     {
         if (!File.Exists(inputFull))
-            throw new EngineException($"No existe la imagen de entrada: {inputFull}");
+            throw new EngineException(EngineText.Format("Err_ImageInputNotFound", inputFull));
 
         if (string.Equals(inputFull, outputFull, StringComparison.OrdinalIgnoreCase))
-            throw new EngineException("La salida no puede ser el mismo archivo que la entrada.");
+            throw new EngineException(EngineText.Get("Err_SameAsInput"));
 
         if (!job.Overwrite && File.Exists(outputFull))
-            throw new EngineException(
-                $"Ya existe el archivo de salida: {outputFull}. Use la opción de sobrescribir para reemplazarlo.");
+            throw new EngineException(EngineText.Format("Err_OutputExists", outputFull));
 
         string? outputFolder = Path.GetDirectoryName(outputFull);
         if (outputFolder is null || !Directory.Exists(outputFolder))
-            throw new EngineException($"La carpeta de salida no existe: {outputFolder}");
+            throw new EngineException(EngineText.Format("Err_OutputFolderMissing", outputFolder));
 
         if (!caps.VsrAvailable)
-            throw new EngineException("El superescalado VSR no está disponible en esta GPU o con este controlador.");
+            throw new EngineException(EngineText.Get("Err_VsrUnavailable"));
 
         if (job.Quality < caps.VsrQualityMin || job.Quality > caps.VsrQualityMax)
-            throw new EngineException(
-                $"La calidad debe estar entre {caps.VsrQualityMin} y {caps.VsrQualityMax}.");
+            throw new EngineException(EngineText.Format("Err_QualityRange", caps.VsrQualityMin, caps.VsrQualityMax));
 
         if (job.Compression < 1 || job.Compression > 100)
-            throw new EngineException("La compresión debe estar entre 1 y 100.");
+            throw new EngineException(EngineText.Get("Err_CompressionRange"));
     }
 
     private static byte[] ExtractAlpha(byte[] rgba)

@@ -26,7 +26,7 @@ public sealed class InProcessFrameInterpolator : IFrameInterpolator
         }
         catch (Exception ex) when (ex is not EngineException)
         {
-            throw new EngineException($"No se pudo crear la interpolación FRUC: {ex.Message}");
+            throw EngineException.WithDetail("Err_FrucCreateFailed", ex.Message, " ");
         }
     }
 
@@ -36,16 +36,16 @@ public sealed class InProcessFrameInterpolator : IFrameInterpolator
         ArgumentNullException.ThrowIfNull(phases);
         ObjectDisposedException.ThrowIf(_disposed, this);
         if (frame.Length != _frameBytes)
-            throw new ArgumentException("El fotograma no tiene el tamaño del interpolador.", nameof(frame));
+            throw new ArgumentException(EngineText.Get("Err_FrameSizeInterpolator"), nameof(frame));
         if (phases.Count > 1)
             throw new ArgumentException(
-                $"Se piden {phases.Count} fotogramas y el interpolador en proceso produce como mucho uno.", nameof(phases));
+                EngineText.Format("Err_TooManyPhasesInProcess", phases.Count), nameof(phases));
         if (_index == 0 && phases.Count > 0)
-            throw new ArgumentException("El primer fotograma no admite fases.", nameof(phases));
+            throw new ArgumentException(EngineText.Get("Err_FirstFrameNoPhases"), nameof(phases));
         foreach (double phase in phases)
         {
             if (!(phase > 0 && phase < 1))
-                throw new ArgumentOutOfRangeException(nameof(phases), phase, "Las fases deben estar en (0, 1).");
+                throw new ArgumentOutOfRangeException(nameof(phases), phase, EngineText.Get("Err_PhaseRange"));
         }
 
         bool skip = phases.Count == 0;
@@ -60,7 +60,7 @@ public sealed class InProcessFrameInterpolator : IFrameInterpolator
         }
         catch (Exception ex)
         {
-            throw new EngineException($"Error del núcleo al interpolar el fotograma {_index}: {ex.Message}");
+            throw EngineException.WithDetail("Err_FrucCoreInterpolate", ex.Message, " ", _index);
         }
 
         _index++;

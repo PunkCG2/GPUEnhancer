@@ -17,9 +17,9 @@ public static class PreviewPlanner
     public static (TimeSpan Start, TimeSpan Length) Plan(TimeSpan total, TimeSpan cursor, double fps)
     {
         if (total <= TimeSpan.Zero)
-            throw new ArgumentOutOfRangeException(nameof(total), "La duración debe ser mayor que cero.");
+            throw new ArgumentOutOfRangeException(nameof(total), EngineText.Get("Err_DurationPositive"));
         if (!(fps > 0) || !double.IsFinite(fps))
-            throw new ArgumentOutOfRangeException(nameof(fps), "Los fotogramas por segundo deben ser positivos.");
+            throw new ArgumentOutOfRangeException(nameof(fps), EngineText.Get("Err_FpsPositive"));
 
         long totalTicks = total.Ticks;
         long capTicks = (long)decimal.Floor(totalTicks * (decimal)MaxFraction);

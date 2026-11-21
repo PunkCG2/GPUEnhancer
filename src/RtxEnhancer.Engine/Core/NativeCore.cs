@@ -35,15 +35,15 @@ public sealed class NativeCore : ICore
         }
         catch (DllNotFoundException)
         {
-            throw new EngineException("No se encuentra rtxenh.dll. Debe estar en la carpeta de la aplicación.");
+            throw new EngineException(EngineText.Get("Err_NativeDllNotFound"));
         }
         catch (EntryPointNotFoundException)
         {
-            throw new EngineException("rtxenh.dll no exporta la función rtxenh_abi_version.");
+            throw new EngineException(EngineText.Get("Err_NativeDllNoEntryPoint"));
         }
 
         if (abi != ExpectedAbiVersion)
-            throw new EngineException($"rtxenh.dll tiene la versión de interfaz {abi}; se esperaba {ExpectedAbiVersion}.");
+            throw new EngineException(EngineText.Format("Err_NativeAbiMismatch", abi, ExpectedAbiVersion));
 
         NativeErrors.ThrowIfFailed(enableVsr
             ? NativeMethods.rtxenh_session_create(nvidiaDllDir, out _session)
@@ -132,7 +132,7 @@ public sealed class NativeCore : ICore
     private static unsafe void CheckNativeLayout()
     {
         if (sizeof(RtxenhCapabilities) != CapabilitiesSize || sizeof(RtxenhFrame) != FrameSize)
-            throw new EngineException("Las estructuras nativas no coinciden con rtxenh.h.");
+            throw new EngineException(EngineText.Get("Err_NativeLayoutMismatch"));
     }
 
     private static unsafe CoreCapabilities QueryCapabilities(nint session)
@@ -169,11 +169,36 @@ internal static class NativeErrors
     {
         if (status == (int)RtxenhStatus.Ok) return;
 
-        string message = LastErrorMessage();
-        if (message.Length == 0)
-            message = $"rtxenh devolvió el código de error {status}.";
-        throw new EngineException(message);
+        throw Create(status, LastErrorMessage());
     }
+
+    /// The exception for a failed native status. In Spanish the message is the core's own text, as it always was.
+    /// In English and Brazilian Portuguese the message is a phrase for the status, and the core's text is the
+    /// technical detail.
+    internal static EngineException Create(int status, string coreText)
+    {
+        if (EngineText.Language == EngineLanguage.Es)
+        {
+            return new EngineException(coreText.Length == 0
+                ? EngineText.Format("Err_NativeNoErrorCode", status)
+                : coreText);
+        }
+        return new EngineException(EngineText.Get(PhraseKey(status)), coreText.Length == 0 ? null : coreText);
+    }
+
+    private static string PhraseKey(int status) => (RtxenhStatus)status switch
+    {
+        RtxenhStatus.ErrInvalidArg => "Err_NativeInvalidArg",
+        RtxenhStatus.ErrNoNvidiaGpu => "Err_NativeNoNvidiaGpu",
+        RtxenhStatus.ErrDevice => "Err_NativeDevice",
+        RtxenhStatus.ErrMissingDll => "Err_NativeMissingDll",
+        RtxenhStatus.ErrDriverTooOld => "Err_NativeDriverTooOld",
+        RtxenhStatus.ErrVsrUnavailable => "Err_VsrUnavailable",
+        RtxenhStatus.ErrOutOfMemory => "Err_NativeOutOfMemory",
+        RtxenhStatus.ErrNotImplemented => "Err_NativeNotImplemented",
+        RtxenhStatus.ErrFrucUnavailable => "Err_NativeFrucUnavailable",
+        _ => "Err_NativeInternal",
+    };
 
     private static string LastErrorMessage()
     {
@@ -209,9 +234,9 @@ internal sealed class NativeVsr : IVsr
         ObjectDisposedException.ThrowIf(_handle == 0, this);
 
         if (rgbaIn.Length != FrameLayout.ByteCount(_format, _inWidth, _inHeight))
-            throw new EngineException("El búfer de entrada no tiene el tamaño esperado para el formato del fotograma.");
+            throw new EngineException(EngineText.Get("Err_VsrInputSize"));
         if (rgbaOut.Length != FrameLayout.ByteCount(_format, _outWidth, _outHeight))
-            throw new EngineException("El búfer de salida no tiene el tamaño esperado para el formato del fotograma.");
+            throw new EngineException(EngineText.Get("Err_VsrOutputSize"));
 
         RtxenhFormat format = _format == PixelFormat.Nv12 ? RtxenhFormat.Nv12 : RtxenhFormat.Rgba8;
         int bytesPerPixel = _format == PixelFormat.Nv12 ? 1 : 4;   // NV12 stride is width (planar Y, then UV)
@@ -281,9 +306,9 @@ internal sealed class NativeFruc : IFruc
 
         int expected = FrameLayout.ByteCount(_format, _width, _height);
         if (frame.Length != expected)
-            throw new EngineException("El fotograma no tiene el tamaño esperado para el procesado de FRUC.");
+            throw new EngineException(EngineText.Get("Err_FrucInputSize"));
         if (!skip && output.Length != expected)
-            throw new EngineException("El búfer de salida no tiene el tamaño esperado para el procesado de FRUC.");
+            throw new EngineException(EngineText.Get("Err_FrucOutputSize"));
 
         RtxenhFormat format = _format == PixelFormat.Nv12 ? RtxenhFormat.Nv12 : RtxenhFormat.Rgba8;
         int bytesPerPixel = _format == PixelFormat.Nv12 ? 1 : 4;   // NV12 stride is width (planar Y, then UV)

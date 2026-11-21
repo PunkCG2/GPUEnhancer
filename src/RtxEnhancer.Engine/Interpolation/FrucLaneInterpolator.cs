@@ -98,7 +98,7 @@ public sealed class FrucLaneInterpolator : IFrameInterpolator
             // A cancellation during startup stops the launches that have not begun yet.
             lock (_lock)
             {
-                if (_aborted) throw new EngineException("El arranque de los carriles FRUC se canceló.");
+                if (_aborted) throw new EngineException(EngineText.Get("Err_FrucCancelledStart"));
             }
             LaunchLane(worker, onProcessStarted);
         }
@@ -142,15 +142,16 @@ public sealed class FrucLaneInterpolator : IFrameInterpolator
             catch (AggregateException ex) when (ex.InnerException is IOException or EndOfStreamException
                 or InvalidDataException)
             {
-                throw new EngineException(
-                    $"El auxiliar FRUC terminó al arrancar. Últimas líneas de stderr:\n{lane.Stderr.Text()}");
+                throw EngineException.WithDetail("Err_FrucStartExited", lane.Stderr.Text(), "\n");
             }
             if (!answered)
-                throw new EngineException("El auxiliar FRUC no respondió al arrancar.");
+                throw new EngineException(EngineText.Get("Err_FrucNoStartReply"));
 
             (int status, string? text) = reply.Result;
             if (status != 0)
-                throw new EngineException(text ?? $"El auxiliar FRUC devolvió el estado {status} al arrancar.");
+                throw text is not null
+                    ? EngineException.FromHelper("Err_FrucStartRejected", text)
+                    : new EngineException(EngineText.Format("Err_FrucStartStatus", status));
         }
         catch (Exception ex)
         {
@@ -167,7 +168,7 @@ public sealed class FrucLaneInterpolator : IFrameInterpolator
         ArgumentNullException.ThrowIfNull(worker);
         if (!File.Exists(worker.ExePath))
         {
-            reason = $"No se encuentra el auxiliar FRUC: {worker.ExePath}";
+            reason = EngineText.Format("Err_FrucMissing", worker.ExePath);
             return false;
         }
 
@@ -187,7 +188,7 @@ public sealed class FrucLaneInterpolator : IFrameInterpolator
             using Process? process = Process.Start(psi);
             if (process is null)
             {
-                reason = "No se pudo iniciar el auxiliar FRUC.";
+                reason = EngineText.Get("Err_FrucStartNoProcess");
                 return false;
             }
 
@@ -199,7 +200,7 @@ public sealed class FrucLaneInterpolator : IFrameInterpolator
             {
                 FfmpegRunner.Kill(process);
                 process.WaitForExit();
-                reason = "El auxiliar FRUC no respondió a la comprobación.";
+                reason = EngineText.Get("Err_FrucNoProbeReply");
                 return false;
             }
             process.WaitForExit();
@@ -214,12 +215,12 @@ public sealed class FrucLaneInterpolator : IFrameInterpolator
 
             reason = errorText.Length > 0
                 ? errorText
-                : $"El auxiliar FRUC terminó con código {process.ExitCode}.";
+                : EngineText.Format("Err_FrucExitCode", process.ExitCode);
             return false;
         }
         catch (Win32Exception ex)
         {
-            reason = $"No se pudo iniciar el auxiliar FRUC: {ex.Message}";
+            reason = $"{EngineText.Get("Err_FrucStartErrorReason")} {ex.Message}";
             return false;
         }
     }
@@ -229,16 +230,16 @@ public sealed class FrucLaneInterpolator : IFrameInterpolator
         ArgumentNullException.ThrowIfNull(phases);
         ThrowIfUnusable();
         if (frame.Length != _frameBytes)
-            throw new ArgumentException("El fotograma no tiene el tamaño de los carriles.", nameof(frame));
+            throw new ArgumentException(EngineText.Get("Err_FrameSizeLanes"), nameof(frame));
         if (phases.Count > _lanes.Count)
             throw new ArgumentException(
-                $"Se piden {phases.Count} fotogramas y solo hay {_lanes.Count} carriles.", nameof(phases));
+                EngineText.Format("Err_TooManyPhasesLanes", phases.Count, _lanes.Count), nameof(phases));
         if (_index == 0 && phases.Count > 0)
-            throw new ArgumentException("El primer fotograma no admite fases.", nameof(phases));
+            throw new ArgumentException(EngineText.Get("Err_FirstFrameNoPhases"), nameof(phases));
         foreach (double phase in phases)
         {
             if (!(phase > 0 && phase < 1))
-                throw new ArgumentOutOfRangeException(nameof(phases), phase, "Las fases deben estar en (0, 1).");
+                throw new ArgumentOutOfRangeException(nameof(phases), phase, EngineText.Get("Err_PhaseRange"));
         }
 
         frame.CopyTo(_frame);
@@ -309,7 +310,7 @@ public sealed class FrucLaneInterpolator : IFrameInterpolator
         {
             if (_disposed) throw new ObjectDisposedException(nameof(FrucLaneInterpolator));
             if (_failure is not null)
-                throw new EngineException($"El auxiliar FRUC ya falló: {_failure.Message}");
+                throw EngineException.WithDetail("Err_FrucAlreadyFailed", _failure.Message, " ");
         }
     }
 
@@ -320,7 +321,7 @@ public sealed class FrucLaneInterpolator : IFrameInterpolator
         {
             _failure ??= ex is EngineException
                 ? ex
-                : new EngineException($"Error del auxiliar FRUC: {ex.Message}");
+                : EngineException.WithDetail("Err_FrucWrapped", ex.Message, " ");
         }
         Abort();
     }
@@ -337,13 +338,14 @@ public sealed class FrucLaneInterpolator : IFrameInterpolator
             int status = FrucWorkerProtocol.ReadFrameResponse(lane.Process.StandardOutput.BaseStream, pixels,
                 out bool repeated, out string? message);
             if (status != 0)
-                throw new EngineException(message ?? $"El auxiliar FRUC devolvió el estado {status}.");
+                throw message is not null
+                    ? EngineException.FromHelper("Err_FrucRejected", message)
+                    : new EngineException(EngineText.Format("Err_FrucStatus", status));
             lane.Repeated = repeated;
         }
         catch (Exception ex) when (ex is IOException or EndOfStreamException or InvalidDataException)
         {
-            throw new EngineException(
-                $"El auxiliar FRUC terminó inesperadamente. Últimas líneas de stderr:\n{lane.Stderr.Text()}");
+            throw EngineException.WithDetail("Err_FrucExchangeExited", lane.Stderr.Text(), "\n");
         }
     }
 
@@ -372,13 +374,13 @@ public sealed class FrucLaneInterpolator : IFrameInterpolator
         catch (Win32Exception ex)
         {
             process.Dispose();
-            throw new EngineException(
-                $"No se pudo iniciar el auxiliar FRUC {Path.GetFileName(worker.ExePath)}: {ex.Message}");
+            throw EngineException.WithDetail("Err_FrucLaunchFailedDetail", ex.Message, " ",
+                Path.GetFileName(worker.ExePath));
         }
         if (!started)
         {
             process.Dispose();
-            throw new EngineException($"No se pudo iniciar el auxiliar FRUC {Path.GetFileName(worker.ExePath)}.");
+            throw new EngineException(EngineText.Format("Err_FrucLaunchFailed", Path.GetFileName(worker.ExePath)));
         }
         process.BeginErrorReadLine();
 

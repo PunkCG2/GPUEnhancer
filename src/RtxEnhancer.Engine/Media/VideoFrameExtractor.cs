@@ -13,16 +13,16 @@ public static class VideoFrameExtractor
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(videoPath);
         ArgumentException.ThrowIfNullOrWhiteSpace(pngPath);
-        if (maxSide < 2) throw new ArgumentOutOfRangeException(nameof(maxSide), "El tamaño máximo debe ser al menos 2.");
+        if (maxSide < 2) throw new ArgumentOutOfRangeException(nameof(maxSide), EngineText.Get("Err_MaxSideMin"));
 
         string videoFull = Path.GetFullPath(videoPath);
         if (!File.Exists(videoFull))
-            throw new EngineException($"No existe el video de entrada: {videoFull}");
+            throw new EngineException(EngineText.Format("Err_VideoInputNotFound", videoFull));
 
         string pngFull = Path.GetFullPath(pngPath);
         string? folder = Path.GetDirectoryName(pngFull);
         if (folder is null || !Directory.Exists(folder))
-            throw new EngineException($"La carpeta de salida no existe: {folder}");
+            throw new EngineException(EngineText.Format("Err_OutputFolderMissing", folder));
 
         VideoInfo info = VideoProbe.Probe(videoFull, cancel);
         TimeSpan at = ClampTime(time, info);
@@ -47,7 +47,7 @@ public static class VideoFrameExtractor
             FfmpegRunner.Run(ffmpeg, args, cancel);
 
             if (!File.Exists(temp) || new FileInfo(temp).Length == 0)
-                throw new EngineException("ffmpeg no generó la imagen del fotograma.");
+                throw new EngineException(EngineText.Get("Err_FfmpegNoFrameImage"));
 
             File.Move(temp, pngFull, overwrite: true);
         }

@@ -37,7 +37,7 @@ public static class OutputNaming
             parts.Add(RateLabel(num, den));
         }
         if (parts.Count == 0)
-            throw new ArgumentException("Nada que hacer: indique una escala o unos fotogramas por segundo.");
+            throw new ArgumentException(EngineText.Get("Err_NothingToName"));
 
         return Build(inputPath, parts, "mp4");
     }

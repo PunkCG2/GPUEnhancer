@@ -37,10 +37,10 @@ internal static class FrucWorkerProtocol
     {
         int magic = ReadInt32(stream);
         if (magic != Magic)
-            throw new InvalidDataException("La cabecera de arranque no es del protocolo FRUC.");
+            throw new InvalidDataException(EngineText.Get("Err_FrucBadHeader"));
         int version = ReadInt32(stream);
         if (version != Version)
-            throw new InvalidDataException($"Versión de protocolo FRUC no admitida: {version}.");
+            throw new InvalidDataException(EngineText.Format("Err_FrucProtocolVersion", version));
 
         int width = ReadInt32(stream);
         int height = ReadInt32(stream);
@@ -48,9 +48,9 @@ internal static class FrucWorkerProtocol
         int matrix = ReadInt32(stream);
         int fullRange = ReadInt32(stream);
         if (width <= 0 || height <= 0)
-            throw new InvalidDataException("Dimensiones de fotograma no válidas.");
+            throw new InvalidDataException(EngineText.Get("Err_FrucBadDimensions"));
         if (format is not ((int)PixelFormat.Rgba8) and not ((int)PixelFormat.Nv12))
-            throw new InvalidDataException("Formato de píxel no válido.");
+            throw new InvalidDataException(EngineText.Get("Err_FrucBadPixelFormat"));
 
         return new StartupRequest(width, height, (PixelFormat)format,
             new ColorSpace(matrix == (int)ColorMatrix.Bt601 ? ColorMatrix.Bt601 : ColorMatrix.Bt709, fullRange != 0));
@@ -104,7 +104,7 @@ internal static class FrucWorkerProtocol
                     outTimestampMs = 0;
                     return false;
                 }
-                throw new EndOfStreamException("La entrada FRUC terminó a mitad de una cabecera.");
+                throw new EndOfStreamException(EngineText.Get("Err_FrucInputEndedHeader"));
             }
             total += n;
         }
@@ -147,7 +147,7 @@ internal static class FrucWorkerProtocol
         while (total < buffer.Length)
         {
             int n = stream.Read(buffer[total..]);
-            if (n == 0) throw new EndOfStreamException("La conexión con el auxiliar FRUC se cerró.");
+            if (n == 0) throw new EndOfStreamException(EngineText.Get("Err_FrucConnectionClosed"));
             total += n;
         }
     }
@@ -156,7 +156,7 @@ internal static class FrucWorkerProtocol
     {
         int length = ReadInt32(stream);
         if (length < 0 || length > MaxMessageBytes)
-            throw new InvalidDataException("Mensaje FRUC demasiado largo o no válido.");
+            throw new InvalidDataException(EngineText.Get("Err_FrucMessageTooLong"));
         var bytes = new byte[length];
         ReadExactly(stream, bytes);
         return Encoding.UTF8.GetString(bytes);

@@ -77,15 +77,14 @@ public sealed class FrameSchedule
     public static FrameSchedule Create(int srcNum, int srcDen, int targetFps)
     {
         if (srcNum <= 0 || srcDen <= 0)
-            throw new EngineException("La velocidad de fotogramas del video no es válida.");
+            throw new EngineException(EngineText.Get("Err_InvalidFps"));
         if (!AllowedTargets.Contains(targetFps))
-            throw new EngineException($"Los fotogramas por segundo de destino deben ser 60 o 120; se pidió {targetFps}.");
+            throw new EngineException(EngineText.Format("Err_TargetFps", targetFps));
 
         // Source at or above the target (within 0.2 %): nothing to interpolate.
         // srcNum / srcDen >= targetFps * 0.998, in integers.
         if ((long)srcNum * 1000 >= (long)targetFps * 998 * srcDen)
-            throw new EngineException(
-                $"El video ya tiene {srcNum}/{srcDen} fps, igual o superior a {targetFps} fps; no hay fotogramas que interpolar.");
+            throw new EngineException(EngineText.Format("Err_AlreadyTargetFps", srcNum, srcDen, targetFps));
 
         // Integer multiple n >= 2 of the source closest to the target: n = round(target / src).
         long n = ((long)targetFps * 2 * srcDen + srcNum) / (2L * srcNum);

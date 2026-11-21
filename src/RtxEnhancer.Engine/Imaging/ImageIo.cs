@@ -49,7 +49,7 @@ public static class ImageIo
 
         long expected = (long)info.Width * info.Height * 4;
         if (expected > int.MaxValue)
-            throw new EngineException("La imagen es demasiado grande para decodificarla.");
+            throw new EngineException(EngineText.Get("Err_ImageTooLarge"));
 
         byte[] pixels = new byte[expected];
         FfmpegRunner.Run(ffmpeg, new[]
@@ -69,15 +69,15 @@ public static class ImageIo
     {
         ArgumentNullException.ThrowIfNull(image);
         if (compression < 1 || compression > 100)
-            throw new EngineException("La compresión debe estar entre 1 y 100.");
+            throw new EngineException(EngineText.Get("Err_CompressionRange"));
         long expected = (long)image.Width * image.Height * 4;
         if (image.Pixels.Length != expected)
-            throw new EngineException("El búfer de píxeles no coincide con el tamaño de la imagen.");
+            throw new EngineException(EngineText.Get("Err_PixelBufferMismatch"));
 
         string fullPath = Path.GetFullPath(path);
         string? folder = Path.GetDirectoryName(fullPath);
         if (folder is null || !Directory.Exists(folder))
-            throw new EngineException($"La carpeta de salida no existe: {folder}");
+            throw new EngineException(EngineText.Format("Err_OutputFolderMissing", folder));
 
         string temp = fullPath + ".tmp-" + Guid.NewGuid().ToString("N");
         try
@@ -88,7 +88,7 @@ public static class ImageIo
                 writeStdin: s => s.Write(image.Pixels, 0, image.Pixels.Length));
 
             if (!File.Exists(temp) || new FileInfo(temp).Length == 0)
-                throw new EngineException("ffmpeg no generó el archivo de salida.");
+                throw new EngineException(EngineText.Get("Err_FfmpegNoOutput"));
 
             File.Move(temp, fullPath, overwrite: true);
         }
@@ -126,7 +126,7 @@ public static class ImageIo
                     "-pix_fmt", keepAlpha ? "rgba" : "yuv420p"]);
                 break;
             default:
-                throw new EngineException("Formato de salida no admitido.");
+                throw new EngineException(EngineText.Get("Err_UnsupportedOutputFormat"));
         }
 
         a.Add(outputPath);
@@ -147,7 +147,7 @@ public static class ImageIo
         {
             using JsonDocument doc = JsonDocument.Parse(json);
             if (!doc.RootElement.TryGetProperty("streams", out JsonElement streams) || streams.GetArrayLength() == 0)
-                throw new EngineException($"No se encontró ninguna imagen en: {fullPath}");
+                throw new EngineException(EngineText.Format("Err_NoImageFound", fullPath));
 
             JsonElement stream = streams[0];
             width = stream.GetProperty("width").GetInt32();
@@ -157,23 +157,22 @@ public static class ImageIo
         }
         catch (JsonException)
         {
-            throw new EngineException($"ffprobe devolvió una salida no válida para: {fullPath}");
+            throw new EngineException(EngineText.Format("Err_FfprobeInvalidOutput", fullPath));
         }
         catch (KeyNotFoundException)
         {
-            throw new EngineException($"ffprobe no devolvió datos de imagen para: {fullPath}");
+            throw new EngineException(EngineText.Format("Err_FfprobeNoImageData", fullPath));
         }
 
         if (width < 1 || height < 1)
-            throw new EngineException($"Dimensiones no válidas en: {fullPath}");
+            throw new EngineException(EngineText.Format("Err_InvalidDimensions", fullPath));
 
         ImageFormat format = codec switch
         {
             "png" => ImageFormat.Png,
             "mjpeg" => ImageFormat.Jpg,
             "webp" => ImageFormat.WebP,
-            _ => throw new EngineException(
-                $"Formato no admitido (códec '{codec}') en: {fullPath}. Solo se admiten PNG, JPG y WebP."),
+            _ => throw new EngineException(EngineText.Format("Err_UnsupportedCodec", codec, fullPath)),
         };
 
         return new ImageInfo(width, height, PixFmtHasAlpha(pixFmt), format);
@@ -192,7 +191,7 @@ public static class ImageIo
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(path);
         if (!File.Exists(path))
-            throw new EngineException($"No existe el archivo: {path}");
+            throw new EngineException(EngineText.Format("Err_FileNotFound", path));
         return Path.GetFullPath(path);
     }
 

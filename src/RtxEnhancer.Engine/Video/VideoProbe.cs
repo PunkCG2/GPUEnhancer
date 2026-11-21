@@ -12,7 +12,7 @@ public static class VideoProbe
         ArgumentException.ThrowIfNullOrWhiteSpace(path);
         string fullPath = Path.GetFullPath(path);
         if (!File.Exists(fullPath))
-            throw new EngineException($"No existe el video de entrada: {fullPath}");
+            throw new EngineException(EngineText.Format("Err_VideoInputNotFound", fullPath));
 
         string json = RunFfprobe(fullPath, countPackets: false, cancel);
 
@@ -56,7 +56,7 @@ public static class VideoProbe
         }
         catch (JsonException)
         {
-            throw new EngineException($"ffprobe no devolvió datos válidos para: {path}");
+            throw new EngineException(EngineText.Format("Err_FfprobeNoData", path));
         }
     }
 
@@ -90,7 +90,7 @@ public static class VideoProbe
         JsonElement format = root.TryGetProperty("format", out JsonElement f) ? f : default;
         string formatName = GetString(format, "format_name") ?? "";
         if (video is null || IsImageContainer(formatName))
-            throw new EngineException($"El archivo no es un video: {path}");
+            throw new EngineException(EngineText.Format("Err_NotVideo", path));
 
         JsonElement v = video.Value;
         int rotation = ReadRotation(v);
@@ -100,18 +100,18 @@ public static class VideoProbe
         int width = swap ? codedHeight : codedWidth;
         int height = swap ? codedWidth : codedHeight;
         if (width < 1 || height < 1)
-            throw new EngineException($"El video no tiene dimensiones válidas: {path}");
+            throw new EngineException(EngineText.Format("Err_VideoDimensions", path));
 
         double seconds = ParseSeconds(GetString(format, "duration"));
         if (seconds <= 0) seconds = ParseSeconds(GetString(v, "duration"));
         if (seconds <= 0)
-            throw new EngineException($"El archivo no es un video (no tiene duración): {path}");
+            throw new EngineException(EngineText.Format("Err_VideoNoDuration", path));
         TimeSpan duration = TimeSpan.FromSeconds(seconds);
 
         (int rNum, int rDen) = ParseRate(GetString(v, "r_frame_rate"));
         (int aNum, int aDen) = ParseRate(GetString(v, "avg_frame_rate"));
         if (rNum <= 0 && aNum <= 0)
-            throw new EngineException($"El video no tiene fotogramas por segundo válidos: {path}");
+            throw new EngineException(EngineText.Format("Err_VideoNoFrameRate", path));
         if (aNum <= 0 || aDen <= 0)
         {
             // Average from the packet count (see Probe); without it the average is taken as the declared rate.

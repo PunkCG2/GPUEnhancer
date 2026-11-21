@@ -42,7 +42,7 @@ public sealed class FfmpegPipePipeline(ICore core) : IVideoPipeline
         // 2. Probe. HDR is refused; the rest is handled by the converter (10-bit SDR is reduced to 8 bits by ffmpeg).
         VideoInfo info = VideoProbe.Probe(inputFull, cancel);
         if (info.IsHdr)
-            throw new EngineException("El video es HDR (transferencia PQ o HLG). El superescalado HDR no se admite en esta versión.");
+            throw new EngineException(EngineText.Get("Err_HdrNotSupported"));
 
         // 3. Frame schedule. A source that already reaches the target fails here, before any process starts. Only a
         //    job with more than one lane needs the worker; a single lane is interpolated in process.
@@ -50,13 +50,13 @@ public sealed class FfmpegPipePipeline(ICore core) : IVideoPipeline
             ? FrameSchedule.Create(info.FpsNum, info.FpsDen, targetFps)
             : null;
         if (schedule is { Lanes: > 1 } && job.Worker is null)
-            throw new EngineException("Falta el auxiliar de FRUC para interpolar fotogramas.");
+            throw new EngineException(EngineText.Get("Err_FrucHelperMissing"));
 
         // 4. Size: the displayed size rounded down to even, then the scale rules of the core.
         int inWidth = info.Width - info.Width % 2;
         int inHeight = info.Height - info.Height % 2;
         if (inWidth < 2 || inHeight < 2)
-            throw new EngineException("El video es demasiado pequeño para superescalarlo.");
+            throw new EngineException(EngineText.Get("Err_VideoTooSmall"));
         (int outWidth, int outHeight) = job.Scale is { } scale
             ? SizeCalculator.Compute(inWidth, inHeight, scale, caps.VsrMaxScale, caps.MaxDimension, requireEven: true)
             : (inWidth, inHeight);
@@ -168,7 +168,7 @@ public sealed class FfmpegPipePipeline(ICore core) : IVideoPipeline
                 }
                 catch (Exception ex) when (ex is not OperationCanceledException)
                 {
-                    throw new EngineException($"Error del núcleo al procesar el fotograma {index}: {ex.Message}");
+                    throw EngineException.WithDetail("Err_CoreFrame", ex.Message, " ", index);
                 }
             }
 
@@ -287,15 +287,15 @@ public sealed class FfmpegPipePipeline(ICore core) : IVideoPipeline
             if (cancel.IsCancellationRequested)
                 throw new OperationCanceledException(cancel);
             if (!session.EncoderKilled && encoder.ExitCode != 0)
-                throw new EngineException($"ffmpeg terminó con código {encoder.ExitCode} al codificar. Últimas líneas de stderr:\n{session.EncoderStderr.Text()}");
+                throw EngineException.WithDetail("Err_EncoderExit", session.EncoderStderr.Text(), "\n", encoder.ExitCode);
             if (!session.DecoderKilled && decoder.ExitCode != 0)
-                throw new EngineException($"ffmpeg terminó con código {decoder.ExitCode} al decodificar. Últimas líneas de stderr:\n{session.DecoderStderr.Text()}");
+                throw EngineException.WithDetail("Err_DecoderExit", session.DecoderStderr.Text(), "\n", decoder.ExitCode);
             if (session.Error is { } error)
                 throw error;
 
             // 10. Close: the output must exist and be non-empty before it replaces anything.
             if (!File.Exists(temp) || new FileInfo(temp).Length == 0)
-                throw new EngineException("ffmpeg no generó el archivo de salida.");
+                throw new EngineException(EngineText.Get("Err_FfmpegNoOutput"));
             File.Move(temp, outputFull, overwrite: true);
             success = true;
 
@@ -357,39 +357,37 @@ public sealed class FfmpegPipePipeline(ICore core) : IVideoPipeline
     private static void ValidateJob(VideoJob job, CoreCapabilities caps, string inputFull, string outputFull)
     {
         if (!File.Exists(inputFull))
-            throw new EngineException($"No existe el video de entrada: {inputFull}");
+            throw new EngineException(EngineText.Format("Err_VideoInputNotFound", inputFull));
 
         if (string.Equals(inputFull, outputFull, StringComparison.OrdinalIgnoreCase))
-            throw new EngineException("La salida no puede ser el mismo archivo que la entrada.");
+            throw new EngineException(EngineText.Get("Err_SameAsInput"));
 
         if (!job.Overwrite && File.Exists(outputFull))
-            throw new EngineException(
-                $"Ya existe el archivo de salida: {outputFull}. Use la opción de sobrescribir para reemplazarlo.");
+            throw new EngineException(EngineText.Format("Err_OutputExists", outputFull));
 
         string? outputFolder = Path.GetDirectoryName(outputFull);
         if (outputFolder is null || !Directory.Exists(outputFolder))
-            throw new EngineException($"La carpeta de salida no existe: {outputFolder}");
+            throw new EngineException(EngineText.Format("Err_OutputFolderMissing", outputFolder));
 
         if (job.Scale is null && job.TargetFps is null)
-            throw new EngineException("No hay nada que hacer: indique una escala de superescalado o unos fotogramas por segundo de destino.");
+            throw new EngineException(EngineText.Get("Err_NothingToDo"));
 
         if (job.Scale is not null)
         {
             if (!caps.VsrAvailable)
-                throw new EngineException("El superescalado VSR no está disponible en esta GPU o con este controlador.");
+                throw new EngineException(EngineText.Get("Err_VsrUnavailable"));
 
             if (job.Quality < caps.VsrQualityMin || job.Quality > caps.VsrQualityMax)
-                throw new EngineException(
-                    $"La calidad debe estar entre {caps.VsrQualityMin} y {caps.VsrQualityMax}.");
+                throw new EngineException(EngineText.Format("Err_QualityRange", caps.VsrQualityMin, caps.VsrQualityMax));
         }
 
         if (job.Start is { } start && start < TimeSpan.Zero)
-            throw new EngineException("El inicio del segmento no puede ser negativo.");
+            throw new EngineException(EngineText.Get("Err_SegmentStartNegative"));
         if (job.Duration is { } duration && duration <= TimeSpan.Zero)
-            throw new EngineException("La duración del segmento debe ser mayor que cero.");
+            throw new EngineException(EngineText.Get("Err_SegmentDurationPositive"));
 
         if (job.EncodeMaxSide is { } maxSide && maxSide < 2)
-            throw new EngineException("El tamaño máximo de codificación debe ser de al menos 2 píxeles.");
+            throw new EngineException(EngineText.Get("Err_EncodeMaxSideMin"));
     }
 
     private static void CheckCodecLimit(VideoCodec codec, int width, int height)
@@ -398,9 +396,8 @@ public sealed class FfmpegPipePipeline(ICore core) : IVideoPipeline
         if (width <= limit && height <= limit) return;
 
         string name = codec == VideoCodec.H264 ? "H.264" : "HEVC";
-        string hint = codec == VideoCodec.H264 ? " Use HEVC, que admite hasta 8192 píxeles por lado." : "";
-        throw new EngineException(string.Create(CultureInfo.InvariantCulture,
-            $"La resolución de salida ({width}x{height}) supera el máximo de {limit} píxeles por lado de {name} (NVENC).{hint}"));
+        string hint = codec == VideoCodec.H264 ? " " + EngineText.Get("Err_CodecLimitHint") : "";
+        throw new EngineException(EngineText.Format("Err_CodecLimit", width, height, limit, name) + hint);
     }
 
     private static Process Launch(string exe, IReadOnlyList<string> args, FfmpegRunner.StderrTail tail, bool drainStdout)
@@ -420,7 +417,7 @@ public sealed class FfmpegPipePipeline(ICore core) : IVideoPipeline
         if (!process.Start())
         {
             process.Dispose();
-            throw new EngineException($"No se pudo iniciar {Path.GetFileName(exe)}.");
+            throw new EngineException(EngineText.Format("Err_ProcessStartFailed", Path.GetFileName(exe)));
         }
 
         process.BeginErrorReadLine();
@@ -445,7 +442,7 @@ public sealed class FfmpegPipePipeline(ICore core) : IVideoPipeline
                     break;
                 }
                 if (got < frameBytes)
-                    throw new EngineException("ffmpeg terminó a mitad de un fotograma.");
+                    throw new EngineException(EngineText.Get("Err_FfmpegMidFrame"));
                 full.Add(buffer, session.Token);
             }
         }
@@ -635,8 +632,8 @@ public sealed class FfmpegPipePipeline(ICore core) : IVideoPipeline
                 _error ??= ex is EngineException
                     ? ex
                     : ex is IOException
-                        ? new EngineException($"Se perdió la comunicación con ffmpeg: {ex.Message}")
-                        : new EngineException($"Error durante el procesado de video: {ex.Message}");
+                        ? EngineException.WithDetail("Err_LostFfmpeg", ex.Message, " ")
+                        : EngineException.WithDetail("Err_VideoPipelineError", ex.Message, " ");
             }
             linked.Cancel();
         }

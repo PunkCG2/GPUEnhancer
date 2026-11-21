@@ -10,8 +10,6 @@ public enum MediaKind { Image, Video }
 /// Tells images from videos by the content of the file (ffprobe), never by its extension.
 public static class MediaProbe
 {
-    private const string Unsupported = "El archivo no es una imagen ni un video admitido";
-
     /// Image when the first video stream is a still picture (PNG, JPG or WebP with one frame, or no duration);
     /// video when it has more than one frame. Animated WebP is refused. Anything else throws EngineException.
     public static MediaKind Detect(string path, CancellationToken cancel = default)
@@ -19,7 +17,7 @@ public static class MediaProbe
         ArgumentException.ThrowIfNullOrWhiteSpace(path);
         string fullPath = Path.GetFullPath(path);
         if (!File.Exists(fullPath))
-            throw new EngineException($"No existe el archivo: {fullPath}");
+            throw new EngineException(EngineText.Format("Err_FileNotFound", fullPath));
 
         string json = RunFfprobe(fullPath, cancel);
         return Classify(json, fullPath);
@@ -43,7 +41,7 @@ public static class MediaProbe
         catch (EngineException)
         {
             // ffprobe rejects files it cannot read at all: that is an unsupported file, not a tool failure.
-            throw new EngineException($"{Unsupported}: {fullPath}");
+            throw new EngineException(EngineText.Format("Err_UnsupportedMedia", fullPath));
         }
         return json ?? "";
     }
@@ -65,7 +63,7 @@ public static class MediaProbe
                 }
             }
         }
-        if (video is null) throw new EngineException($"{Unsupported}: {fullPath}");
+        if (video is null) throw new EngineException(EngineText.Format("Err_UnsupportedMedia", fullPath));
 
         JsonElement v = video.Value;
         string codec = GetString(v, "codec_name") ?? "";
@@ -79,15 +77,14 @@ public static class MediaProbe
         // ffprobe names animated WebP "webp_anim" (older builds: "webp" with several frames and a duration).
         bool animatedWebp = codec == "webp_anim" && frames > 1 || codec == "webp" && frames > 1 && seconds > 0;
         if (animatedWebp)
-            throw new EngineException(
-                $"Los WebP animados no se admiten. Use un video o una imagen fija: {fullPath}");
+            throw new EngineException(EngineText.Format("Err_AnimatedWebp", fullPath));
 
         bool still = codec is "png" or "mjpeg" or "webp" or "webp_anim";
         if (still && (frames <= 1 || seconds <= 0)) return MediaKind.Image;
 
         if (frames > 1) return MediaKind.Video;
 
-        throw new EngineException($"{Unsupported}: {fullPath}");
+        throw new EngineException(EngineText.Format("Err_UnsupportedMedia", fullPath));
     }
 
     private static JsonDocument ParseOrThrow(string json, string fullPath)
@@ -98,7 +95,7 @@ public static class MediaProbe
         }
         catch (JsonException)
         {
-            throw new EngineException($"{Unsupported}: {fullPath}");
+            throw new EngineException(EngineText.Format("Err_UnsupportedMedia", fullPath));
         }
     }
 

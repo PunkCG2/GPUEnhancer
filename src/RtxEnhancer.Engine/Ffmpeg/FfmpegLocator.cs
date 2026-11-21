@@ -31,8 +31,6 @@ public static class FfmpegLocator
             }
         }
 
-        throw new EngineException(
-            $"No se encontró {exeName}. Colóquelo en la carpeta 'ffmpeg' junto a la aplicación " +
-            $"({Path.Combine(root, "ffmpeg")}) o instale ffmpeg y añádalo al PATH.");
+        throw new EngineException(EngineText.Format("Err_FfmpegNotFound", exeName, Path.Combine(root, "ffmpeg")));
     }
 }

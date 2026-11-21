@@ -33,7 +33,7 @@ internal static class FfmpegRunner
         process.ErrorDataReceived += (_, e) => stderr.Add(e.Data);
 
         if (!process.Start())
-            throw new EngineException($"No se pudo iniciar {Path.GetFileName(exePath)}.");
+            throw new EngineException(EngineText.Format("Err_ProcessStartFailed", Path.GetFileName(exePath)));
         process.BeginErrorReadLine();
 
         using var registration = cancel.Register(() => Kill(process));
@@ -78,8 +78,8 @@ internal static class FfmpegRunner
 
         if (process.ExitCode != 0)
         {
-            throw new EngineException(
-                $"{Path.GetFileName(exePath)} terminó con código {process.ExitCode}. Últimas líneas de stderr:\n{stderr.Text()}");
+            throw EngineException.WithDetail("Err_FfmpegExitCode", stderr.Text(), "\n",
+                Path.GetFileName(exePath), process.ExitCode);
         }
 
         if (readError is not null)
@@ -94,8 +94,7 @@ internal static class FfmpegRunner
         {
             int n = stream.Read(buffer, got, buffer.Length - got);
             if (n == 0)
-                throw new EngineException(
-                    $"ffmpeg devolvió {got} bytes; se esperaban {buffer.Length}.");
+                throw new EngineException(EngineText.Format("Err_FfmpegShortRead", got, buffer.Length));
             got += n;
         }
     }
@@ -149,7 +148,7 @@ internal static class FfmpegRunner
         {
             lock (_lock)
             {
-                if (_lines.Count == 0) return "(sin salida en stderr)";
+                if (_lines.Count == 0) return EngineText.Get("Detail_NoStderr");
                 var sb = new StringBuilder();
                 foreach (string l in _lines) sb.Append(l).Append('\n');
                 return sb.ToString().TrimEnd();
