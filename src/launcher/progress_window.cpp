@@ -228,7 +228,7 @@ int RunDownloadWindow(HINSTANCE instance, const LaunchPlan& plan, const Texts& t
     wc.lpfnWndProc = WindowProc;
     wc.hInstance = instance;
     wc.hCursor = LoadCursorW(nullptr, IDC_ARROW);
-    wc.hbrBackground = reinterpret_cast<HBRUSH>(COLOR_WINDOW + 1);
+    wc.hbrBackground = reinterpret_cast<HBRUSH>(COLOR_BTNFACE + 1);  // the colour the static controls paint with
     wc.lpszClassName = kClassName;
     if (!RegisterClassExW(&wc)) return 1;
 

@@ -5,9 +5,10 @@
     <!-- Covers the whole window. The backdrop takes every mouse and key event underneath; the card is centred. The bar
          has a fixed width and is determinate, and it is drawn only while the download runs (never indeterminate). -->
     <Grid Visibility="{Binding IsVisible, Converter={StaticResource BoolToVisibility}}">
-        <Border Background="{DynamicResource ApplicationPageBackgroundThemeBrush}" Opacity="0.92"/>
+        <!-- A dark veil: the disabled window underneath stays recognisable but clearly out of reach. -->
+        <Border Background="#B3000000"/>
         <Border HorizontalAlignment="Center" VerticalAlignment="Center" Padding="28" CornerRadius="8" BorderThickness="1"
-                Background="{DynamicResource CardBackgroundFillColorDefaultBrush}"
+                Background="{DynamicResource SolidBackgroundFillColorBaseBrush}"
                 BorderBrush="{DynamicResource CardStrokeColorDefaultBrush}">
             <StackPanel Width="400">
                 <TextBlock Text="{Binding TitleText}" FontSize="18" FontWeight="SemiBold" TextWrapping="Wrap"/>
