@@ -135,5 +135,14 @@ public static partial class EngineText
         ["Err_TooManyPhasesInProcess"] = "São pedidos {0} quadros, mas o interpolador em processo produz no máximo um.",
         ["Err_FirstFrameNoPhases"] = "O primeiro quadro não aceita fases.",
         ["Err_PhaseRange"] = "As fases devem estar em (0, 1).",
+
+        // Downloads of the components the application does not ship (ffmpeg)
+        ["Err_DownloadFailed"] = "Não foi possível baixar: {0}.",
+        ["Err_DownloadWrongSize"] = "O arquivo baixado não tem o tamanho esperado. Nada foi instalado.",
+        ["Err_DownloadWrongHash"] = "O hash SHA-256 do arquivo baixado não confere. Nada foi instalado.",
+        ["Err_DownloadBadArchive"] = "O arquivo baixado não contém exatamente uma entrada que termine em {0}.",
+        ["Err_DownloadInsecureAddress"] = "Os downloads só aceitam endereços HTTPS.",
+        ["Err_DownloadRedirects"] = "O download seguiu redirecionamentos demais.",
+        ["Err_FfmpegUnusableAfterDownload"] = "O ffmpeg baixado não serve: não lista os codificadores h264_nvenc, hevc_nvenc e aac.",
     };
 }

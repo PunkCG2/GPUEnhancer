@@ -134,5 +134,14 @@ public static partial class EngineText
         ["Err_TooManyPhasesInProcess"] = "{0} frames are requested but the in-process interpolator produces at most one.",
         ["Err_FirstFrameNoPhases"] = "The first frame does not accept phases.",
         ["Err_PhaseRange"] = "Phases must be between 0 and 1, exclusive.",
+
+        // Downloads of the components the application does not ship (ffmpeg)
+        ["Err_DownloadFailed"] = "The download failed: {0}.",
+        ["Err_DownloadWrongSize"] = "The downloaded file is not the expected size. Nothing was installed.",
+        ["Err_DownloadWrongHash"] = "The SHA-256 hash of the downloaded file does not match. Nothing was installed.",
+        ["Err_DownloadBadArchive"] = "The downloaded archive does not contain exactly one entry ending in {0}.",
+        ["Err_DownloadInsecureAddress"] = "Downloads only accept HTTPS addresses.",
+        ["Err_DownloadRedirects"] = "The download followed too many redirects.",
+        ["Err_FfmpegUnusableAfterDownload"] = "The downloaded ffmpeg is not usable: it does not list the h264_nvenc, hevc_nvenc and aac encoders.",
     };
 }

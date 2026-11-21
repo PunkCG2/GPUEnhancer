@@ -7,16 +7,29 @@ public sealed class FfmpegLocatorTests : IDisposable
 {
     private readonly TestMedia _media = new();
 
+    // The order changed with M13: PATH comes before the application's own "ffmpeg\" folder. The old test that
+    // expected the application copy for ffmpeg.exe is now a test of a name with no PATH copy, and ffmpeg.exe itself
+    // is only found where a usable build (ffmpeg.exe and ffprobe.exe with NVENC) sits.
     [Fact]
-    public void Prefers_app_folder()
+    public void App_folder_is_used_when_path_has_no_copy()
+    {
+        string folder = Path.Combine(_media.Dir, "ffmpeg");
+        Directory.CreateDirectory(folder);
+        File.WriteAllText(Path.Combine(folder, "herramienta-app-xyz.exe"), "x");
+
+        string found = FfmpegLocator.Find("herramienta-app-xyz.exe", _media.Dir, "");
+
+        Assert.Equal(Path.Combine(folder, "herramienta-app-xyz.exe"), found);
+    }
+
+    [Fact]
+    public void Application_copy_without_ffprobe_is_not_found()
     {
         string folder = Path.Combine(_media.Dir, "ffmpeg");
         Directory.CreateDirectory(folder);
         File.WriteAllText(Path.Combine(folder, "ffmpeg.exe"), "no es un ejecutable");
 
-        string found = FfmpegLocator.Find("ffmpeg.exe", _media.Dir);
-
-        Assert.Equal(Path.Combine(folder, "ffmpeg.exe"), found);
+        Assert.Throws<EngineException>(() => FfmpegLocator.Find("ffmpeg.exe", _media.Dir, ""));
     }
 
     [Fact]
@@ -58,8 +71,9 @@ public sealed class FfmpegLocatorTests : IDisposable
     }
 
     [Fact]
-    public void App_folder_wins_over_a_path_found_before()
+    public void Path_wins_over_the_application_copy()
     {
+        // Changed with M13: the application's own copy is now the fallback, after PATH.
         string onPath = Path.Combine(_media.Dir, "bin");
         Directory.CreateDirectory(onPath);
         File.WriteAllText(Path.Combine(onPath, "herramienta-abc.exe"), "x");
@@ -68,7 +82,7 @@ public sealed class FfmpegLocatorTests : IDisposable
         string own = Path.Combine(_media.Dir, "ffmpeg");
         Directory.CreateDirectory(own);
         File.WriteAllText(Path.Combine(own, "herramienta-abc.exe"), "x");
-        Assert.Equal(Path.Combine(own, "herramienta-abc.exe"), FfmpegLocator.Find("herramienta-abc.exe", _media.Dir, onPath));
+        Assert.Equal(Path.Combine(onPath, "herramienta-abc.exe"), FfmpegLocator.Find("herramienta-abc.exe", _media.Dir, onPath));
     }
 
     [Fact]
