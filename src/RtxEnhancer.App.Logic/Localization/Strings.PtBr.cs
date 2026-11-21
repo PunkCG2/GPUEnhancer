@@ -35,6 +35,7 @@ internal static partial class Strings
 
         // Preview
         ["Preview_Generate"] = "Gerar pré-visualização",
+        ["Preview_PauseTip"] = "Pausar ou retomar a pré-visualização",
         ["Preview_Limit"] = "Pré-visualização: {0:0.0} s (máx. {1}% do vídeo)",
         ["Preview_Original"] = "Original",
         ["Preview_Improved"] = "Melhorado",
@@ -104,6 +105,8 @@ internal static partial class Strings
 
         // Errors
         ["Err_Unknown"] = "Erro desconhecido.",
+        ["Err_UnexpectedLogged"] = "Ocorreu um erro inesperado. O aplicativo continua aberto, mas convém salvar o trabalho e reiniciá-lo. Um relatório foi salvo em: {0}",
+        ["Err_Unexpected"] = "Ocorreu um erro inesperado. O aplicativo continua aberto, mas convém reiniciá-lo.",
 
         // Options and labels
         ["Option_Exact"] = "Exato",

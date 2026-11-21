@@ -9,4 +9,6 @@ public static class Glyphs
     public static readonly string Remove = char.ConvertFromUtf32(0xE738);
     public static readonly string RemoveFinished = char.ConvertFromUtf32(0xEA99);   // broom
     public static readonly string RemoveAll = char.ConvertFromUtf32(0xE74D);        // bin
+    public static readonly string Play = char.ConvertFromUtf32(0xE768);
+    public static readonly string Pause = char.ConvertFromUtf32(0xE769);
 }

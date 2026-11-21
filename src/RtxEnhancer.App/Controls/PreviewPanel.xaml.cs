@@ -1,3 +1,4 @@
+using System.Windows;
 using System.Windows.Controls;
 
 namespace RtxEnhancer.App.Controls;
@@ -10,6 +11,9 @@ public partial class PreviewPanel : UserControl
     {
         InitializeComponent();
     }
+
+    // Pauses the video preview clip, or plays it again.
+    private void PauseButton_Click(object sender, RoutedEventArgs e) => Compare.TogglePlay();
 
     // Reads one frame of a video for the comparison before any preview exists.
     public Func<string, TimeSpan, Task<string>>? FrameProvider

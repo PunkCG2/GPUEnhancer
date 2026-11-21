@@ -25,6 +25,17 @@ public partial class CompareView : UserControl
     public static readonly DependencyProperty CursorSecondsProperty = DependencyProperty.Register(
         nameof(CursorSeconds), typeof(double), typeof(CompareView), new PropertyMetadata(0.0, OnCursorChanged));
 
+    // Read-only: only the view sets them, from the player state.
+    private static readonly DependencyPropertyKey IsPlayingPropertyKey = DependencyProperty.RegisterReadOnly(
+        nameof(IsPlaying), typeof(bool), typeof(CompareView), new PropertyMetadata(false));
+
+    public static readonly DependencyProperty IsPlayingProperty = IsPlayingPropertyKey.DependencyProperty;
+
+    private static readonly DependencyPropertyKey CanPausePropertyKey = DependencyProperty.RegisterReadOnly(
+        nameof(CanPause), typeof(bool), typeof(CompareView), new PropertyMetadata(false));
+
+    public static readonly DependencyProperty CanPauseProperty = CanPausePropertyKey.DependencyProperty;
+
     private enum Zoom { Fit, Hundred, Double }
 
     private Zoom _zoom = Zoom.Fit;
@@ -34,6 +45,10 @@ public partial class CompareView : UserControl
     private bool _draggingDivider;
     private int _frameVersion;
 
+    // Where the left button went down on the picture, to tell a click from a drag.
+    private bool _pressed;
+    private Point _pressedAt;
+
     // One player for the side-by-side clip: both halves are shown from the same frames, so they stay in step.
     private readonly MediaPlayer _player;
 
@@ -42,10 +57,14 @@ public partial class CompareView : UserControl
         InitializeComponent();
         _player = new MediaPlayer { IsMuted = true };
         // The clip loops: when it ends, it goes back to the start and plays again.
+        // A paused clip does not play on: it waits at the start until it is played again.
         _player.MediaEnded += (_, _) =>
         {
             _player.Position = TimeSpan.Zero;
-            _player.Play();
+            if (IsPlaying)
+            {
+                _player.Play();
+            }
         };
 
         // A player that is left open keeps its file and its decoder: it is closed when the view goes.
@@ -87,6 +106,12 @@ public partial class CompareView : UserControl
         get => (double)GetValue(CursorSecondsProperty);
         set => SetValue(CursorSecondsProperty, value);
     }
+
+    // True while the video preview clip plays.
+    public bool IsPlaying => (bool)GetValue(IsPlayingProperty);
+
+    // True while a video preview clip is loaded: only then can it be paused.
+    public bool CanPause => (bool)GetValue(CanPauseProperty);
 
     // Gives a PNG of the video frame at a time, used before a preview exists. Set by the window.
     public Func<string, TimeSpan, Task<string>>? FrameProvider { get; set; }
@@ -173,12 +198,36 @@ public partial class CompareView : UserControl
         }
         _player.Open(new Uri(path));
         _player.Play();
+        SetValue(IsPlayingPropertyKey, true);
+        SetValue(CanPausePropertyKey, true);
     }
 
     private void StopVideos()
     {
         _player.Stop();
         _player.Close();
+        SetValue(IsPlayingPropertyKey, false);
+        SetValue(CanPausePropertyKey, false);
+    }
+
+    // Pauses the clip when it plays, plays it when it is paused. Nothing happens without a clip.
+    public void TogglePlay()
+    {
+        if (!CanPause)
+        {
+            return;
+        }
+
+        if (IsPlaying)
+        {
+            _player.Pause();
+            SetValue(IsPlayingPropertyKey, false);
+        }
+        else
+        {
+            _player.Play();
+            SetValue(IsPlayingPropertyKey, true);
+        }
     }
 
     private async void RequestFrame()
@@ -308,6 +357,8 @@ public partial class CompareView : UserControl
 
     private void Viewport_MouseLeftButtonDown(object sender, MouseButtonEventArgs e)
     {
+        _pressed = true;
+        _pressedAt = e.GetPosition(Viewport);
         if (Media?.Kind != MediaKind.Image || _zoom == Zoom.Fit)
         {
             return;
@@ -341,9 +392,18 @@ public partial class CompareView : UserControl
 
     private void Viewport_MouseLeftButtonUp(object sender, MouseButtonEventArgs e)
     {
+        bool wasDividerDrag = _draggingDivider;
+        bool wasClick = _pressed && (e.GetPosition(Viewport) - _pressedAt).Length < 4;
+        _pressed = false;
         _draggingDivider = false;
         _panning = false;
         Viewport.ReleaseMouseCapture();
+
+        // A click on a video toggles play and pause. A divider drag or a pan that moved the pointer is not a click.
+        if (wasClick && !wasDividerDrag && Media?.Kind == MediaKind.Video)
+        {
+            TogglePlay();
+        }
     }
 
     // ---------- Zoom ----------

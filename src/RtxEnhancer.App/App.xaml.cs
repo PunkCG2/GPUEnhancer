@@ -17,6 +17,12 @@ public partial class App : Application
 
     private SingleInstance? _instance;
 
+    // Set once the localizer exists; the crash dialog reads its texts from here.
+    private Localizer? _localizer;
+
+    // True while the crash dialog is open: an error during it only writes its log.
+    private bool _crashDialogOpen;
+
     // Lets the running program take the foreground when this one asks it to.
     [System.Runtime.InteropServices.DllImport("user32.dll")]
     private static extern bool AllowSetForegroundWindow(int processId);
@@ -33,8 +39,32 @@ public partial class App : Application
             return;
         }
 
+        // Registered first, so that an error at any later point leaves a crash log.
+        // The self-test has no window and must never wait for a dialog.
+        bool selfTest = e.Args.Contains(SelfTestSwitch, StringComparer.Ordinal);
+        DispatcherUnhandledException += (_, args) =>
+        {
+            // Handled: the window stays open. The log is written before anything else can fail.
+            args.Handled = true;
+            string? path = LogCrash(args.Exception, "Dispatcher");
+            if (!selfTest && !_crashDialogOpen)
+            {
+                ShowCrashDialog(path);
+            }
+        };
+        AppDomain.CurrentDomain.UnhandledException += (_, args) =>
+        {
+            // The process ends after this handler, so there is no dialog.
+            LogCrash(args.ExceptionObject as Exception ?? new InvalidOperationException("Unknown exception object."), "AppDomain");
+        };
+        TaskScheduler.UnobservedTaskException += (_, args) =>
+        {
+            LogCrash(args.Exception, "Task");
+            args.SetObserved();
+        };
+
         // Self-test: no window is ever created. The result is the exit code.
-        if (e.Args.Contains(SelfTestSwitch, StringComparer.Ordinal))
+        if (selfTest)
         {
             ShutdownMode = ShutdownMode.OnExplicitShutdown;
             int code = await Task.Run(() => SelfTest.RunAsync(e.Args)).ConfigureAwait(true);
@@ -58,6 +88,7 @@ public partial class App : Application
 
         // Created on the UI thread: the view models capture its synchronization context.
         var localizer = new Localizer(AppLanguage.Es);
+        _localizer = localizer;
         var engine = new EnhancerService(localizer);
         var queue = new QueueViewModel(engine, new OutputPlannerAdapter(localizer), new SettingsStoreAdapter(),
             new WindowsShell(localizer), PreviewDebounce, localizer, CultureInfo.CurrentUICulture, forced);
@@ -89,6 +120,42 @@ public partial class App : Application
         _instance?.Dispose();
         base.OnExit(e);
     }
+
+    // Writes the crash log for the exception. Returns its path, or null when it could not be written.
+    private static string? LogCrash(Exception exception, string source)
+    {
+        string? version = typeof(App).Assembly.GetName().Version?.ToString();
+        return CrashLog.Write(CrashLog.DefaultFolder, exception, source, version, DateTime.Now);
+    }
+
+    // Shows the one crash dialog. Its owner is the main window when that is open.
+    private void ShowCrashDialog(string? path)
+    {
+        _crashDialogOpen = true;
+        try
+        {
+            string text = path is null ? Text("Err_Unexpected") : Text("Err_UnexpectedLogged", path);
+            string title = Text("Header_AppName");
+            Window? owner = MainWindow is { IsVisible: true } window ? window : null;
+            if (owner is null)
+            {
+                MessageBox.Show(text, title, MessageBoxButton.OK, MessageBoxImage.Error);
+            }
+            else
+            {
+                MessageBox.Show(owner, text, title, MessageBoxButton.OK, MessageBoxImage.Error);
+            }
+        }
+        finally
+        {
+            _crashDialogOpen = false;
+        }
+    }
+
+    // A text in the current language. Before the localizer exists, the Spanish text.
+    private string Text(string key, params object?[] args) => _localizer is { } localizer
+        ? localizer.Format(key, args)
+        : string.Format(CultureInfo.InvariantCulture, Localizer.GetFor(AppLanguage.Es, key), args);
 
     // The arguments that are files or folders that exist, as full paths. Options ("--x") are dropped.
     private static string[] ExistingPaths(IEnumerable<string> arguments)

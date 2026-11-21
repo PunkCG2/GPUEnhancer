@@ -82,4 +82,56 @@ public sealed class CompareViewTests
             view.Media = null;
         });
     }
+
+    private static PreviewResult SideBySideVideoPreview() => new(@"C:\no-existe\original.mp4", @"C:\no-existe\procesado.mp4",
+        true, TimeSpan.Zero, TimeSpan.FromSeconds(5), @"C:\no-existe\lado-a-lado.mp4");
+
+    [Fact]
+    public void Without_media_nothing_can_be_paused_and_toggle_does_nothing()
+    {
+        StaHost.Run(() =>
+        {
+            CompareView view = NewView();
+
+            Assert.False(view.CanPause);
+            view.TogglePlay();
+            Assert.False(view.IsPlaying);
+        });
+    }
+
+    [Fact]
+    public void Video_preview_starts_playing_and_toggles_between_paused_and_playing()
+    {
+        StaHost.Run(() =>
+        {
+            CompareView view = NewView();
+            view.Media = Video;
+            view.Preview = SideBySideVideoPreview();
+
+            Assert.True(view.CanPause);
+            Assert.True(view.IsPlaying);
+
+            view.TogglePlay();
+            Assert.False(view.IsPlaying);
+
+            view.TogglePlay();
+            Assert.True(view.IsPlaying);
+        });
+    }
+
+    [Fact]
+    public void Removing_the_preview_stops_and_disables_pause()
+    {
+        StaHost.Run(() =>
+        {
+            CompareView view = NewView();
+            view.Media = Video;
+            view.Preview = SideBySideVideoPreview();
+
+            view.Preview = null;
+
+            Assert.False(view.CanPause);
+            Assert.False(view.IsPlaying);
+        });
+    }
 }

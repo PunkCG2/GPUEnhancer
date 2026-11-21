@@ -49,17 +49,36 @@
             <Grid Margin="0,8,0,0">
                 <Grid.ColumnDefinitions>
                     <ColumnDefinition Width="Auto"/>
+                    <ColumnDefinition Width="Auto"/>
                     <ColumnDefinition Width="*"/>
                     <ColumnDefinition Width="Auto"/>
                 </Grid.ColumnDefinitions>
                 <!-- Videos: the file line shares the row of the preview button, at the right. The middle column must
                      be a star column: its indeterminate progress bar sizes its animation from its width, and in an
                      Auto column that made the layout run without end. -->
-                <TextBlock Grid.Column="2" Text="{Binding Selected.FileInfoText}" Style="{StaticResource Secondary}"
+                <TextBlock Grid.Column="3" Text="{Binding Selected.FileInfoText}" Style="{StaticResource Secondary}"
                            HorizontalAlignment="Right" VerticalAlignment="Center" Margin="12,0,0,0" TextTrimming="CharacterEllipsis"/>
                 <Button Grid.Column="0" Content="{Binding Path=[Preview_Generate], Mode=OneWay, Source={x:Static loc:Loc.Source}}" Padding="12,4"
                         Command="{Binding Selected.GeneratePreviewCommand}"/>
-                <StackPanel Grid.Column="1" Margin="12,0,0,0" VerticalAlignment="Center">
+                <!-- Pause and resume of the clip: the icon shows the action the button does. -->
+                <Button Grid.Column="1" Width="36" Height="32" Padding="0" Margin="8,0,0,0" Click="PauseButton_Click"
+                        IsEnabled="{Binding CanPause, ElementName=Compare}"
+                        ToolTip="{Binding Path=[Preview_PauseTip], Mode=OneWay, Source={x:Static loc:Loc.Source}}"
+                        AutomationProperties.Name="{Binding Path=[Preview_PauseTip], Mode=OneWay, Source={x:Static loc:Loc.Source}}">
+                    <TextBlock FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets" FontSize="16">
+                        <TextBlock.Style>
+                            <Style TargetType="TextBlock">
+                                <Setter Property="Text" Value="{x:Static controls:Glyphs.Pause}"/>
+                                <Style.Triggers>
+                                    <DataTrigger Binding="{Binding IsPlaying, ElementName=Compare}" Value="False">
+                                        <Setter Property="Text" Value="{x:Static controls:Glyphs.Play}"/>
+                                    </DataTrigger>
+                                </Style.Triggers>
+                            </Style>
+                        </TextBlock.Style>
+                    </TextBlock>
+                </Button>
+                <StackPanel Grid.Column="2" Margin="12,0,0,0" VerticalAlignment="Center">
                     <TextBlock Text="{Binding Selected.PreviewLimitText}" Style="{StaticResource Secondary}"
                                TextWrapping="NoWrap" TextTrimming="CharacterEllipsis" ToolTip="{Binding Selected.PreviewLimitText}"/>
                     <TextBlock Text="{Binding Selected.PreviewBlockReason}" Style="{StaticResource Secondary}"

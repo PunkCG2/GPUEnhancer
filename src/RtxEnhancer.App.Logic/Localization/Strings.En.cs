@@ -35,6 +35,7 @@ internal static partial class Strings
 
         // Preview
         ["Preview_Generate"] = "Generate preview",
+        ["Preview_PauseTip"] = "Pause or resume the preview",
         ["Preview_Limit"] = "Preview: {0:0.0} s (max. {1}% of the video)",
         ["Preview_Original"] = "Original",
         ["Preview_Improved"] = "Enhanced",
@@ -104,6 +105,8 @@ internal static partial class Strings
 
         // Errors
         ["Err_Unknown"] = "Unknown error.",
+        ["Err_UnexpectedLogged"] = "An unexpected error occurred. The app is still open, but you should save your work and restart it. A report was saved to: {0}",
+        ["Err_Unexpected"] = "An unexpected error occurred. The app is still open, but you should restart it.",
 
         // Options and labels
         ["Option_Exact"] = "Exact",
