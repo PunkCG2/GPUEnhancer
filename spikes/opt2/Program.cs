@@ -25,6 +25,13 @@ if (args[0] == "first")
     return 0;
 }
 
+// gaps <variants folder> <product model folder> <width> <height> [frames]: what is still done on the CPU, against
+// model variants that do it on the GPU (made by make_gap_variants.py). BT.709, limited range.
+if (args[0] == "gaps")
+{
+    return Gaps(args[1], args[2], int.Parse(args[3]), int.Parse(args[4]), args.Length > 5 ? int.Parse(args[5]) : 20);
+}
+
 string variants = args[0], productModels = args[1];
 int width = int.Parse(args[2]), height = int.Parse(args[3]);
 int frames = args.Length > 4 ? int.Parse(args[4]) : 20;
@@ -125,3 +132,169 @@ foreach (int factor in new[] { 4, 2 })
     Console.WriteLine($"product NV12 {factor}x  median {times[times.Count / 2],7:0.0} ms  min {times[0],7:0.0}  = {1000 / times[times.Count / 2],6:0.0} fps");
 }
 return 0;
+
+static double Median(int frames, Action body)
+{
+    for (int i = 0; i < 3; i++) body();
+    var times = new List<double>();
+    for (int i = 0; i < frames; i++)
+    {
+        var one = Stopwatch.StartNew();
+        body();
+        times.Add(one.Elapsed.TotalMilliseconds);
+    }
+    times.Sort();
+    return times[times.Count / 2];
+}
+
+static InferenceSession OpenDml(string path)
+{
+    using var options = new SessionOptions { EnableMemoryPattern = false, ExecutionMode = ExecutionMode.ORT_SEQUENTIAL };
+    options.AppendExecutionProvider_DML(0);
+    return new InferenceSession(path, options);
+}
+
+static (double Luma, double Chroma) MeanDifference(byte[] a, byte[] b, int plane)
+{
+    double luma = 0, chroma = 0;
+    for (int i = 0; i < plane; i++) luma += Math.Abs(a[i] - b[i]);
+    for (int i = plane; i < a.Length; i++) chroma += Math.Abs(a[i] - b[i]);
+    return (luma / plane, chroma / (a.Length - plane));
+}
+
+static int Gaps(string variants, string productModels, int width, int height, int frames)
+{
+    var colorSpace = new ColorSpace(ColorMatrix.Bt709, false);
+    const float kr = 0.2126f, kb = 0.0722f, kg = 1 - kr - kb;
+    // RGB 0..1 -> codes (the same numbers as the engine's FrameConvert.YuvCoefficients).
+    float cbS = 224f / (2 * (1 - kb)), crS = 224f / (2 * (1 - kr));
+    float[] yuvWeight = [219 * kr, 219 * kg, 219 * kb, -cbS * kr, -cbS * kg, cbS * (1 - kb), crS * (1 - kr), -crS * kg, -crS * kb];
+    float[] yuvBias = [16.5f, 128.5f, 128.5f];
+    // Codes (Y, Cb, Cr) -> RGB 0..1 (the same arithmetic as the engine's Nv12ToRgbPlanar).
+    float ls = 1f / 219f, cs = 1f / 224f, crToR = 2 * (1 - kr) * cs, cbToB = 2 * (1 - kb) * cs;
+    float gCb = -kb * cbToB / kg, gCr = -kr * crToR / kg;
+    float[] rgbWeight = [ls, 0, crToR, ls, gCb, gCr, ls, cbToB, 0];
+    float[] rgbBias = [-16 * ls - 128 * crToR, -16 * ls - 128 * (gCb + gCr), -16 * ls - 128 * cbToB];
+
+    // A smooth NV12 frame with colour.
+    int plane = width * height;
+    var nv12 = new byte[plane * 3 / 2];
+    for (int y = 0; y < height; y++)
+        for (int x = 0; x < width; x++)
+            nv12[y * width + x] = (byte)(40 + 150 * (0.5 + 0.5 * Math.Sin(x * 0.03) * Math.Cos(y * 0.02)));
+    for (int cy = 0; cy < height / 2; cy++)
+        for (int cx = 0; cx < width / 2; cx++)
+        {
+            nv12[plane + cy * width + cx * 2] = (byte)(128 + 40 * Math.Sin(cx * 0.05));
+            nv12[plane + cy * width + cx * 2 + 1] = (byte)(128 + 40 * Math.Cos(cy * 0.04));
+        }
+
+    Console.WriteLine($"== gaps {width}x{height}, {frames} frames ==");
+    var product = new Dictionary<int, byte[]>();
+    var productMs = new Dictionary<int, double>();
+    foreach (int factor in new[] { 2, 3, 4 })
+    {
+        int outW = width * factor, outH = height * factor;
+        using IVsr up = GenerativeUpscaler.Create(productModels, width, height, outW, outH, PixelFormat.Nv12, colorSpace);
+        var dst = new byte[outW * outH * 3 / 2];
+        productMs[factor] = Median(frames, () => up.Process(nv12, dst));
+        product[factor] = dst;
+        Console.WriteLine($"product {factor}x                         {productMs[factor],7:0.0} ms");
+    }
+
+    var yuvFeed = new[]
+    {
+        NamedOnnxValue.CreateFromTensor("yuv_weight", new DenseTensor<float>(yuvWeight, [3, 3, 1, 1])),
+        NamedOnnxValue.CreateFromTensor("yuv_bias", new DenseTensor<float>(yuvBias, [3])),
+    };
+    var floats = new float[3 * plane];   // content does not change the speed
+    NamedOnnxValue image = NamedOnnxValue.CreateFromTensor("image", new DenseTensor<float>(floats, [1, 3, height, width]));
+
+    // Gap 1: the input conversion. Model alone with a ready float picture, then with the conversion on the GPU.
+    foreach ((int factor, string file, string variant) in new[]
+        { (2, "real_esrgan_general_x4v3_fp16_2x_nv12.onnx", "nv12in_2x.onnx"), (4, "real_esrgan_general_x4v3_fp16_nv12.onnx", "nv12in_4x.onnx") })
+    {
+        int outW = width * factor, outH = height * factor;
+        var dst = new byte[outW * outH * 3 / 2];
+        void Collect(IDisposableReadOnlyCollection<DisposableNamedOnnxValue> results)
+        {
+            ((DenseTensor<byte>)results.First(r => r.Name == "luma").AsTensor<byte>()).Buffer.Span.CopyTo(dst);
+            ((DenseTensor<byte>)results.First(r => r.Name == "chroma").AsTensor<byte>()).Buffer.Span.CopyTo(dst.AsSpan(outW * outH));
+        }
+
+        using (InferenceSession session = OpenDml(Path.Combine(productModels, file)))
+        {
+            NamedOnnxValue[] feed = [image, .. yuvFeed];
+            double ms = Median(frames, () => { using var r = session.Run(feed); Collect(r); });
+            Console.WriteLine($"model {factor}x, float picture ready        {ms,7:0.0} ms   -> CPU input conversion in the product: {productMs[factor] - ms,5:0.0} ms");
+        }
+
+        using (InferenceSession session = OpenDml(Path.Combine(variants, variant)))
+        {
+            var luma = new byte[plane];
+            var chroma = new byte[plane / 2];
+            NamedOnnxValue[] feed =
+            [
+                NamedOnnxValue.CreateFromTensor("luma_in", new DenseTensor<byte>(luma, [1, 1, height, width])),
+                NamedOnnxValue.CreateFromTensor("chroma_in", new DenseTensor<byte>(chroma, [1, height / 2, width / 2, 2])),
+                NamedOnnxValue.CreateFromTensor("rgb_weight", new DenseTensor<float>(rgbWeight, [3, 3, 1, 1])),
+                NamedOnnxValue.CreateFromTensor("rgb_bias", new DenseTensor<float>(rgbBias, [3])),
+                .. yuvFeed,
+            ];
+            double ms = Median(frames, () =>
+            {
+                nv12.AsSpan(0, plane).CopyTo(luma);
+                nv12.AsSpan(plane).CopyTo(chroma);
+                using var r = session.Run(feed);
+                Collect(r);
+            });
+            (double dl, double dc) = MeanDifference(dst, product[factor], outW * outH);
+            Console.WriteLine($"model {factor}x, NV12 in on the GPU (whole)   {ms,7:0.0} ms   vs product {productMs[factor],5:0.0} ms; mean difference luma {dl:0.00}, chroma {dc:0.00}");
+        }
+    }
+
+    // Gap 2: a size between 2x and 4x (3x). Product: RGB model + reduction and conversion on the CPU.
+    try
+    {
+        using InferenceSession session = OpenDml(Path.Combine(variants, "resize_4x.onnx"));
+        int outW = width * 3, outH = height * 3;
+        var dst = new byte[outW * outH * 3 / 2];
+        NamedOnnxValue[] feed =
+        [
+            image,
+            NamedOnnxValue.CreateFromTensor("out_size", new DenseTensor<long>(new long[] { 1, 3, outH, outW }, [4])),
+            .. yuvFeed,
+        ];
+        double ms = Median(frames, () =>
+        {
+            using var r = session.Run(feed);
+            ((DenseTensor<byte>)r.First(x => x.Name == "luma").AsTensor<byte>()).Buffer.Span.CopyTo(dst);
+            ((DenseTensor<byte>)r.First(x => x.Name == "chroma").AsTensor<byte>()).Buffer.Span.CopyTo(dst.AsSpan(outW * outH));
+        });
+        Console.WriteLine($"model 3x, reduced on the GPU, float ready {ms,7:0.0} ms   vs product 3x {productMs[3],5:0.0} ms (which includes the CPU input conversion)");
+
+        // Same picture through both, to compare the results: the float picture the product would build from nv12.
+        for (int y = 0; y < height; y++)
+            for (int x = 0; x < width; x++)
+            {
+                float luma = nv12[y * width + x], cb = nv12[plane + (y / 2) * width + (x & ~1)], cr = nv12[plane + (y / 2) * width + (x & ~1) + 1];
+                for (int c = 0; c < 3; c++)
+                    floats[c * plane + y * width + x] = Math.Clamp(
+                        rgbWeight[3 * c] * luma + rgbWeight[3 * c + 1] * cb + rgbWeight[3 * c + 2] * cr + rgbBias[c], 0f, 1f);
+            }
+        using (var r = session.Run(feed))
+        {
+            ((DenseTensor<byte>)r.First(x => x.Name == "luma").AsTensor<byte>()).Buffer.Span.CopyTo(dst);
+            ((DenseTensor<byte>)r.First(x => x.Name == "chroma").AsTensor<byte>()).Buffer.Span.CopyTo(dst.AsSpan(outW * outH));
+        }
+        (double dl, double dc) = MeanDifference(dst, product[3], outW * outH);
+        int worst = 0;
+        for (int i = 0; i < outW * outH; i++) worst = Math.Max(worst, Math.Abs(dst[i] - product[3][i]));
+        Console.WriteLine($"   3x GPU against product 3x: mean difference luma {dl:0.00}, chroma {dc:0.00}; largest luma difference {worst}");
+    }
+    catch (OnnxRuntimeException ex)
+    {
+        Console.WriteLine("3x on the GPU failed: " + ex.Message.Split('\n')[0]);
+    }
+    return 0;
+}
