@@ -7,6 +7,10 @@ public sealed class ImageProcessor(ICore core)
 {
     private const byte Opaque = 255;
 
+    // Held while a picture uses the GPU. Process-wide: the limit it protects is of the process, not of one core.
+    private static readonly object GpuStep = new();
+
+    /// Safe to call from several threads at once with the same core.
     public ImageResult Process(ImageJob job, CancellationToken cancel = default)
     {
         ArgumentNullException.ThrowIfNull(job);
@@ -36,9 +40,13 @@ public sealed class ImageProcessor(ICore core)
         // 4. Upscaling on the colour channels: the native VSR or the generative model.
         cancel.ThrowIfCancellationRequested();
         byte[] pixels = new byte[(long)outWidth * outHeight * 4];
-        using (IVsr vsr = Upscalers.Create(core, job.Method, job.ModelDirectory, info.Width, info.Height,
-                   outWidth, outHeight, job.Quality, PixelFormat.Rgba8, new ColorSpace(ColorMatrix.Bt709, FullRange: false)))
+        // Several pictures may be processed at once: reading and writing run side by side, this step one at a time.
+        // NGX allows a single VSR instance per process, and the GPU gains nothing from two at once (measured).
+        lock (GpuStep)
         {
+            cancel.ThrowIfCancellationRequested();
+            using IVsr vsr = Upscalers.Create(core, job.Method, job.ModelDirectory, info.Width, info.Height,
+                outWidth, outHeight, job.Quality, PixelFormat.Rgba8, new ColorSpace(ColorMatrix.Bt709, FullRange: false));
             vsr.Process(source.Pixels, pixels);
         }
 

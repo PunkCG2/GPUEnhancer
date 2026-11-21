@@ -195,6 +195,9 @@ public sealed class FakeEnhancerService : IEnhancerService
         return $"{stem}.{extension}";
     }
 
+    // One after another unless a test asks for more.
+    public int MaxParallelImages { get; set; } = 1;
+
     public Task<ProcessResult> ProcessAsync(JobRequest request, IProgress<ProgressInfo> progress, CancellationToken cancel)
     {
         var call = new ProcessCall(request, progress, cancel);

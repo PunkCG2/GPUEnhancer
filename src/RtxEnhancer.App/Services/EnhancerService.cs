@@ -7,8 +7,10 @@ using Engine = RtxEnhancer.Engine;
 namespace RtxEnhancer.App.Services;
 
 // The only class of the application that uses RtxEnhancer.Engine. Every call into the native core runs on a
-// background thread, and one core operation runs at a time (_coreGate). A preview yields to a process: the
-// preview is cancelled and the process waits for the core only as long as the cancelled preview needs to stop.
+// background thread. _coreGate decides what runs together: a video, a preview, the startup and the shutdown each
+// run alone; pictures run several at once (their reading and writing is CPU work in ffmpeg; the engine lets one
+// at a time use the GPU). A preview yields to a process: the preview is cancelled and the process waits for the
+// core only as long as the cancelled preview needs to stop.
 public sealed class EnhancerService : IEnhancerService
 {
     private const int PreviewMaxSide = 1920;
@@ -17,14 +19,20 @@ public sealed class EnhancerService : IEnhancerService
     private readonly Localizer _localizer;
     private readonly string _appDirectory;
     private readonly string _previewRoot;
-    private readonly SemaphoreSlim _coreGate = new(1, 1);
+    // Pictures at once: half the logical processors, 8 at most. Measured on 16 processors: with 12 the batches came
+    // out slower and irregular (each job blocks thread-pool threads while its ffmpeg runs).
+    private static readonly int ParallelImages = Math.Clamp(Environment.ProcessorCount / 2, 1, 8);
+    // A picture takes one slot per this many megapixels of result, so large ones leave room in memory for fewer.
+    private const double MegapixelsPerSlot = 32;
+    private readonly WeightedGate _coreGate = new(ParallelImages);
+    private readonly SemaphoreSlim _probeGate = new(Environment.ProcessorCount, Environment.ProcessorCount);
     private readonly object _gate = new();
 
     private Engine.ICore? _core;
     private StartupInfo? _startup;
     private Engine.WorkerCommand? _worker;
     private CancellationTokenSource? _previewCts;
-    private CancellationTokenSource? _processCts;
+    private readonly HashSet<CancellationTokenSource> _processes = [];   // the processes in flight
     private bool _disposed;
     private readonly bool _sweepStalePreviews;
 
@@ -67,8 +75,7 @@ public sealed class EnhancerService : IEnhancerService
 
     public async Task<StartupInfo> InitializeAsync(CancellationToken cancel)
     {
-        await _coreGate.WaitAsync(cancel).ConfigureAwait(false);
-        try
+        using IDisposable alone = await _coreGate.EnterAloneAsync(cancel).ConfigureAwait(false);
         {
             ThrowIfDisposed();
             // Kept once it is complete. While ffmpeg is missing the startup runs again after each download.
@@ -78,10 +85,6 @@ public sealed class EnhancerService : IEnhancerService
             }
             StartupInfo info = await Task.Run(() => CreateCore(), CancellationToken.None).ConfigureAwait(false);
             return info;
-        }
-        finally
-        {
-            _coreGate.Release();
         }
     }
 
@@ -204,8 +207,20 @@ public sealed class EnhancerService : IEnhancerService
 
     // ---------- Probe ----------
 
-    public Task<MediaInfo> ProbeAsync(string path, CancellationToken cancel) =>
-        Task.Run(() => Probe(path, cancel), cancel);
+    // At most one probe per logical processor at a time. Without the limit, adding many files queued one blocked
+    // thread-pool thread per file, and the pool, which adds threads slowly, took about 10 s for 120 files (measured).
+    public async Task<MediaInfo> ProbeAsync(string path, CancellationToken cancel)
+    {
+        await _probeGate.WaitAsync(cancel).ConfigureAwait(false);
+        try
+        {
+            return await Task.Run(() => Probe(path, cancel), cancel).ConfigureAwait(false);
+        }
+        finally
+        {
+            _probeGate.Release();
+        }
+    }
 
     private MediaInfo Probe(string path, CancellationToken cancel)
     {
@@ -352,7 +367,7 @@ public sealed class EnhancerService : IEnhancerService
         lock (_gate)
         {
             ThrowIfDisposed();
-            _processCts = cts;
+            _processes.Add(cts);
             preview = _previewCts;
         }
         // A running or pending preview yields to the process.
@@ -362,8 +377,9 @@ public sealed class EnhancerService : IEnhancerService
         {
             // The batch subfolder ("Img" or "Video") is created with the first file that needs it.
             EnsureOutputFolder(request.OutputPath);
-            return await ExclusiveAsync(
-                (core, worker, token) => request.Media.Kind == MediaKind.Image
+            bool image = request.Media.Kind == MediaKind.Image;
+            return await GatedAsync(image ? ImageSlots(request) : _coreGate.Capacity,
+                (core, worker, token) => image
                     ? ProcessImage(core, request, token)
                     : ProcessVideo(core, worker, request, progress, token),
                 cts.Token).ConfigureAwait(false);
@@ -372,14 +388,32 @@ public sealed class EnhancerService : IEnhancerService
         {
             lock (_gate)
             {
-                if (ReferenceEquals(_processCts, cts))
-                {
-                    _processCts = null;
-                }
+                _processes.Remove(cts);
             }
             cts.Dispose();
         }
     }
+
+    public int MaxParallelImages => _coreGate.Capacity;
+
+    // Slots a picture takes: one per MegapixelsPerSlot of its result. A size that cannot be computed counts as one:
+    // the job then fails by itself with the reason.
+    private int ImageSlots(JobRequest request)
+    {
+        try
+        {
+            (int width, int height) = ComputeSize(request.Media, request.Scale, request.Method);
+            return SlotsFor(width, height);
+        }
+        catch (ServiceException)
+        {
+            return 1;
+        }
+    }
+
+    // Slots of the gate for a result of this size (public for the tests).
+    public static int SlotsFor(int width, int height) =>
+        Math.Max(1, (int)Math.Ceiling((long)width * height / 1e6 / MegapixelsPerSlot));
 
     private static void EnsureOutputFolder(string outputPath)
     {
@@ -445,7 +479,7 @@ public sealed class EnhancerService : IEnhancerService
         lock (_gate)
         {
             ThrowIfDisposed();
-            if (_processCts is not null)
+            if (_processes.Count > 0)
             {
                 cts.Dispose();
                 throw new OperationCanceledException(_localizer["Msg_Busy"]);
@@ -458,7 +492,7 @@ public sealed class EnhancerService : IEnhancerService
 
         try
         {
-            return await ExclusiveAsync(
+            return await GatedAsync(_coreGate.Capacity,
                 (core, worker, token) => request.Media.Kind == MediaKind.Image
                     ? PreviewImage(core, request, token)
                     : PreviewVideo(core, worker, request, cursor, token),
@@ -582,7 +616,7 @@ public sealed class EnhancerService : IEnhancerService
     public async ValueTask DisposeAsync()
     {
         CancellationTokenSource? preview;
-        CancellationTokenSource? process;
+        CancellationTokenSource[] processes;
         lock (_gate)
         {
             if (_disposed)
@@ -592,14 +626,23 @@ public sealed class EnhancerService : IEnhancerService
             _disposed = true;
             _localizer.Changed -= OnLanguageChanged;
             preview = _previewCts;
-            process = _processCts;
+            processes = [.. _processes];
         }
         preview?.Cancel();
-        process?.Cancel();
+        foreach (CancellationTokenSource process in processes)
+        {
+            try
+            {
+                process.Cancel();
+            }
+            catch (ObjectDisposedException)
+            {
+                // That process ended between the copy and here: nothing left to cancel.
+            }
+        }
 
-        // Waits for the running core operation, which has been cancelled, to stop before the core is freed.
-        await _coreGate.WaitAsync().ConfigureAwait(false);
-        try
+        // Waits for the running core operations, which have been cancelled, to stop before the core is freed.
+        using (await _coreGate.EnterAloneAsync().ConfigureAwait(false))
         {
             Engine.ICore? core;
             lock (_gate)
@@ -608,10 +651,6 @@ public sealed class EnhancerService : IEnhancerService
                 _core = null;
             }
             core?.Dispose();
-        }
-        finally
-        {
-            _coreGate.Release();
         }
 
         DeleteFolder(_previewRoot);
@@ -623,12 +662,12 @@ public sealed class EnhancerService : IEnhancerService
 
     // ---------- Helpers ----------
 
-    // Runs one core operation at a time, on a background thread. Waits for the operation to finish even when cancelled,
-    // so the core is never used by two operations at once.
-    private async Task<T> ExclusiveAsync<T>(Func<Engine.ICore, Engine.WorkerCommand?, CancellationToken, T> work,
+    // Runs one core operation on a background thread, holding that many slots of the gate (all of them = alone).
+    // Waits for the operation to finish even when cancelled, so the slots are never given back while it still runs.
+    private async Task<T> GatedAsync<T>(int slots, Func<Engine.ICore, Engine.WorkerCommand?, CancellationToken, T> work,
         CancellationToken cancel)
     {
-        await _coreGate.WaitAsync(cancel).ConfigureAwait(false);
+        using IDisposable held = await _coreGate.EnterAsync(slots, cancel).ConfigureAwait(false);
         try
         {
             Engine.ICore core;
@@ -648,10 +687,6 @@ public sealed class EnhancerService : IEnhancerService
         catch (Engine.EngineException ex)
         {
             throw Failure(ex);
-        }
-        finally
-        {
-            _coreGate.Release();
         }
     }
 

@@ -26,6 +26,45 @@ public sealed class ImageProcessorTests : IDisposable
     }
 
     [Fact]
+    public void Several_pictures_at_once_use_the_core_one_at_a_time_and_all_finish()
+    {
+        int inside = 0, worst = 0;
+        _core.FrameDelay = TimeSpan.FromMilliseconds(15);
+        _core.FrameHook = _ =>
+        {
+            int now = Interlocked.Increment(ref inside);
+            worst = Math.Max(worst, now);   // written only while the processor holds its lock, if it works
+            Thread.Sleep(5);
+            Interlocked.Decrement(ref inside);
+        };
+        ImageProcessor processor = Processor;
+
+        // Threads of its own: blocking thread-pool threads here slows the timing tests that run alongside.
+        var failures = new List<Exception>();
+        Thread[] threads = Enumerable.Range(0, 6).Select(t => new Thread(() =>
+        {
+            try
+            {
+                for (int i = t; i < 12; i += 6)
+                    processor.Process(new ImageJob(_media.OpaquePng, Out($"junta{i}.png"), new ScaleRequest.Factor(2), 4));
+            }
+            catch (Exception ex)
+            {
+                lock (failures) failures.Add(ex);
+            }
+        })).ToArray();
+        foreach (Thread thread in threads) thread.Start();
+        foreach (Thread thread in threads) thread.Join();
+
+        Assert.Empty(failures);
+        Assert.Equal(1, worst);
+        Assert.Equal(12, _core.CreateCalls.Count);
+        for (int i = 0; i < 12; i++)
+            Assert.Equal((128, 96), (ImageIo.Probe(Out($"junta{i}.png")).Width, ImageIo.Probe(Out($"junta{i}.png")).Height));
+        Assert.Empty(Directory.GetFiles(_media.Dir, "*.tmp-*"));
+    }
+
+    [Fact]
     public void Same_format_default()
     {
         Processor.Process(new ImageJob(_media.PhotoJpg, Out("a.jpg"), new ScaleRequest.Factor(2), 4));

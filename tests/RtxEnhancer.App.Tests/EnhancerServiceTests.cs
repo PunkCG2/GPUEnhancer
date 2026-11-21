@@ -161,6 +161,102 @@ public sealed class EnhancerServiceTests
     }
 
     [Fact]
+    public async Task Pictures_processed_at_once_all_finish_with_the_right_result()
+    {
+        using var media = new AppMedia();
+        var service = await SharedService.GetAsync();
+        Assert.InRange(service.MaxParallelImages, 1, 8);
+        MediaInfo photo = await service.ProbeAsync(media.Photo, CancellationToken.None);
+        MediaInfo alpha = await service.ProbeAsync(media.Alpha, CancellationToken.None);
+        MediaInfo jpeg = await service.ProbeAsync(media.Jpeg, CancellationToken.None);
+
+        // More calls than slots, two methods mixed, all started together.
+        var jobs = new List<(Task<ProcessResult> Task, string Output, MediaInfo Source)>();
+        for (int i = 0; i < 12; i++)
+        {
+            MediaInfo source = (i % 3) switch { 0 => photo, 1 => alpha, _ => jpeg };
+            string output = Path.Combine(media.Dir, $"lote{i}.png");
+            MethodChoice method = i % 4 == 3 ? MethodChoice.Generative : MethodChoice.Vsr;
+            jobs.Add((service.ProcessAsync(Request(source, output, TwoX, format: ImageFormatChoice.Png, method: method),
+                new Progress<ProgressInfo>(), CancellationToken.None), output, source));
+        }
+        await Task.WhenAll(jobs.Select(j => j.Task));
+
+        foreach ((Task<ProcessResult> task, string output, MediaInfo source) in jobs)
+        {
+            ProcessResult result = await task;
+            Assert.Equal(output, result.OutputPath);
+            MediaInfo written = await service.ProbeAsync(output, CancellationToken.None);
+            Assert.Equal((result.Width, result.Height), (written.Width, written.Height));
+            Assert.Equal((2 * source.Width, 2 * source.Height), (written.Width, written.Height));
+        }
+        Assert.Empty(Directory.GetFiles(media.Dir, "*.tmp-*"));
+    }
+
+    [Fact]
+    public async Task Pictures_at_once_give_the_same_file_as_one_alone()
+    {
+        using var media = new AppMedia();
+        var service = await SharedService.GetAsync();
+        MediaInfo photo = await service.ProbeAsync(media.Photo, CancellationToken.None);
+        string alone = Path.Combine(media.Dir, "sola.png");
+        await service.ProcessAsync(Request(photo, alone, TwoX, format: ImageFormatChoice.Png),
+            new Progress<ProgressInfo>(), CancellationToken.None);
+
+        string[] outputs = Enumerable.Range(0, 6).Select(i => Path.Combine(media.Dir, $"junta{i}.png")).ToArray();
+        await Task.WhenAll(outputs.Select(output => service.ProcessAsync(
+            Request(photo, output, TwoX, format: ImageFormatChoice.Png), new Progress<ProgressInfo>(), CancellationToken.None)));
+
+        byte[] expected = File.ReadAllBytes(alone);
+        Assert.All(outputs, output => Assert.Equal(expected, File.ReadAllBytes(output)));
+    }
+
+    [Fact]
+    public async Task Cancelling_pictures_at_once_leaves_no_file()
+    {
+        using var media = new AppMedia();
+        var service = await SharedService.GetAsync();
+        MediaInfo photo = await service.ProbeAsync(media.Photo, CancellationToken.None);
+        using var cancel = new CancellationTokenSource();
+
+        Task<ProcessResult>[] jobs = Enumerable.Range(0, 10).Select(i => service.ProcessAsync(
+            Request(photo, Path.Combine(media.Dir, $"cancelada{i}.png"), TwoX, format: ImageFormatChoice.Png),
+            new Progress<ProgressInfo>(), cancel.Token)).ToArray();
+        cancel.Cancel();
+        try
+        {
+            await Task.WhenAll(jobs);
+        }
+        catch (OperationCanceledException)
+        {
+            // Expected for the ones that had not finished.
+        }
+
+        // Each one either finished (its file is complete) or was cancelled (nothing of it is left).
+        for (int i = 0; i < jobs.Length; i++)
+        {
+            string output = Path.Combine(media.Dir, $"cancelada{i}.png");
+            Assert.Equal(jobs[i].IsCompletedSuccessfully, File.Exists(output));
+        }
+        Assert.Empty(Directory.GetFiles(media.Dir, "*.tmp-*"));
+        // The service still works afterwards.
+        string after = Path.Combine(media.Dir, "despues.png");
+        await service.ProcessAsync(Request(photo, after, TwoX, format: ImageFormatChoice.Png),
+            new Progress<ProgressInfo>(), CancellationToken.None);
+        Assert.True(File.Exists(after));
+    }
+
+    [Theory]
+    [InlineData(640, 360, 1)]
+    [InlineData(5656, 5656, 1)]     // 32 megapixels: still one slot
+    [InlineData(5700, 5700, 2)]
+    [InlineData(8192, 8192, 3)]     // the largest result: 67 megapixels
+    public void A_picture_takes_one_slot_per_32_megapixels_of_result(int width, int height, int slots)
+    {
+        Assert.Equal(slots, EnhancerService.SlotsFor(width, height));
+    }
+
+    [Fact]
     public async Task Process_video_fps()
     {
         using var media = new AppMedia();

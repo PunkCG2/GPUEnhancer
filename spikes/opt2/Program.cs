@@ -45,7 +45,12 @@ if (args[0] == "vsrloop")
 // imgbatch <product model folder> <output folder> <image> <jobs> <vsr|gen>: a batch with several pictures at a time.
 if (args[0] == "imgbatch")
 {
-    return ParallelSpike.ImageBatch(args[1], args[2], args[3], int.Parse(args[4]), args[5] == "gen");
+    return ParallelSpike.ImageBatch(args[1], args[2], args[3], int.Parse(args[4]), args[5] == "gen", args[5] != "none");
+}
+// probes <folder>: the cost of finding out what each file is.
+if (args[0] == "probes")
+{
+    return ParallelSpike.Probes(Directory.GetFiles(args[1]));
 }
 // img <product model folder> <output folder> <image>...: where the time of one picture goes.
 if (args[0] == "img")

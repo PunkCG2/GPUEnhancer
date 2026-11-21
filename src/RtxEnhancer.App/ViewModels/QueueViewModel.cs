@@ -42,7 +42,8 @@ public sealed class QueueViewModel : ObservableObject, IAsyncDisposable
     private bool _openFolderWhenDone;
     private bool _isBusy;
     private CancellationTokenSource? _processCts;
-    private QueueItemViewModel? _current;
+    // The rows in progress: one video, or up to IEnhancerService.MaxParallelImages pictures.
+    private readonly List<QueueItemViewModel> _active = [];
     private string? _remainingText;
     private int _runDone;
     private int _runFailed;
@@ -492,7 +493,7 @@ public sealed class QueueViewModel : ObservableObject, IAsyncDisposable
         }
     }
 
-    // (finished rows of this run + fraction of the row in progress) / rows of this run.
+    // (finished rows of this run + fractions of the rows in progress) / rows of this run.
     public double BatchProgressFraction
     {
         get
@@ -508,13 +509,14 @@ public sealed class QueueViewModel : ObservableObject, IAsyncDisposable
                 {
                     return 0;
                 }
-                double current = _current?.ProgressFraction ?? 0;
+                double current = _active.Sum(row => row.ProgressFraction);
                 return (RunFinishedCount() + current) / count;
             }
         }
     }
 
-    // "Archivo 2 de 4 · quedan 03:10": the remaining time is the one of the row in progress.
+    // "Archivo 2 de 4 · quedan 03:10": the remaining time is the one of the row in progress. With several pictures
+    // in progress the number is the last of them.
     public string BatchProgressText
     {
         get
@@ -525,7 +527,7 @@ public sealed class QueueViewModel : ObservableObject, IAsyncDisposable
                 {
                     return string.Empty;
                 }
-                int index = RunFinishedCount() + (_current is null ? 0 : 1);
+                int index = RunFinishedCount() + _active.Count;
                 return _localizer.Format("Msg_BatchProgress", index, RunCount(),
                     _remainingText ?? _localizer["Preview_UnknownClock"]);
             }
@@ -669,7 +671,7 @@ public sealed class QueueViewModel : ObservableObject, IAsyncDisposable
             token = cts.Token;
             _isBusy = true;
             _host.Busy = true;
-            _current = null;
+            _active.Clear();
             _remainingText = null;
             _runDone = 0;
             _runFailed = 0;
@@ -698,18 +700,28 @@ public sealed class QueueViewModel : ObservableObject, IAsyncDisposable
         }
     }
 
-    // The linear run: rows Queued, top to bottom, including the rows added during the run. A failing row does not
-    // stop the run. Cancelling stops it at the row in progress.
+    // The run: rows Queued, top to bottom, including the rows added during the run. A failing row does not stop the
+    // run. Cancelling stops it at the rows in progress. A video runs alone. Pictures run several at once, up to
+    // IEnhancerService.MaxParallelImages: a picture starts while the rows in progress are pictures and there is room;
+    // a video waits for them to finish. Output names are still fixed in row order.
+    private const int AddedRowPollMs = 100;
+
     private async Task RunAsync(CancellationToken token)
     {
         var reserved = new List<string>();
+        var running = new List<Task>();   // the pictures in progress
+        int room = Math.Max(1, _host.Service.MaxParallelImages);
         try
         {
             while (!token.IsCancellationRequested)
             {
+                running.RemoveAll(task => task.IsCompleted);
+
                 QueueItemViewModel? next;
                 Task[] probing;
                 JobRequest? request = null;
+                bool image = false;
+                bool mustWait = false;
                 lock (_host.Gate)
                 {
                     next = _items.FirstOrDefault(i => i.State == QueueItemState.Queued);
@@ -718,18 +730,36 @@ public sealed class QueueViewModel : ObservableObject, IAsyncDisposable
                         : Array.Empty<Task>();
                     if (next is not null)
                     {
-                        request = PlanNext(next, reserved);
+                        image = next.Kind == MediaKind.Image;
+                        mustWait = running.Count > 0 && (!image || running.Count >= room);
+                        if (!mustWait)
+                        {
+                            request = PlanNext(next, reserved);
+                        }
                     }
                 }
 
                 if (next is null)
                 {
-                    // Rows still being probed may become Queued: wait for them, then look again.
-                    if (probing.Length == 0)
+                    // Rows still being probed may become Queued, and rows may be added while pictures finish:
+                    // wait for the first of either, then look again.
+                    if (probing.Length == 0 && running.Count == 0)
                     {
                         break;
                     }
-                    await Task.WhenAll(probing).ConfigureAwait(false);
+                    Task wake = Task.WhenAny(running.Concat(probing));
+                    if (running.Count > 0)
+                    {
+                        // While pictures run there may be room for a row added now: nothing announces it, so look
+                        // again shortly. (With nothing running, a new row is found when its probe ends.)
+                        wake = Task.WhenAny(wake, Task.Delay(AddedRowPollMs, CancellationToken.None));
+                    }
+                    await wake.ConfigureAwait(false);
+                    continue;
+                }
+                if (mustWait)
+                {
+                    await Task.WhenAny(running).ConfigureAwait(false);
                     continue;
                 }
                 if (request is null)
@@ -737,11 +767,21 @@ public sealed class QueueViewModel : ObservableObject, IAsyncDisposable
                     continue;   // the row could not be planned; it is already Failed
                 }
 
-                await ProcessRowAsync(next, request, token).ConfigureAwait(false);
+                Task work = ProcessRowAsync(next, request, token);
+                if (image && room > 1)
+                {
+                    running.Add(work);
+                }
+                else
+                {
+                    await work.ConfigureAwait(false);
+                }
             }
         }
         finally
         {
+            // Rows in progress end by themselves, cancelled or not: ProcessRowAsync never throws.
+            await Task.WhenAll(running).ConfigureAwait(false);
             FinishRun(token);
         }
     }
@@ -771,7 +811,7 @@ public sealed class QueueViewModel : ObservableObject, IAsyncDisposable
 
         lock (_host.Gate)
         {
-            _current = null;
+            _active.Remove(row);
             _remainingText = null;
             if (result is not null)
             {
@@ -806,7 +846,7 @@ public sealed class QueueViewModel : ObservableObject, IAsyncDisposable
             string output = _planner.Resolve(_batchFolder, row.Kind, row.OutputName, reserved, inputs);
             reserved.Add(output);
             JobRequest request = row.StartProcessing(output);
-            _current = row;
+            _active.Add(row);
             Refresh();
             return request;
         }
@@ -823,7 +863,7 @@ public sealed class QueueViewModel : ObservableObject, IAsyncDisposable
     {
         lock (_host.Gate)
         {
-            if (!ReferenceEquals(_current, row))
+            if (!_active.Contains(row))
             {
                 return;
             }
@@ -842,7 +882,7 @@ public sealed class QueueViewModel : ObservableObject, IAsyncDisposable
             _isBusy = false;
             _host.Busy = false;
             _processCts = null;
-            _current = null;
+            _active.Clear();
             _remainingText = null;
             SetMessageKey(_runCancelled > 0 ? "Msg_RunFinishedCancelled" : "Msg_RunFinished", _runFailed > 0,
                 _runDone, _runFailed, _runCancelled);
@@ -1149,8 +1189,8 @@ public sealed class QueueViewModel : ObservableObject, IAsyncDisposable
 
     private int RunFinishedCount() => _runDone + _runFailed + _runCancelled;
 
-    // Rows of this run: the finished ones, the one in progress and the ones still Queued (which are to come).
-    private int RunCount() => RunFinishedCount() + (_current is null ? 0 : 1) +
+    // Rows of this run: the finished ones, the ones in progress and the ones still Queued (which are to come).
+    private int RunCount() => RunFinishedCount() + _active.Count +
         _items.Count(i => i.State == QueueItemState.Queued);
 
     // Caller holds the gate. A message of the app: its key and arguments are read again when the language changes.

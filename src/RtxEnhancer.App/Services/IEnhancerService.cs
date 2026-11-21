@@ -19,7 +19,10 @@ public interface IEnhancerService : IAsyncDisposable
     string DescribeTargetFps(MediaInfo media, int targetFps);
     // File name only (no folder, no uniqueness): "clip_2x_60fps.mp4". The folder comes from the batch.
     string SuggestOutputName(JobRequest request);
+    // Videos run one at a time. Pictures may run several at once: up to MaxParallelImages calls may be in flight.
     Task<ProcessResult> ProcessAsync(JobRequest request, IProgress<ProgressInfo> progress, CancellationToken cancel);
+    // How many pictures the queue may process at once (1 = one after another).
+    int MaxParallelImages { get; }
     Task<PreviewResult> PreviewAsync(JobRequest request, TimeSpan cursor, CancellationToken cancel);
     // Whether the generative method can be used now, and why not. Asked again after a failed job or preview, since a
     // model that cannot be opened is only known then.

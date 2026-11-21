@@ -172,19 +172,20 @@ internal static class ParallelSpike
     }
 
     /// A batch of pictures: reading and writing on several threads, the GPU step one at a time.
-    public static int ImageBatch(string productModels, string outputFolder, string file, int jobs, bool generative)
+    public static int ImageBatch(string productModels, string outputFolder, string file, int jobs, bool generative, bool gpu2 = true)
     {
         Directory.CreateDirectory(outputFolder);
         using var core = new NativeCore();
         var colorSpace = new ColorSpace(ColorMatrix.Bt709, false);
         var gpu = new object();
+        bool useGpu = gpu2;
         void One(int index)
         {
             ImageInfo info = ImageIo.Probe(file);
             RgbaImage source = ImageIo.Decode(file, info);
             int outW = info.Width * 2, outH = info.Height * 2;
             var pixels = new byte[outW * outH * 4];
-            lock (gpu)
+            if (useGpu) lock (gpu)
             {
                 using IVsr vsr = generative
                     ? GenerativeUpscaler.Create(productModels, info.Width, info.Height, outW, outH, PixelFormat.Rgba8, colorSpace)
@@ -198,13 +199,42 @@ internal static class ParallelSpike
         }
         One(0);
         double baseline = 0;
-        foreach (int workers in new[] { 1, 2, 4, 8, 16 })
+        foreach (int workers in new[] { 1, 2, 4, 6, 8, 12, 16 })
         {
             var clock = Stopwatch.StartNew();
             Parallel.For(0, jobs, new ParallelOptions { MaxDegreeOfParallelism = workers }, One);
             double ms = clock.Elapsed.TotalMilliseconds;
             if (workers == 1) baseline = ms;
-            Console.WriteLine($"{(generative ? "generative" : "VSR")} {jobs} pictures, {workers,2} at a time: {ms / 1000:0.00} s = {ms / jobs:0} ms per picture ({baseline / ms:0.00}x)");
+            Console.WriteLine($"{(!useGpu ? "read and write only" : generative ? "generative" : "VSR")} {jobs} pictures, {workers,2} at a time: {ms / 1000:0.00} s = {ms / jobs:0} ms per picture ({baseline / ms:0.00}x)");
+        }
+        return 0;
+    }
+
+    /// What it costs to find out what a file is: the two ffprobe calls the application makes, and a process start.
+    public static int Probes(string[] files)
+    {
+        ImageIo.Probe(files[0]);
+        var clock = Stopwatch.StartNew();
+        foreach (string f in files) MediaProbe.Detect(f);
+        double detect = clock.Elapsed.TotalMilliseconds / files.Length;
+        clock.Restart();
+        foreach (string f in files) ImageIo.Probe(f);
+        double probe = clock.Elapsed.TotalMilliseconds / files.Length;
+        string ffprobe = FfmpegLocator.Find("ffprobe.exe");
+        clock.Restart();
+        foreach (string f in files)
+        {
+            using var p = Process.Start(new ProcessStartInfo(ffprobe, "-version") { UseShellExecute = false, RedirectStandardOutput = true, CreateNoWindow = true })!;
+            p.StandardOutput.ReadToEnd();
+            p.WaitForExit();
+        }
+        double start = clock.Elapsed.TotalMilliseconds / files.Length;
+        Console.WriteLine($"per file, {files.Length} files one after another: tell picture from video {detect:0} ms, read its properties {probe:0} ms; starting ffprobe alone ('-version') {start:0} ms");
+        foreach (int workers in new[] { 4, 8, 16 })
+        {
+            clock.Restart();
+            Parallel.ForEach(files, new ParallelOptions { MaxDegreeOfParallelism = workers }, f => { MediaProbe.Detect(f); ImageIo.Probe(f); });
+            Console.WriteLine($"   both calls, {workers,2} files at a time: {clock.Elapsed.TotalMilliseconds / files.Length:0.0} ms per file");
         }
         return 0;
     }
