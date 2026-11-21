@@ -1,14 +1,15 @@
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Input;
+using System.Windows.Media;
 using System.Windows.Media.Imaging;
 using RtxEnhancer.App.Services;
 
 namespace RtxEnhancer.App.Controls;
 
 // Before and after: the original on the left of a draggable divider, the result on the right, both at the same size.
-// Images: zoom (fit, 100 %, 200 %) and pan. Videos: the two preview clips play together in a loop; without a preview,
-// one frame at the cursor is shown.
+// Images: zoom (fit, 100 %, 200 %) and pan. Videos: one preview clip holds both halves side by side and one player
+// loops it, so the two halves cannot drift apart; without a preview, one frame at the cursor is shown.
 public partial class CompareView : UserControl
 {
     public static readonly DependencyProperty MediaProperty = DependencyProperty.Register(
@@ -32,19 +33,34 @@ public partial class CompareView : UserControl
     private bool _panning;
     private bool _draggingDivider;
     private int _frameVersion;
-    private bool _processedOpened;
-    private bool _originalOpened;
 
-    // More than two frames at 30 fps is visible in a side-by-side comparison.
-    private static readonly TimeSpan SyncTolerance = TimeSpan.FromMilliseconds(70);
-    private readonly System.Windows.Threading.DispatcherTimer _syncTimer;
+    // One player for the side-by-side clip: both halves are shown from the same frames, so they stay in step.
+    private readonly MediaPlayer _player;
 
     public CompareView()
     {
         InitializeComponent();
-        _syncTimer = new System.Windows.Threading.DispatcherTimer { Interval = TimeSpan.FromMilliseconds(250) };
-        _syncTimer.Tick += Sync_Tick;
-        Unloaded += (_, _) => _syncTimer.Stop();
+        _player = new MediaPlayer { IsMuted = true };
+        // The clip loops: when it ends, it goes back to the start and plays again.
+        _player.MediaEnded += (_, _) =>
+        {
+            _player.Position = TimeSpan.Zero;
+            _player.Play();
+        };
+
+        // A player that is left open keeps its file and its decoder: it is closed when the view goes.
+        Unloaded += (_, _) => StopVideos();
+
+        // The left half of the clip is the original, the right half is the result.
+        var drawing = new VideoDrawing { Player = _player, Rect = new Rect(0, 0, 2, 1) };
+        OriginalVideo.Fill = new DrawingBrush(drawing)
+        {
+            Viewbox = new Rect(0, 0, 0.5, 1), ViewboxUnits = BrushMappingMode.RelativeToBoundingBox, Stretch = Stretch.Fill,
+        };
+        ProcessedVideo.Fill = new DrawingBrush(drawing)
+        {
+            Viewbox = new Rect(0.5, 0, 0.5, 1), ViewboxUnits = BrushMappingMode.RelativeToBoundingBox, Stretch = Stretch.Fill,
+        };
     }
 
     public MediaInfo? Media
@@ -112,6 +128,12 @@ public partial class CompareView : UserControl
             preview = null;
         }
 
+        // A video preview without its side-by-side clip cannot be played: it counts as no preview.
+        if (preview is { IsVideo: true, SideBySidePath: null })
+        {
+            preview = null;
+        }
+
         if (media.Kind == MediaKind.Image)
         {
             ShowVideos(false);
@@ -144,62 +166,19 @@ public partial class CompareView : UserControl
 
     private void LoadVideo(PreviewResult preview)
     {
-        _processedOpened = false;
-        _originalOpened = false;
-        ProcessedVideo.Source = new Uri(preview.ProcessedPath);
-        OriginalVideo.Source = new Uri(preview.OriginalPath);
-        // Paused, not playing: each clip opens at its own pace, and neither may run before the other is ready.
-        ProcessedVideo.Pause();
-        OriginalVideo.Pause();
+        if (preview.SideBySidePath is not { } path)
+        {
+            StopVideos();
+            return;
+        }
+        _player.Open(new Uri(path));
+        _player.Play();
     }
 
     private void StopVideos()
     {
-        _syncTimer.Stop();
-        ProcessedVideo.Stop();
-        OriginalVideo.Stop();
-        ProcessedVideo.Source = null;
-        OriginalVideo.Source = null;
-    }
-
-    // Both clips start together and loop together: when either one ends, both go back to the start.
-    private void Video_MediaOpened(object sender, RoutedEventArgs e)
-    {
-        if (ReferenceEquals(sender, ProcessedVideo)) _processedOpened = true;
-        if (ReferenceEquals(sender, OriginalVideo)) _originalOpened = true;
-        if (_processedOpened && _originalOpened)
-        {
-            StartTogether();
-        }
-    }
-
-    private void Video_MediaEnded(object sender, RoutedEventArgs e) => StartTogether();
-
-    // Both clips go to the start and are told to play one right after the other.
-    private void StartTogether()
-    {
-        ProcessedVideo.Pause();
-        OriginalVideo.Pause();
-        ProcessedVideo.Position = TimeSpan.Zero;
-        OriginalVideo.Position = TimeSpan.Zero;
-        ProcessedVideo.Play();
-        OriginalVideo.Play();
-        _syncTimer.Start();
-    }
-
-    // While the clips play, the original follows the processed one: when they drift apart by more than the
-    // tolerance, the original jumps to the position of the processed clip.
-    private void Sync_Tick(object? sender, EventArgs e)
-    {
-        if (!_processedOpened || !_originalOpened)
-        {
-            return;
-        }
-        TimeSpan target = ProcessedVideo.Position;
-        if ((OriginalVideo.Position - target).Duration() > SyncTolerance)
-        {
-            OriginalVideo.Position = target;
-        }
+        _player.Stop();
+        _player.Close();
     }
 
     private async void RequestFrame()

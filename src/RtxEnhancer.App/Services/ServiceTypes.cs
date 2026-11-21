@@ -26,8 +26,9 @@ public readonly record struct ProgressInfo(long Done, long Total, double FramesP
 public sealed record ProcessResult(string OutputPath, int Width, int Height, TimeSpan Elapsed,
     long InterpolatedFrames, long RepeatedFrames, IReadOnlyList<string> Notices);
 
+// SideBySidePath (videos only): one clip with the original on the left half and the result on the right half.
 public sealed record PreviewResult(string OriginalPath, string ProcessedPath, bool IsVideo,
-    TimeSpan Start, TimeSpan Length);
+    TimeSpan Start, TimeSpan Length, string? SideBySidePath = null);
 
 // A message for the user, in the language of the window when it was raised. TechnicalDetail is the raw text of the
 // core or of ffmpeg, shown apart when present.

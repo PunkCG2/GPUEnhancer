@@ -20,14 +20,11 @@
                     <Border x:Name="OriginalClip" HorizontalAlignment="Left" ClipToBounds="True">
                         <Image x:Name="OriginalImage" Stretch="Fill" HorizontalAlignment="Left" VerticalAlignment="Top"/>
                     </Border>
-                    <!-- Videos (previews only): H.264, no sound, both playing together. -->
-                    <MediaElement x:Name="ProcessedVideo" Stretch="Fill" LoadedBehavior="Manual" UnloadedBehavior="Manual"
-                                  IsMuted="True" Visibility="Collapsed"
-                                  MediaOpened="Video_MediaOpened" MediaEnded="Video_MediaEnded"/>
+                    <!-- Videos (previews only): one clip with both halves, played by one player. The Rectangles
+                         show the halves through brushes set in code, so the two sides cannot drift apart. -->
+                    <Rectangle x:Name="ProcessedVideo" Visibility="Collapsed"/>
                     <Border x:Name="VideoOriginalClip" HorizontalAlignment="Left" ClipToBounds="True" Visibility="Collapsed">
-                        <MediaElement x:Name="OriginalVideo" Stretch="Fill" HorizontalAlignment="Left" VerticalAlignment="Top"
-                                      LoadedBehavior="Manual" UnloadedBehavior="Manual" IsMuted="True"
-                                      MediaOpened="Video_MediaOpened" MediaEnded="Video_MediaEnded"/>
+                        <Rectangle x:Name="OriginalVideo" HorizontalAlignment="Left" VerticalAlignment="Top"/>
                     </Border>
                     <Border x:Name="LabelOriginal" HorizontalAlignment="Left" VerticalAlignment="Top" Margin="8"
                             Background="#99000000" CornerRadius="4" Padding="6,2">

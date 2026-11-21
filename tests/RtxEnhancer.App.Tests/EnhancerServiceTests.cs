@@ -204,6 +204,14 @@ public sealed class EnhancerServiceTests
         Assert.True(preview.IsVideo);
         Assert.InRange(preview.Length.TotalSeconds, 4.8, 5.2);
         AssertPreviewFiles(preview, expectedLength: 5.0);
+
+        // One clip with both halves: the original on the left, the result on the right, same height.
+        Assert.NotNull(preview.SideBySidePath);
+        Assert.True(File.Exists(preview.SideBySidePath));
+        MediaInfo processed = await service.ProbeAsync(preview.ProcessedPath, CancellationToken.None);
+        MediaInfo sideBySide = await service.ProbeAsync(preview.SideBySidePath, CancellationToken.None);
+        Assert.Equal(2 * processed.Width, sideBySide.Width);
+        Assert.Equal(processed.Height, sideBySide.Height);
     }
 
     [Fact]

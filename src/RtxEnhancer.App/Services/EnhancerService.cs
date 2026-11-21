@@ -429,6 +429,7 @@ public sealed class EnhancerService : IEnhancerService
         string id = Guid.NewGuid().ToString("N");
         string processed = Path.Combine(folder, id + "-processed.mp4");
         string original = Path.Combine(folder, id + "-original.mp4");
+        string sideBySide = Path.Combine(folder, id + "-sidebyside.mp4");
 
         // Processed segment: H.264, capped at 1920 px per side, without audio.
         var job = new Engine.VideoJob(media.Path, processed,
@@ -457,11 +458,18 @@ public sealed class EnhancerService : IEnhancerService
         {
             new Engine.FfmpegPipePipeline(core).Run(job, null, token);
             originalTask.GetAwaiter().GetResult();
-            return new PreviewResult(original, processed, true, start, length);
+
+            // One clip with both halves, so that one player shows both and the two cannot drift apart.
+            // The original is the left half, the result the right half.
+            Engine.FfmpegTool.Run(["-i", original, "-i", processed,
+                "-filter_complex", "[0:v][1:v]hstack=inputs=2[v]", "-map", "[v]", "-an",
+                "-c:v", "h264_nvenc", "-preset", "p5", "-rc", "vbr", "-cq", "18", "-b:v", "0",
+                "-pix_fmt", "yuv420p", "-movflags", "+faststart", sideBySide], token);
+            return new PreviewResult(original, processed, true, start, length, sideBySide);
         }
         catch (Exception ex)
         {
-            // Whichever half failed, the other stops and both files go.
+            // Whichever half failed, the other stops and all the files go.
             both.Cancel();
             try
             {
@@ -471,7 +479,7 @@ public sealed class EnhancerService : IEnhancerService
             {
                 // Already failing: the first error is the one reported.
             }
-            DeleteQuietly(original, processed);
+            DeleteQuietly(original, processed, sideBySide);
             if (ex is Engine.EngineException engine)
             {
                 throw Failure(engine);

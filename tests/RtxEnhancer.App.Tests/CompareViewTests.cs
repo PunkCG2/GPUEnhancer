@@ -60,6 +60,18 @@ public sealed class CompareViewTests
     }
 
     [Fact]
+    public void Video_preview_whose_side_by_side_clip_is_missing_does_not_throw()
+    {
+        StaHost.Run(() =>
+        {
+            CompareView view = NewView();
+            view.Media = Video;
+            view.Preview = new PreviewResult(@"C:\no-existe\original.mp4", @"C:\no-existe\procesado.mp4", true,
+                TimeSpan.Zero, TimeSpan.FromSeconds(5), @"C:\no-existe\lado-a-lado.mp4");
+        });
+    }
+
+    [Fact]
     public void Picture_that_cannot_be_read_does_not_throw()
     {
         StaHost.Run(() =>
