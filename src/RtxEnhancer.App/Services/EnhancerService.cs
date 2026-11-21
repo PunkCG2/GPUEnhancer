@@ -29,10 +29,13 @@ public sealed class EnhancerService : IEnhancerService
     private CancellationTokenSource? _previewCts;
     private CancellationTokenSource? _processCts;
     private bool _disposed;
+    private readonly bool _sweepStalePreviews;
 
     public EnhancerService(Localizer localizer)
-        : this(AppContext.BaseDirectory, Path.Combine(Path.GetTempPath(), "RtxEnhancer", "preview"), localizer)
+        : this(AppContext.BaseDirectory, PreviewFolders.ForCurrentProcess, localizer)
     {
+        // The running program: its previews go in a folder of its own, and what earlier runs left is removed.
+        _sweepStalePreviews = true;
     }
 
     // appDirectory holds rtxenh.dll, nvngx_vsr.dll and the worker folder. previewRoot is emptied on start and removed on dispose.
@@ -93,11 +96,37 @@ public sealed class EnhancerService : IEnhancerService
             Engine.FfmpegLocator.Find("ffmpeg.exe");
             Engine.FfmpegLocator.Find("ffprobe.exe");
 
-            var core = new Engine.NativeCore(_appDirectory);
-            Engine.CoreCapabilities caps = core.Capabilities;
-
+            // The FRUC check starts a helper process (about 0.4 s) and the core takes 2 to 3 s to create: both at once.
             var worker = new Engine.WorkerCommand(Path.Combine(_appDirectory, WorkerFolder, WorkerExe), [WorkerArgument]);
-            bool fruc = Engine.FrucLaneInterpolator.IsAvailable(worker, out string frucReason);
+            Task<(bool Available, string Reason)> frucCheck = Task.Run(() =>
+            {
+                bool available = Engine.FrucLaneInterpolator.IsAvailable(worker, out string reason);
+                return (available, reason);
+            });
+
+            Engine.NativeCore core;
+            try
+            {
+                core = new Engine.NativeCore(_appDirectory);
+            }
+            catch
+            {
+                // The check is not left running unobserved.
+                frucCheck.ContinueWith(static t => _ = t.Exception, TaskContinuationOptions.OnlyOnFaulted);
+                throw;
+            }
+            Engine.CoreCapabilities caps = core.Capabilities;
+            bool fruc;
+            string frucReason;
+            try
+            {
+                (fruc, frucReason) = frucCheck.GetAwaiter().GetResult();
+            }
+            catch
+            {
+                core.Dispose();
+                throw;
+            }
 
             var info = new StartupInfo(
                 caps.GpuName,
@@ -493,6 +522,10 @@ public sealed class EnhancerService : IEnhancerService
         }
 
         DeleteFolder(_previewRoot);
+        if (_sweepStalePreviews)
+        {
+            PreviewFolders.RemoveParentIfEmpty(PreviewFolders.Parent);
+        }
     }
 
     // ---------- Helpers ----------
@@ -613,7 +646,14 @@ public sealed class EnhancerService : IEnhancerService
         return _previewRoot;
     }
 
-    private void PurgePreviewFolder() => DeleteFolder(_previewRoot);
+    private void PurgePreviewFolder()
+    {
+        DeleteFolder(_previewRoot);
+        if (_sweepStalePreviews)
+        {
+            PreviewFolders.RemoveStale(PreviewFolders.Parent, PreviewFolders.IsThisProgramRunning);
+        }
+    }
 
     private static void DeleteFolder(string folder)
     {

@@ -154,6 +154,10 @@ public sealed class QueueViewModel : ObservableObject, IAsyncDisposable
             {
                 _host.Startup = info;
                 RefreshAll();
+                foreach (QueueItemViewModel item in _items)
+                {
+                    item.ResumeImagePreview();
+                }
             }
         }
         catch (Exception ex)

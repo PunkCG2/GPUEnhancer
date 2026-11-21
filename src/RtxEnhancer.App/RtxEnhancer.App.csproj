@@ -46,7 +46,8 @@
   <!-- The FRUC worker is the whole console build (its own native\ subfolder and NVIDIA DLLs included). -->
   <Target Name="StageFrucWorker" AfterTargets="Build">
     <ItemGroup>
-      <CliBuildFile Include="$(CliBuildDir)**\*" />
+      <!-- The worker only interpolates: it creates its core without VSR, so the 19 MB VSR library is left out. -->
+      <CliBuildFile Include="$(CliBuildDir)**\*" Exclude="$(CliBuildDir)**\nvngx_vsr.dll" />
     </ItemGroup>
     <Copy SourceFiles="@(CliBuildFile)" DestinationFiles="$(OutDir)worker\%(RecursiveDir)%(Filename)%(Extension)"
           SkipUnchangedFiles="true" />

@@ -35,5 +35,57 @@ public sealed class FfmpegLocatorTests : IDisposable
         Assert.Contains("ffmpeg", ex.Message);
     }
 
+    [Fact]
+    public void Relative_path_entries_are_skipped()
+    {
+        // A copy reachable only through a relative PATH entry must not be used. The folder is under the current
+        // folder, so that a relative entry really points at it.
+        string name = "rel-" + Guid.NewGuid().ToString("N");
+        string folder = Path.Combine(Environment.CurrentDirectory, name);
+        Directory.CreateDirectory(folder);
+        try
+        {
+            File.WriteAllText(Path.Combine(folder, "herramienta-xyz.exe"), "no es un ejecutable");
+
+            Assert.Throws<EngineException>(() => FfmpegLocator.Find("herramienta-xyz.exe", _media.Dir, name + ";."));
+            Assert.Equal(Path.Combine(folder, "herramienta-xyz.exe"),
+                FfmpegLocator.Find("herramienta-xyz.exe", _media.Dir, name + ";" + folder));
+        }
+        finally
+        {
+            Directory.Delete(folder, recursive: true);
+        }
+    }
+
+    [Fact]
+    public void App_folder_wins_over_a_path_found_before()
+    {
+        string onPath = Path.Combine(_media.Dir, "bin");
+        Directory.CreateDirectory(onPath);
+        File.WriteAllText(Path.Combine(onPath, "herramienta-abc.exe"), "x");
+        Assert.Equal(Path.Combine(onPath, "herramienta-abc.exe"), FfmpegLocator.Find("herramienta-abc.exe", _media.Dir, onPath));
+
+        string own = Path.Combine(_media.Dir, "ffmpeg");
+        Directory.CreateDirectory(own);
+        File.WriteAllText(Path.Combine(own, "herramienta-abc.exe"), "x");
+        Assert.Equal(Path.Combine(own, "herramienta-abc.exe"), FfmpegLocator.Find("herramienta-abc.exe", _media.Dir, onPath));
+    }
+
+    [Fact]
+    public void Cached_path_is_dropped_when_the_file_goes()
+    {
+        string first = Path.Combine(_media.Dir, "a");
+        string second = Path.Combine(_media.Dir, "b");
+        Directory.CreateDirectory(first);
+        Directory.CreateDirectory(second);
+        File.WriteAllText(Path.Combine(first, "herramienta-def.exe"), "x");
+        File.WriteAllText(Path.Combine(second, "herramienta-def.exe"), "x");
+        string path = first + ";" + second;
+        Assert.Equal(Path.Combine(first, "herramienta-def.exe"), FfmpegLocator.Find("herramienta-def.exe", _media.Dir, path));
+
+        File.Delete(Path.Combine(first, "herramienta-def.exe"));
+        Assert.Equal(Path.Combine(second, "herramienta-def.exe"), FfmpegLocator.Find("herramienta-def.exe", _media.Dir, path));
+    }
+
     public void Dispose() => _media.Dispose();
 }

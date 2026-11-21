@@ -666,6 +666,16 @@ public sealed class QueueItemViewModel : ObservableObject
     // Caller holds the gate.
     internal void RefreshState() => Refresh();
 
+    // Caller holds the gate. Starts the automatic preview of the selected image when it has none: a preview asked
+    // for while the GPU was still being detected was blocked, and nothing else asks again.
+    internal void ResumeImagePreview()
+    {
+        if (_selected && IsImage && _preview is null)
+        {
+            ScheduleImagePreview();
+        }
+    }
+
     // Caller holds the gate. The language changed: every text of the row is read again, and the options are relabelled.
     internal void RefreshLanguage()
     {

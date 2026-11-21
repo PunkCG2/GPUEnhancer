@@ -912,6 +912,22 @@ public sealed class QueueViewModelTests
         Assert.Equal("Lote terminado: 3 listos, 0 con error", queue.MessageText);
     }
 
+    // A file given on the command line is added while the GPU is still being detected: its preview was blocked
+    // and nothing started it once the detection ended.
+    [Fact]
+    public async Task Image_added_before_startup_gets_its_preview_when_startup_ends()
+    {
+        var fake = Samples.NewFake();
+        await using var queue = Harness.Create(fake);
+        await queue.AddAsync(new[] { Samples.Photo });
+        await Task.Delay(100);
+        Assert.Empty(fake.PreviewCalls);
+
+        await queue.InitializeAsync();
+
+        await Wait.UntilAsync(() => fake.PreviewCalls.Count == 1, "vista previa tras el arranque");
+    }
+
     [Fact]
     public async Task Dispose_cancels()
     {

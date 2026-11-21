@@ -1,5 +1,9 @@
 using System.Runtime.InteropServices;
 
+// Native libraries are loaded from the folder of this assembly only (or by the resolver the console installs): never
+// from the current folder or PATH.
+[assembly: DefaultDllImportSearchPaths(DllImportSearchPath.AssemblyDirectory)]
+
 namespace RtxEnhancer.Engine;
 
 // P/Invoke declarations and structures for include/rtxenh.h (ABI version 1).
