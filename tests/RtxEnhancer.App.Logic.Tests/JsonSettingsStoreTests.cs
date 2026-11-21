@@ -93,4 +93,59 @@ public sealed class JsonSettingsStoreTests : IDisposable
 
         Assert.Equal(value, store.Load());
     }
+
+    [Fact]
+    public void Language_roundtrip()
+    {
+        var store = new JsonSettingsStore(_temp.File("settings.json"));
+
+        store.Save(new StoredSettings(@"D:\Fotos\Lote", true, "pt-BR"));
+
+        Assert.Equal(new StoredSettings(@"D:\Fotos\Lote", true, "pt-BR"), store.Load());
+    }
+
+    [Fact]
+    public void Language_missing_is_null()
+    {
+        string path = _temp.File("settings.json");
+        File.WriteAllText(path, "{\"batchFolder\":null,\"openFolderWhenDone\":true}");
+
+        Assert.Null(new JsonSettingsStore(path).Load().Language);
+    }
+
+    [Fact]
+    public void Language_unknown_is_null_and_other_fields_are_kept()
+    {
+        string path = _temp.File("settings.json");
+        File.WriteAllText(path, "{\"batchFolder\":\"X\",\"openFolderWhenDone\":false,\"language\":\"fr\"}");
+
+        Assert.Equal(new StoredSettings("X", false, null), new JsonSettingsStore(path).Load());
+    }
+
+    [Fact]
+    public void Language_wrong_type_is_null_and_other_fields_are_kept()
+    {
+        string path = _temp.File("settings.json");
+        File.WriteAllText(path, "{\"batchFolder\":\"X\",\"openFolderWhenDone\":false,\"language\":5}");
+
+        Assert.Equal(new StoredSettings("X", false, null), new JsonSettingsStore(path).Load());
+    }
+
+    [Fact]
+    public void Language_code_is_read_in_any_case()
+    {
+        string path = _temp.File("settings.json");
+        File.WriteAllText(path, "{\"batchFolder\":null,\"openFolderWhenDone\":true,\"language\":\"pt-br\"}");
+
+        Assert.Equal("pt-BR", new JsonSettingsStore(path).Load().Language);
+    }
+
+    [Fact]
+    public void Old_file_without_language_still_loads()
+    {
+        string path = _temp.File("settings.json");
+        File.WriteAllText(path, "{\"batchFolder\":\"D:\\\\Lote\",\"openFolderWhenDone\":false}");
+
+        Assert.Equal(new StoredSettings(@"D:\Lote", false, null), new JsonSettingsStore(path).Load());
+    }
 }

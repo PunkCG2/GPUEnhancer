@@ -6,13 +6,15 @@ namespace RtxEnhancer.App.Logic;
 /// <summary>Settings remembered between sessions.</summary>
 public sealed record StoredSettings(
     [property: JsonPropertyName("batchFolder")] string? BatchFolder,
-    [property: JsonPropertyName("openFolderWhenDone")] bool OpenFolderWhenDone);
+    [property: JsonPropertyName("openFolderWhenDone")] bool OpenFolderWhenDone,
+    [property: JsonPropertyName("language")] string? Language = null);
 
 /// <summary>JSON settings file. Missing or damaged data yields defaults; saves are atomic.</summary>
 public sealed class JsonSettingsStore
 {
     private const string BatchFolderProperty = "batchFolder";
     private const string OpenFolderWhenDoneProperty = "openFolderWhenDone";
+    private const string LanguageProperty = "language";
 
     private static readonly JsonSerializerOptions WriteOptions = new() { WriteIndented = true };
 
@@ -62,7 +64,15 @@ public sealed class JsonSettingsStore
                 openFolderWhenDone = open.GetBoolean();
             }
 
-            return new StoredSettings(batchFolder, openFolderWhenDone);
+            string? language = Defaults.Language;
+            if (root.TryGetProperty(LanguageProperty, out JsonElement languageElement)
+                && languageElement.ValueKind == JsonValueKind.String)
+            {
+                AppLanguage? parsed = LanguageDetector.Parse(languageElement.GetString());
+                language = parsed is { } known ? LanguageDetector.Code(known) : null;
+            }
+
+            return new StoredSettings(batchFolder, openFolderWhenDone, language);
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or JsonException
                                        or ArgumentException or NotSupportedException)
