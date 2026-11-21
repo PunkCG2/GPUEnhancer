@@ -15,7 +15,9 @@ public sealed record VideoJob(string InputPath, string OutputPath, ScaleRequest?
     FrameOrder Order = FrameOrder.InterpolateFirst,
     WorkerCommand? Worker = null,
     int? EncodeMaxSide = null,    // when set, the finished frames are scaled down to fit this side before encoding
-    bool IncludeAudio = true);    // false: the output has no audio track (previews)
+    bool IncludeAudio = true,     // false: the output has no audio track (previews)
+    UpscaleMethod Method = UpscaleMethod.Vsr,
+    string? ModelDirectory = null);   // Generative only: folder of the model; null = the default folder
 
 public readonly record struct VideoProgress(long FramesDone, long FramesTotal, double FramesPerSecond, TimeSpan Elapsed);
 

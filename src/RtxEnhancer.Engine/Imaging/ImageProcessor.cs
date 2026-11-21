@@ -22,17 +22,22 @@ public sealed class ImageProcessor(ICore core)
 
         // 2. Probe and decode.
         ImageInfo info = ImageIo.Probe(inputFull, cancel);
+        // The generative model has an input limit; it is checked before the picture is decoded.
+        if (job.Method == UpscaleMethod.Generative)
+            GenerativeUpscaler.CheckInputSize(info.Width, info.Height);
         RgbaImage source = ImageIo.Decode(inputFull, info, cancel);
         ImageFormat format = job.OutputFormat ?? info.Format;
 
-        // 3. Output size from the core's limits (no even rounding for images).
+        // 3. Output size from the limits of the method (no even rounding for images).
+        (float maxScale, int maxDimension) = Upscalers.Limits(job.Method, caps);
         (int outWidth, int outHeight) = SizeCalculator.Compute(info.Width, info.Height, job.Scale,
-            caps.VsrMaxScale, caps.MaxDimension, requireEven: false);
+            maxScale, maxDimension, requireEven: false);
 
-        // 4. VSR on the colour channels.
+        // 4. Upscaling on the colour channels: the native VSR or the generative model.
         cancel.ThrowIfCancellationRequested();
         byte[] pixels = new byte[(long)outWidth * outHeight * 4];
-        using (IVsr vsr = core.CreateVsr(info.Width, info.Height, outWidth, outHeight, job.Quality))
+        using (IVsr vsr = Upscalers.Create(core, job.Method, job.ModelDirectory, info.Width, info.Height,
+                   outWidth, outHeight, job.Quality, PixelFormat.Rgba8, new ColorSpace(ColorMatrix.Bt709, FullRange: false)))
         {
             vsr.Process(source.Pixels, pixels);
         }
@@ -81,11 +86,18 @@ public sealed class ImageProcessor(ICore core)
         if (outputFolder is null || !Directory.Exists(outputFolder))
             throw new EngineException(EngineText.Format("Err_OutputFolderMissing", outputFolder));
 
-        if (!caps.VsrAvailable)
-            throw new EngineException(EngineText.Get("Err_VsrUnavailable"));
+        if (job.Method == UpscaleMethod.Vsr)
+        {
+            if (!caps.VsrAvailable)
+                throw new EngineException(EngineText.Get("Err_VsrUnavailable"));
 
-        if (job.Quality < caps.VsrQualityMin || job.Quality > caps.VsrQualityMax)
-            throw new EngineException(EngineText.Format("Err_QualityRange", caps.VsrQualityMin, caps.VsrQualityMax));
+            if (job.Quality < caps.VsrQualityMin || job.Quality > caps.VsrQualityMax)
+                throw new EngineException(EngineText.Format("Err_QualityRange", caps.VsrQualityMin, caps.VsrQualityMax));
+        }
+        else if (!GenerativeUpscaler.IsAvailable(Upscalers.ModelDirectory(job.ModelDirectory), out string reason))
+        {
+            throw new EngineException(reason);
+        }
 
         if (job.Compression < 1 || job.Compression > 100)
             throw new EngineException(EngineText.Get("Err_CompressionRange"));

@@ -4,6 +4,8 @@ public sealed record ImageJob(string InputPath, string OutputPath, ScaleRequest 
     ImageFormat? OutputFormat = null,   // null = same as input
     int Compression = 92,               // 1..100, JPG and WebP only
     bool Overwrite = false,
-    bool FastPng = false);              // PNG written with light compression: larger file, written and read faster (previews)
+    bool FastPng = false,               // PNG written with light compression: larger file, written and read faster (previews)
+    UpscaleMethod Method = UpscaleMethod.Vsr,
+    string? ModelDirectory = null);     // Generative only: folder of the model; null = the default folder
 
 public sealed record ImageResult(string OutputPath, int Width, int Height, TimeSpan Elapsed);
