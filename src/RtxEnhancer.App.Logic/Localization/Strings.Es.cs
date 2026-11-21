@@ -7,6 +7,7 @@ internal static partial class Strings
     {
         // Header
         ["Header_AppName"] = "RTX Enhancer",
+        ["Header_FfmpegMissing"] = "ffmpeg no encontrado",
         ["Header_Starting"] = "Detectando la GPU…",
 
         // Queue
@@ -105,6 +106,17 @@ internal static partial class Strings
         ["Msg_RowNotValid"] = "{0}: {1}",
         ["Msg_RunFinished"] = "Lote terminado: {0} listos, {1} con error",
         ["Msg_RunFinishedCancelled"] = "Lote terminado: {0} listos, {1} con error, {2} cancelados",
+        ["Msg_FfmpegMissing"] = "Falta ffmpeg: instálalo en el sistema o descárgalo desde la aplicación.",
+        ["Msg_DownloadButton"] = "Descargar ffmpeg",
+        ["Msg_DownloadTitle"] = "Descargando ffmpeg",
+        ["Msg_DownloadTitleFailed"] = "No se pudo descargar ffmpeg",
+        ["Msg_DownloadSource"] = "Origen: {0} · {1:0.0} MB",
+        ["Msg_DownloadProgress"] = "{0:0.0} de {1:0.0} MB",
+        ["Msg_DownloadCancel"] = "Cancelar",
+        ["Msg_DownloadRetry"] = "Reintentar",
+        ["Msg_DownloadClose"] = "Cerrar",
+        ["Msg_DownloadCancelled"] = "La descarga se canceló.",
+        ["Msg_DownloadHint"] = "Si no puedes descargarlo, instala ffmpeg en el sistema con soporte NVENC y vuelve a abrir la aplicación.",
         ["Msg_BatchProgress"] = "Archivo {0} de {1} · quedan {2}",
 
         // Errors

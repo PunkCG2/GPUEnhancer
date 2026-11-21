@@ -2,6 +2,7 @@ using System.Globalization;
 using System.Windows.Input;
 using RtxEnhancer.App.Logic;
 using RtxEnhancer.App.Services;
+using Engine = RtxEnhancer.Engine;
 
 namespace RtxEnhancer.App.ViewModels;
 
@@ -28,6 +29,11 @@ public sealed class QueueViewModel : ObservableObject, IAsyncDisposable
     private readonly RelayCommand _removeAllCommand;
     private readonly RelayCommand _applyToAllCommand;
     private readonly RelayCommand _openFolderCommand;
+    private readonly RelayCommand _downloadFfmpegCommand;
+
+    // The ffmpeg download: the panel, and the token of the download that runs (null when none does).
+    private readonly DownloadViewModel _download;
+    private CancellationTokenSource? _downloadCts;
 
     private QueueItemViewModel? _selected;
     private string _batchFolder;
@@ -63,6 +69,8 @@ public sealed class QueueViewModel : ObservableObject, IAsyncDisposable
         _host = new QueueHost(service, CapturedContext, previewDebounce, localizer);
         _host.GenerativeChanged = OnGenerativeChanged;
         _items = new ObservedList<QueueItemViewModel>(Dispatch);
+        _download = new DownloadViewModel(CapturedContext, localizer, _host.Gate, service.FfmpegDownloadSource,
+            CancelDownload, RetryDownload, CloseDownload);
 
         AppSettings saved = settings.Load();
         AppLanguage? storedLanguage = LanguageDetector.Parse(saved.Language);
@@ -81,7 +89,8 @@ public sealed class QueueViewModel : ObservableObject, IAsyncDisposable
         _removeFinishedCommand = new RelayCommand(_ => RemoveFinished(), _ => HasFinishedRows);
         _removeAllCommand = new RelayCommand(_ => RemoveAll(), _ => CanRemoveAll);
         _applyToAllCommand = new RelayCommand(_ => ApplyToAll(), _ => CanApplyToAll);
-        _openFolderCommand = new RelayCommand(_ => _shell.OpenFolder(BatchFolder), _ => true);
+        _openFolderCommand = new RelayCommand(_ => _shell.OpenFolder(BatchFolder), _ => !IsDownloadShown);
+        _downloadFfmpegCommand = new RelayCommand(_ => DownloadFfmpeg(), _ => CanDownloadFfmpeg);
 
         ProcessCommand = _processCommand;
         CancelCommand = _cancelCommand;
@@ -90,6 +99,7 @@ public sealed class QueueViewModel : ObservableObject, IAsyncDisposable
         RemoveAllCommand = _removeAllCommand;
         ApplyToAllCommand = _applyToAllCommand;
         OpenFolderCommand = _openFolderCommand;
+        DownloadFfmpegCommand = _downloadFfmpegCommand;
     }
 
     // Queue created with the Spanish texts (no forced language, nothing stored): for callers that do not show a window.
@@ -144,6 +154,7 @@ public sealed class QueueViewModel : ObservableObject, IAsyncDisposable
             {
                 item.RefreshLanguage();
             }
+            _download.RefreshLanguage();
             RefreshAll();
             RaiseBatchProgress();
         }
@@ -151,7 +162,8 @@ public sealed class QueueViewModel : ObservableObject, IAsyncDisposable
 
     // ---------- Startup ----------
 
-    public async Task InitializeAsync()
+    // downloadMissingFfmpeg: false for the command line, which never downloads (a missing ffmpeg is an error there).
+    public async Task InitializeAsync(bool downloadMissingFfmpeg = true)
     {
         try
         {
@@ -163,6 +175,11 @@ public sealed class QueueViewModel : ObservableObject, IAsyncDisposable
                 foreach (QueueItemViewModel item in _items)
                 {
                     item.ResumeImagePreview();
+                }
+                // Without ffmpeg the download starts at once: the panel covers the window until it is done or failed.
+                if (info.FfmpegMissing && downloadMissingFfmpeg)
+                {
+                    StartFfmpegDownload();
                 }
             }
         }
@@ -196,6 +213,10 @@ public sealed class QueueViewModel : ObservableObject, IAsyncDisposable
                     _host.Startup.VsrAvailable ? "VSR" : _localizer["Option_NoVsr"],
                     _host.Startup.FrucAvailable ? "FRUC" : _localizer["Option_NoFruc"],
                 };
+                if (_host.Startup.FfmpegMissing)
+                {
+                    parts.Add(_localizer["Header_FfmpegMissing"]);
+                }
                 return string.Join(_localizer["Queue_Separator"], parts);
             }
         }
@@ -236,6 +257,37 @@ public sealed class QueueViewModel : ObservableObject, IAsyncDisposable
             }
         }
     }
+
+    // ---------- ffmpeg download ----------
+
+    // The panel that covers the window while ffmpeg is downloaded.
+    public DownloadViewModel Download => _download;
+
+    // The rest of the window is enabled only while the panel is not shown.
+    public bool ContentEnabled
+    {
+        get
+        {
+            lock (_host.Gate)
+            {
+                return !IsDownloadShown;
+            }
+        }
+    }
+
+    // The header button: ffmpeg is missing and no download is running or waiting to be closed.
+    public bool CanDownloadFfmpeg
+    {
+        get
+        {
+            lock (_host.Gate)
+            {
+                return CanDownloadFfmpegNow;
+            }
+        }
+    }
+
+    public ICommand DownloadFfmpegCommand { get; }
 
     // ---------- Rows ----------
 
@@ -514,6 +566,7 @@ public sealed class QueueViewModel : ObservableObject, IAsyncDisposable
             _host.Disposed = true;
             _localizer.Changed -= OnLanguageChanged;
             _processCts?.Cancel();
+            _downloadCts?.Cancel();
             foreach (QueueItemViewModel item in _items)
             {
                 item.Stop();
@@ -572,7 +625,7 @@ public sealed class QueueViewModel : ObservableObject, IAsyncDisposable
         {
             lock (_host.Gate)
             {
-                return _items.Any(row => row.State != QueueItemState.Processing);
+                return !IsDownloadShown && _items.Any(row => row.State != QueueItemState.Processing);
             }
         }
     }
@@ -814,6 +867,144 @@ public sealed class QueueViewModel : ObservableObject, IAsyncDisposable
         }
     }
 
+    // ---------- ffmpeg download ----------
+
+    // The header button: starts a download when one can start.
+    private void DownloadFfmpeg()
+    {
+        lock (_host.Gate)
+        {
+            if (CanDownloadFfmpegNow)
+            {
+                StartFfmpegDownload();
+            }
+        }
+    }
+
+    // The panel's Cancel. The download stops at its next read; the panel then shows the cancelled state.
+    private void CancelDownload()
+    {
+        lock (_host.Gate)
+        {
+            _downloadCts?.Cancel();
+        }
+    }
+
+    // The panel's Retry: a new download, after a failure or a cancellation.
+    private void RetryDownload()
+    {
+        lock (_host.Gate)
+        {
+            if (_download.State == DownloadState.Failed)
+            {
+                StartFfmpegDownload();
+            }
+        }
+    }
+
+    // The panel's Close: the panel goes; the header keeps the missing state and its download button.
+    private void CloseDownload()
+    {
+        lock (_host.Gate)
+        {
+            if (_download.State != DownloadState.Failed)
+            {
+                return;
+            }
+            _download.Hide();
+            Refresh();
+        }
+    }
+
+    // Caller holds the gate. The panel shows at once and the download runs on a background thread.
+    private void StartFfmpegDownload()
+    {
+        if (_host.Disposed || _downloadCts is not null)
+        {
+            return;
+        }
+        var cts = new CancellationTokenSource();
+        _downloadCts = cts;
+        _download.Start();
+        Refresh();
+        _host.Track(RunDownloadAsync(cts));
+    }
+
+    // Background thread. Every progress report takes the gate itself; the state changes are made under it.
+    private async Task RunDownloadAsync(CancellationTokenSource cts)
+    {
+        try
+        {
+            await _host.Service.DownloadFfmpegAsync(new InlineDownloadProgress(ReportDownload), cts.Token)
+                .ConfigureAwait(false);
+        }
+        catch (OperationCanceledException) when (cts.IsCancellationRequested)
+        {
+            FailDownload(cts, "Msg_DownloadCancelled", null);
+            return;
+        }
+        catch (Exception ex)
+        {
+            FailDownload(cts, null, ex.Message);
+            return;
+        }
+
+        // Downloaded: the startup runs again (the same core; the check of ffmpeg reads the new copy).
+        StartupInfo? info = null;
+        string? startupError = null;
+        try
+        {
+            info = await _host.Service.InitializeAsync(CancellationToken.None).ConfigureAwait(false);
+        }
+        catch (Exception ex)
+        {
+            startupError = ex.Message;
+        }
+
+        lock (_host.Gate)
+        {
+            _downloadCts = null;
+            cts.Dispose();
+            if (info is not null)
+            {
+                _host.Startup = info;
+                if (!_host.Disposed)
+                {
+                    foreach (QueueItemViewModel item in _items)
+                    {
+                        item.ResumeImagePreview();
+                    }
+                }
+            }
+            else
+            {
+                _host.StartupError = startupError;
+            }
+            _download.Hide();
+            RefreshAll();
+        }
+    }
+
+    private void ReportDownload(Engine.DownloadProgress report)
+    {
+        lock (_host.Gate)
+        {
+            _download.ReportProgress(report.ReceivedBytes, report.TotalBytes);
+        }
+    }
+
+    // The panel shows the failure (a message key, or the raw text of the service). The token is released.
+    private void FailDownload(CancellationTokenSource cts, string? key, string? raw)
+    {
+        lock (_host.Gate)
+        {
+            _downloadCts = null;
+            cts.Dispose();
+            _download.Fail(key, raw);
+            Refresh();
+        }
+    }
+
     // ---------- Rules (caller holds the gate) ----------
 
     private string? CannotProcessReasonNow()
@@ -825,6 +1016,10 @@ public sealed class QueueViewModel : ObservableObject, IAsyncDisposable
         if (_host.Startup is null)
         {
             return _localizer["Header_Starting"];
+        }
+        if (_host.Startup.FfmpegMissing)
+        {
+            return _localizer["Msg_FfmpegMissing"];
         }
         if (_items.Count == 0)
         {
@@ -859,7 +1054,7 @@ public sealed class QueueViewModel : ObservableObject, IAsyncDisposable
         {
             lock (_host.Gate)
             {
-                return _selected is { } item && item.State != QueueItemState.Processing;
+                return _selected is { } item && item.State != QueueItemState.Processing && !IsDownloadShown;
             }
         }
     }
@@ -870,7 +1065,7 @@ public sealed class QueueViewModel : ObservableObject, IAsyncDisposable
         {
             lock (_host.Gate)
             {
-                return _items.Any(IsFinished);
+                return !IsDownloadShown && _items.Any(IsFinished);
             }
         }
     }
@@ -887,7 +1082,14 @@ public sealed class QueueViewModel : ObservableObject, IAsyncDisposable
     }
 
     private bool CanApplyToAllNow() =>
-        _selected is { } source && source.IsEditable && source.OptionsValid;
+        _selected is { } source && source.IsEditable && source.OptionsValid && !IsDownloadShown;
+
+    // Caller holds the gate. The panel of the download is shown: the rest of the queue waits for it.
+    private bool IsDownloadShown => _download.IsVisible;
+
+    // Caller holds the gate. ffmpeg is missing, and no download is running or waiting to be closed.
+    private bool CanDownloadFfmpegNow =>
+        _host.Startup is { FfmpegMissing: true } && !_host.Disposed && !IsDownloadShown && !_isBusy;
 
     private static bool IsFinished(QueueItemViewModel row) =>
         row.State is QueueItemState.Done or QueueItemState.Failed or QueueItemState.Cancelled or QueueItemState.Unsupported;
@@ -1020,6 +1222,8 @@ public sealed class QueueViewModel : ObservableObject, IAsyncDisposable
             _removeFinishedCommand.RaiseCanExecuteChanged();
             _removeAllCommand.RaiseCanExecuteChanged();
             _applyToAllCommand.RaiseCanExecuteChanged();
+            _openFolderCommand.RaiseCanExecuteChanged();
+            _downloadFfmpegCommand.RaiseCanExecuteChanged();
         });
     }
 
@@ -1027,5 +1231,11 @@ public sealed class QueueViewModel : ObservableObject, IAsyncDisposable
     private sealed class InlineProgress(Action<ProgressInfo> report) : IProgress<ProgressInfo>
     {
         public void Report(ProgressInfo value) => report(value);
+    }
+
+    // Forwards the progress reports of the ffmpeg download to a callback.
+    private sealed class InlineDownloadProgress(Action<Engine.DownloadProgress> report) : IProgress<Engine.DownloadProgress>
+    {
+        public void Report(Engine.DownloadProgress value) => report(value);
     }
 }

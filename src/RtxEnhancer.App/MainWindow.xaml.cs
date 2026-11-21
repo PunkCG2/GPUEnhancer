@@ -52,6 +52,9 @@ public partial class MainWindow : Window
     // The grid the panels live in. Read-only: the placement is done by this window only.
     public Grid Board => RootGrid;
 
+    // The download panel that covers the window while ffmpeg is downloaded. Read-only.
+    public DownloadPanel Overlay => DownloadOverlay;
+
     // ---------- Layout ----------
 
     private void RootGrid_SizeChanged(object sender, SizeChangedEventArgs e)
@@ -157,13 +160,14 @@ public partial class MainWindow : Window
 
     private void Window_DragOver(object sender, DragEventArgs e)
     {
-        e.Effects = HasFiles(e) ? DragDropEffects.Copy : DragDropEffects.None;
+        // While the download panel is shown, the queue takes no files.
+        e.Effects = HasFiles(e) && _queue.ContentEnabled ? DragDropEffects.Copy : DragDropEffects.None;
         e.Handled = true;
     }
 
     private void Window_Drop(object sender, DragEventArgs e)
     {
-        if (!HasFiles(e))
+        if (!HasFiles(e) || !_queue.ContentEnabled)
         {
             return;
         }

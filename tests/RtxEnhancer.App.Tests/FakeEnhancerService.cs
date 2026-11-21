@@ -1,5 +1,6 @@
 using System.Globalization;
 using RtxEnhancer.App.Services;
+using Engine = RtxEnhancer.Engine;
 
 namespace RtxEnhancer.App.Tests;
 
@@ -15,6 +16,15 @@ public sealed class FakeEnhancerService : IEnhancerService
         new("RTX 5070 Ti", "571.00", true, null, true, null, 4, 16384, true, null);
 
     public Exception? InitializeException { get; set; }
+
+    // How many times the startup ran (the first one and every run after a download).
+    public int InitializeCount { get; private set; }
+
+    // The source of the ffmpeg download as the panel shows it.
+    public DownloadSource FfmpegDownloadSource { get; set; } = new("github.com", 119_467_219);
+
+    // Every download started, in order. A test completes, fails or observes each one.
+    public List<DownloadCall> DownloadCalls { get; } = new();
 
     // What GenerativeStatus reports now. A test changes it to model a generative model that stopped working.
     public bool GenerativeAvailable { get; set; } = true;
@@ -46,11 +56,21 @@ public sealed class FakeEnhancerService : IEnhancerService
 
     public Task<StartupInfo> InitializeAsync(CancellationToken cancel)
     {
+        InitializeCount++;
         if (InitializeException is { } error)
         {
             return Task.FromException<StartupInfo>(error);
         }
         return Task.FromResult(Startup);
+    }
+
+    // Completes when the test says so. A success makes ffmpeg present, as the real download does.
+    public Task DownloadFfmpegAsync(IProgress<Engine.DownloadProgress> progress, CancellationToken cancel)
+    {
+        var call = new DownloadCall(progress, cancel, () => Startup = Startup with { FfmpegMissing = false });
+        lock (_gate) DownloadCalls.Add(call);
+        cancel.Register(() => call.Completion.TrySetCanceled(cancel));
+        return call.Completion.Task;
     }
 
     public Task<MediaInfo> ProbeAsync(string path, CancellationToken cancel)
@@ -207,6 +227,33 @@ public sealed class FakeEnhancerService : IEnhancerService
             return value;
         }
         return Math.Max(2, value - value % 2);
+    }
+
+    public sealed class DownloadCall
+    {
+        private readonly Action _onSuccess;
+
+        internal DownloadCall(IProgress<Engine.DownloadProgress> progress, CancellationToken token, Action onSuccess)
+        {
+            Progress = progress;
+            Token = token;
+            _onSuccess = onSuccess;
+        }
+
+        public IProgress<Engine.DownloadProgress> Progress { get; }
+        public CancellationToken Token { get; }
+        public TaskCompletionSource<bool> Completion { get; } =
+            new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        public void Report(long received, long total) => Progress.Report(new Engine.DownloadProgress(received, total));
+
+        public void Succeed()
+        {
+            _onSuccess();
+            Completion.TrySetResult(true);
+        }
+
+        public void Fail(Exception error) => Completion.TrySetException(error);
     }
 
     public sealed class ProcessCall

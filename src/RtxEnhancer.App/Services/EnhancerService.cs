@@ -71,7 +71,8 @@ public sealed class EnhancerService : IEnhancerService
         try
         {
             ThrowIfDisposed();
-            if (_startup is { } existing)
+            // Kept once it is complete. While ffmpeg is missing the startup runs again after each download.
+            if (_startup is { FfmpegMissing: false } existing)
             {
                 return existing;
             }
@@ -87,11 +88,22 @@ public sealed class EnhancerService : IEnhancerService
     // Runs on a background thread. Caller holds _coreGate.
     private StartupInfo CreateCore()
     {
+        // The core is already created (startup ran before, with ffmpeg missing): only the check of ffmpeg is made again.
+        if (_core is not null && _startup is { } previous)
+        {
+            StartupInfo again = previous with { FfmpegMissing = !FfmpegPresent() };
+            lock (_gate)
+            {
+                _startup = again;
+            }
+            return again;
+        }
+
         PurgePreviewFolder();
         try
         {
-            Engine.FfmpegLocator.Find("ffmpeg.exe");
-            Engine.FfmpegLocator.Find("ffprobe.exe");
+            // Without ffmpeg the program still starts: the window offers its download. Nothing below needs it.
+            bool ffmpegMissing = !FfmpegPresent();
 
             // The FRUC check starts a helper process (about 0.4 s) and the core takes 2 to 3 s to create: both at once.
             // The worker is this application's own executable, started with 'fruc-worker' (see Program.cs).
@@ -139,7 +151,8 @@ public sealed class EnhancerService : IEnhancerService
                 caps.VsrMaxScale,
                 caps.MaxDimension,
                 generative,
-                generative ? null : generativeReason);
+                generative ? null : generativeReason,
+                ffmpegMissing);
 
             lock (_gate)
             {
@@ -148,6 +161,40 @@ public sealed class EnhancerService : IEnhancerService
                 _startup = info;
             }
             return info;
+        }
+        catch (Engine.EngineException ex)
+        {
+            throw Failure(ex);
+        }
+    }
+
+    // True when ffmpeg and ffprobe can be found and are usable (see Engine.FfmpegProvider.FindUsable).
+    private static bool FfmpegPresent()
+    {
+        try
+        {
+            Engine.FfmpegLocator.Find("ffmpeg.exe");
+            Engine.FfmpegLocator.Find("ffprobe.exe");
+            return true;
+        }
+        catch (Engine.EngineException)
+        {
+            return false;
+        }
+    }
+
+    public DownloadSource FfmpegDownloadSource { get; } =
+        new(Engine.FfmpegProvider.Spec.Url.Host, Engine.FfmpegProvider.Spec.SizeBytes);
+
+    // Runs outside the core gate: a download does not touch the core. Failures are the service's own exception, as
+    // the other methods give them. The caller runs the startup again afterwards.
+    public async Task DownloadFfmpegAsync(IProgress<Engine.DownloadProgress> progress, CancellationToken cancel)
+    {
+        ThrowIfDisposed();
+        try
+        {
+            string localAppData = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
+            await Engine.FfmpegProvider.DownloadAsync(_appDirectory, localAppData, progress, cancel).ConfigureAwait(false);
         }
         catch (Engine.EngineException ex)
         {

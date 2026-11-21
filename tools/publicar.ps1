@@ -1,6 +1,8 @@
 # Publica RTX Enhancer como carpeta portable (dist\RtxEnhancer) y ZIP.
-# Uso: pwsh -File tools\publicar.ps1 [-SinFfmpeg]
-param([switch]$SinFfmpeg)
+# Uso: pwsh -File tools\publicar.ps1
+#
+# El paquete no lleva .NET ni ffmpeg: el lanzador (RtxEnhancer.exe) usa el .NET del sistema o lo descarga, y la
+# aplicación (app\RtxEnhancer.exe) usa el ffmpeg del sistema o lo descarga.
 
 $ErrorActionPreference = 'Stop'
 
@@ -8,10 +10,12 @@ $ErrorActionPreference = 'Stop'
 $raiz      = [System.IO.Path]::GetFullPath((Join-Path $PSScriptRoot '..'))
 $dist      = Join-Path $raiz 'dist'
 $salida    = Join-Path $dist 'RtxEnhancer'
+$appDir    = Join-Path $salida 'app'
 $obj       = Join-Path $dist 'obj'
 $appProj   = Join-Path $raiz 'src\RtxEnhancer.App\RtxEnhancer.App.csproj'
 $nativo    = Join-Path $raiz 'src\core\rtxenh.vcxproj'
-$ffOrigen  = Join-Path $raiz 'third_party\ffmpeg\bin'
+$lanzProj  = Join-Path $raiz 'src\launcher\launcher.vcxproj'
+$lanzExe   = Join-Path $raiz 'build\Release\launcher\RtxEnhancer.exe'
 $plantilla = Join-Path $raiz 'tools\LICENCIAS.plantilla.txt'
 
 $avisos = [System.Collections.Generic.List[string]]::new()
@@ -36,94 +40,55 @@ function Remove-Carpeta([string]$ruta, [string]$terminacion) {
     Remove-Item -LiteralPath $completa -Recurse -Force
 }
 
-# ffmpeg is checked before anything is built: without it the whole run would be wasted.
-if (-not $SinFfmpeg) {
-    foreach ($f in 'ffmpeg.exe', 'ffprobe.exe') {
-        if (-not (Test-Path -LiteralPath (Join-Path $ffOrigen $f))) {
-            Stop-Publicacion "Falta ffmpeg. Copie ffmpeg.exe y ffprobe.exe (con sus .dll) en '$ffOrigen', o ejecute el script con -SinFfmpeg."
-        }
-    }
-}
-
-# 1. Native core (Release x64) with MSBuild found by vswhere.
-Write-Host 'Compilando el núcleo nativo (Release x64)...'
+# 1. Native core and launcher (Release x64) with MSBuild found by vswhere.
 $vswhere = Join-Path ${env:ProgramFiles(x86)} 'Microsoft Visual Studio\Installer\vswhere.exe'
 if (-not (Test-Path -LiteralPath $vswhere)) {
     Stop-Publicacion "No se encuentra vswhere.exe en '$vswhere'. Instale Visual Studio con la carga de trabajo de C++."
 }
 $msbuild = & $vswhere -latest -requires Microsoft.Component.MSBuild -find 'MSBuild\**\Bin\MSBuild.exe' | Select-Object -First 1
 if (-not $msbuild) { Stop-Publicacion 'vswhere no encontró MSBuild.exe. Instale Visual Studio con MSBuild.' }
+
+Write-Host 'Compilando el núcleo nativo (Release x64)...'
 & $msbuild $nativo -p:Configuration=Release -p:Platform=x64 -nologo -v:minimal
 if ($LASTEXITCODE -ne 0) { Stop-Publicacion "La compilación del núcleo nativo falló (código $LASTEXITCODE)." }
 
-# 2. Clean the two output folders this script owns, then publish.
+Write-Host 'Compilando el lanzador (Release x64)...'
+& $msbuild $lanzProj -p:Configuration=Release -p:Platform=x64 -nologo -v:minimal
+if ($LASTEXITCODE -ne 0) { Stop-Publicacion "La compilación del lanzador falló (código $LASTEXITCODE)." }
+if (-not (Test-Path -LiteralPath $lanzExe)) { Stop-Publicacion "No se generó el lanzador en '$lanzExe'." }
+
+# 2. Clean the two output folders this script owns, then publish the application into app\.
+#    Framework-dependent: .NET comes from the system or from the launcher's download.
 Remove-Carpeta $salida '\dist\RtxEnhancer'
 Remove-Carpeta $obj '\dist\obj'
-Write-Host 'Publicando la aplicación (self-contained, win-x64)...'
-dotnet publish $appProj -c Release -r win-x64 --self-contained true --artifacts-path $obj -o $salida
+Write-Host 'Publicando la aplicación (dependiente del sistema, win-x64)...'
+dotnet publish $appProj -c Release -r win-x64 --self-contained false --artifacts-path $obj -o $appDir
 if ($LASTEXITCODE -ne 0) { Stop-Publicacion "dotnet publish falló (código $LASTEXITCODE)." }
 
 # 3. Version from the published executable, without the +commit suffix.
-$exe = Join-Path $salida 'RtxEnhancer.exe'
-if (-not (Test-Path -LiteralPath $exe)) { Stop-Publicacion "No se generó RtxEnhancer.exe en '$salida'." }
+$exe = Join-Path $appDir 'RtxEnhancer.exe'
+if (-not (Test-Path -LiteralPath $exe)) { Stop-Publicacion "No se generó RtxEnhancer.exe en '$appDir'." }
 $version = (Get-Item -LiteralPath $exe).VersionInfo.ProductVersion -replace '\+.*$', ''
 Write-Host "Versión: $version"
 
-# 4. ffmpeg: copy from third_party and check the copy.
-$ffEstado = 'no incluido'
-$ffLinea  = '   No incluido en este paquete.'
-$ffBuild  = ''
-if ($SinFfmpeg) {
-    $ffEstado = 'omitido (-SinFfmpeg)'
-    Aviso 'ffmpeg omitido por -SinFfmpeg: el paquete no lo incluye.'
-} else {
-    $ffFuentes = 'ffmpeg.exe', 'ffprobe.exe' | ForEach-Object { Join-Path $ffOrigen $_ }
-    if (-not (Test-Path -LiteralPath $ffFuentes[0]) -or -not (Test-Path -LiteralPath $ffFuentes[1])) {
-        Stop-Publicacion "Falta ffmpeg. Copie ffmpeg.exe y ffprobe.exe (con sus .dll) en '$ffOrigen', o ejecute el script con -SinFfmpeg."
-    }
-    $ffDestino = Join-Path $salida 'ffmpeg'
-    New-Item -ItemType Directory -Force -Path $ffDestino | Out-Null
-    Copy-Item -LiteralPath $ffFuentes -Destination $ffDestino -Force
-    Get-ChildItem -LiteralPath $ffOrigen -Filter '*.dll' -File | Copy-Item -Destination $ffDestino -Force
-
-    $ffExe = Join-Path $ffDestino 'ffmpeg.exe'
-    $encoders = (& $ffExe -hide_banner -encoders 2>&1 | Out-String)
-    if ($LASTEXITCODE -ne 0) { Stop-Publicacion "La ffmpeg copiada no se ejecuta (código $LASTEXITCODE)." }
-    foreach ($necesario in 'h264_nvenc', 'hevc_nvenc', '\saac\s') {
-        if ($encoders -notmatch $necesario) {
-            Stop-Publicacion "La ffmpeg aportada no tiene el codificador '$necesario'. Use una compilación con NVENC y AAC."
-        }
-    }
-    $buildconf = (& $ffExe -hide_banner -buildconf 2>&1 | Out-String)
-    if ($buildconf -match '--enable-nonfree') {
-        Stop-Publicacion 'La ffmpeg aportada se compiló con --enable-nonfree: no puede redistribuirse. Use otra compilación.'
-    }
-    if ($buildconf -match '--enable-gpl') {
-        $ffBuild = 'GPL'
-        Aviso 'La ffmpeg aportada se compiló con --enable-gpl: su licencia es GPL, no LGPL. Revise LICENCIAS.txt.'
-    } else {
-        $ffBuild = 'LGPL (sin --enable-gpl)'
-    }
-    $ffEstado = "incluido, $ffBuild"
-    $ffLinea  = "   Publicador: FFmpeg Project.`n   Licencia: LGPL o GPL, según la compilación incluida. Esta compilación: $ffBuild.`n   Enlace: https://ffmpeg.org/legal.html"
-}
+# 4. The launcher goes to the root of the package.
+$lanzDestino = Join-Path $salida 'RtxEnhancer.exe'
+Copy-Item -LiteralPath $lanzExe -Destination $lanzDestino -Force
 
 # 5. Generative model: optional. Missing files are a warning, not a failure.
 $genEstado = 'no incluido'
-$modeloDir = Join-Path $salida 'models'
+$modeloDir = Join-Path $appDir 'models'
 $modeloArchivos = 'real_esrgan_general_x4v3.onnx', 'real_esrgan_general_x4v3.data'
 $faltan = @($modeloArchivos | Where-Object { -not (Test-Path -LiteralPath (Join-Path $modeloDir $_)) })
 if ($faltan.Count -eq 0) {
     $genEstado = 'incluido'
 } else {
-    Aviso "Generativo: no incluido. Faltan en models\: $($faltan -join ', ')."
-    Write-Host 'Generativo: no incluido' -ForegroundColor Yellow
+    Aviso "Generativo: no incluido. Faltan en app\models\: $($faltan -join ', ')."
 }
 
 # 6. Licences: text from the template, plus the licence files of the NuGet packages.
 if (-not (Test-Path -LiteralPath $plantilla)) { Stop-Publicacion "Falta la plantilla de licencias: '$plantilla'." }
-$texto = (Get-Content -LiteralPath $plantilla -Raw -Encoding utf8).Replace('{{FFMPEG}}', $ffLinea)
-$texto = $texto -replace "`r?`n", "`r`n"
+$texto = (Get-Content -LiteralPath $plantilla -Raw -Encoding utf8) -replace "`r?`n", "`r`n"
 Set-Content -LiteralPath (Join-Path $salida 'LICENCIAS.txt') -Value $texto -Encoding utf8
 
 # Package versions come from the restore of the publish (project.assets.json under dist\obj).
@@ -166,15 +131,33 @@ Get-ChildItem -LiteralPath $salida -Recurse -File |
     Where-Object { $_.Extension -eq '.pdb' -or $_.Name -eq 'DirectML.Debug.dll' -or $_.Name -eq 'onnxruntime.lib' } |
     Remove-Item -Force
 
-$requeridos = 'RtxEnhancer.exe', 'rtxenh.dll', 'nvngx_vsr.dll', 'NvOFFRUC.dll', 'cudart64_110.dll', 'onnxruntime.dll', 'DirectML.dll'
+$requeridos = 'RtxEnhancer.exe', 'RtxEnhancer.dll', 'RtxEnhancer.runtimeconfig.json', 'rtxenh.dll', 'nvngx_vsr.dll',
+              'NvOFFRUC.dll', 'cudart64_110.dll', 'onnxruntime.dll', 'DirectML.dll'
 foreach ($f in $requeridos) {
-    if (-not (Test-Path -LiteralPath (Join-Path $salida $f))) { Stop-Publicacion "Falta $f en el paquete." }
+    if (-not (Test-Path -LiteralPath (Join-Path $appDir $f))) { Stop-Publicacion "Falta app\$f en el paquete." }
+}
+# A self-contained publish would carry the runtime: this package must not.
+if (Test-Path -LiteralPath (Join-Path $appDir 'coreclr.dll')) {
+    Stop-Publicacion 'El paquete lleva .NET dentro (coreclr.dll): debía publicarse dependiente del sistema.'
+}
+if (Test-Path -LiteralPath (Join-Path $appDir 'ffmpeg')) {
+    Stop-Publicacion 'El paquete lleva una carpeta ffmpeg: no debe incluirlo.'
 }
 
 # The worker mode of the application must run: exit code 0 expected.
 $probe = Start-Process -FilePath $exe -ArgumentList 'fruc-worker', '--probe' -Wait -PassThru -NoNewWindow
-if ($probe.ExitCode -ne 0) { Stop-Publicacion "RtxEnhancer.exe fruc-worker --probe devolvió $($probe.ExitCode)." }
+if ($probe.ExitCode -ne 0) { Stop-Publicacion "app\RtxEnhancer.exe fruc-worker --probe devolvió $($probe.ExitCode)." }
 Write-Host 'Comprobación fruc-worker --probe: correcta.'
+
+# The launcher must find .NET and the application. NO_START: it does everything but open the window.
+$env:RTXENH_LAUNCHER_NO_START = '1'
+try {
+    $lanz = Start-Process -FilePath $lanzDestino -Wait -PassThru -NoNewWindow
+} finally {
+    Remove-Item Env:\RTXENH_LAUNCHER_NO_START -ErrorAction SilentlyContinue
+}
+if ($lanz.ExitCode -ne 0) { Stop-Publicacion "El lanzador devolvió $($lanz.ExitCode) (se esperaba 0)." }
+Write-Host 'Comprobación del lanzador: correcta.'
 
 # 8. ZIP with the top-level folder RtxEnhancer\.
 $zip = Join-Path $dist "RtxEnhancer-$version-win-x64.zip"
@@ -195,7 +178,7 @@ Write-Host '===== RESUMEN ====='
 Write-Host "Versión: $version"
 Write-Host "Carpeta: $salida ($mbCarpeta MB, $($archivos.Count) archivos)"
 Write-Host "ZIP: $zip ($mbZip MB)"
-Write-Host "ffmpeg: $ffEstado"
+Write-Host '.NET y ffmpeg: no incluidos (sistema o descarga en la primera ejecución)'
 Write-Host "Generativo: $genEstado"
 if ($avisos.Count -gt 0) {
     Write-Host 'Avisos:'

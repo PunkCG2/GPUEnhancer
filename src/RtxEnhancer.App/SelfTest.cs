@@ -11,7 +11,7 @@ namespace RtxEnhancer.App;
 // The options are set on the first row of each kind (image, video) and copied with "Aplicar a todos".
 // One line per file on stdout: "Listo: <salida>" or "Error: <archivo>: <motivo>" (in the language of --lang; Spanish by default).
 // Exit code 0 when every file is ready; 1 when any failed; 2 for a usage error.
-internal static class SelfTest
+public static class SelfTest
 {
     private const int ExitOk = 0;
     private const int ExitFailure = 1;
@@ -22,7 +22,8 @@ internal static class SelfTest
     private sealed record Options(string Out, IReadOnlyList<string> Inputs, int? Fps, string Scale, string Method,
         AppLanguage Language);
 
-    public static async Task<int> RunAsync(IReadOnlyList<string> args)
+    // createService is the seam of the tests: the real service is used when it is not given.
+    public static async Task<int> RunAsync(IReadOnlyList<string> args, Func<Localizer, IEnhancerService>? createService = null)
     {
         // The language of the usage message is the one of --lang when it is valid, else Spanish.
         var usageLocalizer = new Localizer(LanguageArgument(args) ?? AppLanguage.Es);
@@ -34,7 +35,7 @@ internal static class SelfTest
 
         try
         {
-            return await RunBatchAsync(options!).ConfigureAwait(false);
+            return await RunBatchAsync(options!, createService).ConfigureAwait(false);
         }
         catch (Exception ex)
         {
@@ -42,13 +43,14 @@ internal static class SelfTest
         }
     }
 
-    private static async Task<int> RunBatchAsync(Options options)
+    private static async Task<int> RunBatchAsync(Options options, Func<Localizer, IEnhancerService>? createService)
     {
         // The window's texts are not shown here: the localizer is forced to the language of --lang (never saved).
         var localizer = new Localizer(options.Language);
 
         // Created on a thread without a synchronization context, as the view model is used without a window.
-        await using var queue = new QueueViewModel(new EnhancerService(localizer), new OutputPlannerAdapter(localizer),
+        IEnhancerService service = createService?.Invoke(localizer) ?? new EnhancerService(localizer);
+        await using var queue = new QueueViewModel(service, new OutputPlannerAdapter(localizer),
             new MemorySettingsStore(), new SilentShell(localizer), PreviewDebounce, localizer,
             CultureInfo.InvariantCulture, options.Language);
 
@@ -58,7 +60,8 @@ internal static class SelfTest
             return Fail(localizer, folderError);
         }
 
-        await queue.InitializeAsync().ConfigureAwait(false);
+        // The command line never downloads: a missing ffmpeg is reported below as the reason it cannot process.
+        await queue.InitializeAsync(downloadMissingFfmpeg: false).ConfigureAwait(false);
         if (queue.StartupError is { } startupError)
         {
             return Fail(localizer, startupError);

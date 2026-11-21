@@ -1,0 +1,66 @@
+// dotnet_locator.cpp - see dotnet_locator.h.
+#include "dotnet_locator.h"
+
+#include "paths.h"
+
+namespace rl {
+
+namespace {
+
+// True when `parent` has a sub-folder whose name starts with "10." and, when `requiredFile` is not empty,
+// that folder also holds that file.
+bool HasMajorVersion10(const std::wstring& parent, const wchar_t* requiredFile)
+{
+    const auto names = ChildNames(parent);
+    for (const std::wstring& name : names) {
+        if (name.rfind(L"10.", 0) != 0) continue;
+        const std::wstring child = JoinPath(parent, name);
+        if (!DirExists(child)) continue;
+        if (requiredFile && !FileExists(JoinPath(child, requiredFile))) continue;
+        return true;
+    }
+    return false;
+}
+
+}  // namespace
+
+bool DotnetPresent(const std::wstring& fullRoot)
+{
+    if (!FileExists(JoinPath(fullRoot, L"dotnet.exe"))) return false;
+    if (!HasMajorVersion10(JoinPath(fullRoot, L"host\\fxr"), L"hostfxr.dll")) return false;
+    if (!HasMajorVersion10(JoinPath(fullRoot, L"shared\\Microsoft.NETCore.App"), nullptr)) return false;
+    if (!HasMajorVersion10(JoinPath(fullRoot, L"shared\\Microsoft.WindowsDesktop.App"), nullptr)) return false;
+    return true;
+}
+
+std::optional<FoundDotnet> LocateDotnet(const DotnetRoots& roots, bool forcePrivate)
+{
+    if (!forcePrivate) {
+        for (const std::wstring& root : roots.system) {
+            if (DotnetPresent(root)) return FoundDotnet{root, false};
+        }
+    }
+    if (DotnetPresent(roots.beside)) return FoundDotnet{roots.beside, true};
+    if (DotnetPresent(roots.privateRoot)) return FoundDotnet{roots.privateRoot, true};
+    return std::nullopt;
+}
+
+std::optional<DotnetRoots> DefaultRoots(const std::wstring& launcherDir)
+{
+    const auto localAppData = EnvVar(L"LOCALAPPDATA");
+    if (!localAppData) return std::nullopt;
+
+    DotnetRoots roots;
+    // DOTNET_ROOT comes first: if the user set it, it names the runtime to use.
+    if (const auto envRoot = EnvVar(L"DOTNET_ROOT")) {
+        if (const auto full = FullPath(*envRoot)) roots.system.push_back(*full);
+    }
+    if (const auto programFiles = EnvVar(L"ProgramFiles")) {
+        roots.system.push_back(JoinPath(*programFiles, L"dotnet"));
+    }
+    roots.beside = JoinPath(launcherDir, L"dotnet");
+    roots.privateRoot = JoinPath(JoinPath(*localAppData, L"RtxEnhancer"), L"dotnet");
+    return roots;
+}
+
+}  // namespace rl

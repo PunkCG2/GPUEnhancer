@@ -140,12 +140,49 @@ public sealed class LayoutPlacementTests
         });
     }
 
+    // While ffmpeg is downloaded, the panel covers the whole window in every layout and the rest is disabled.
+    [Fact]
+    public void Download_panel_covers_the_window_in_every_mode()
+    {
+        StaHost.Run(() =>
+        {
+            var fake = Samples.NewFake();
+            fake.Startup = fake.Startup with { FfmpegMissing = true };
+            var queue = new QueueViewModel(fake, new FakeOutputPlanner(), new FakeSettingsStore(),
+                new FakeShell(), TimeSpan.FromMilliseconds(10));
+            _ = queue.InitializeAsync();
+            PumpUntil(() => queue.Download.IsVisible, "la descarga");
+            MainWindow window = Open(queue, LandscapeWidth, LandscapeHeight, LayoutMode.Landscape);
+
+            foreach ((double width, double height, LayoutMode mode) in new[]
+                     {
+                         (LandscapeWidth, LandscapeHeight, LayoutMode.Landscape),
+                         (UltrawideWidth, UltrawideHeight, LayoutMode.Ultrawide),
+                         (PortraitWidth, PortraitHeight, LayoutMode.Portrait),
+                     })
+            {
+                Resize(window, width, height, mode);
+                window.UpdateLayout();
+
+                var content = (FrameworkElement)window.Content;
+                DownloadPanel panel = window.Overlay;
+                Assert.Equal(Visibility.Visible, panel.Visibility);
+                Rect panelBounds = new(panel.TranslatePoint(new Point(0, 0), content), new Size(panel.ActualWidth, panel.ActualHeight));
+                Rect contentBounds = new(new Point(0, 0), new Size(content.ActualWidth, content.ActualHeight));
+                Assert.Equal(contentBounds, panelBounds);
+                Assert.False(window.Board.IsEnabled);
+            }
+        });
+    }
+
     // ---------- helpers ----------
 
-    private static MainWindow Open(double width, double height, LayoutMode expected)
+    private static MainWindow Open(double width, double height, LayoutMode expected) =>
+        Open(new QueueViewModel(new FakeEnhancerService(), new FakeOutputPlanner(), new FakeSettingsStore(),
+            new FakeShell(), TimeSpan.FromMilliseconds(10)), width, height, expected);
+
+    private static MainWindow Open(QueueViewModel queue, double width, double height, LayoutMode expected)
     {
-        var queue = new QueueViewModel(new FakeEnhancerService(), new FakeOutputPlanner(), new FakeSettingsStore(),
-            new FakeShell(), TimeSpan.FromMilliseconds(10));
         var window = new MainWindow(queue, (path, time) => Task.FromResult(path));
         window.WindowStartupLocation = WindowStartupLocation.Manual;
         window.Left = -20000;

@@ -2,39 +2,49 @@ LICENCIAS DE TERCEROS - RTX Enhancer
 
 Esta lista es informativa. Los textos de las licencias no han sido revisados legalmente, y cumplirlas al distribuir el programa es responsabilidad de quien lo distribuya.
 
-Componentes de terceros incluidos en este paquete:
+A. COMPONENTES INCLUIDOS EN ESTE PAQUETE
 
-1. .NET (runtime y bibliotecas base)
-   Publicador: Microsoft.
-   Licencia: MIT.
-   Enlace: https://github.com/dotnet/runtime
-
-2. ffmpeg y ffprobe
-{{FFMPEG}}
-
-3. NVIDIA RTX Video SDK: nvngx_vsr.dll
+1. NVIDIA RTX Video SDK: app\nvngx_vsr.dll
    Publicador: NVIDIA.
    Licencia: términos del SDK de NVIDIA. Consultar la licencia del componente.
    Enlace: https://developer.nvidia.com/
 
-4. NVIDIA Optical Flow FRUC: NvOFFRUC.dll y cudart64_110.dll
+2. NVIDIA Optical Flow FRUC: app\NvOFFRUC.dll y app\cudart64_110.dll
    Publicador: NVIDIA.
    Licencia: términos del SDK de NVIDIA. Consultar la licencia del componente.
    Enlace: https://developer.nvidia.com/
 
-5. ONNX Runtime: onnxruntime.dll, onnxruntime_providers_shared.dll, Microsoft.ML.OnnxRuntime.dll
+3. ONNX Runtime: app\onnxruntime.dll, app\onnxruntime_providers_shared.dll, app\Microsoft.ML.OnnxRuntime.dll
    Publicador: Microsoft.
    Licencia: MIT. Texto en licencias\microsoft.ml.onnxruntime.directml\LICENSE.
    Enlace: https://github.com/microsoft/onnxruntime
 
-6. DirectML: DirectML.dll
+4. DirectML: app\DirectML.dll
    Publicador: Microsoft.
    Licencia: términos propios de Microsoft, incluidos en el paquete NuGet. Textos en licencias\microsoft.ai.directml\ y licencias\microsoft.ml.onnxruntime.directml\. Consultar la licencia del componente.
    Enlace: https://github.com/microsoft/DirectML
 
-7. Modelo realesr-general-x4v3 (models\real_esrgan_general_x4v3.onnx y .data)
+5. Modelo realesr-general-x4v3 (app\models\real_esrgan_general_x4v3.onnx y .data)
    Proyecto original: Real-ESRGAN.
    Licencia: BSD de 3 cláusulas.
    Enlace: https://github.com/xinntao/Real-ESRGAN
    Conversión a ONNX: Qualcomm AI Hub. Remite a la licencia del modelo original.
    Enlace: https://aihub.qualcomm.com/
+
+B. COMPONENTES QUE NO VAN EN EL PAQUETE
+
+El programa usa los que ya estén instalados en el equipo. Si faltan, los descarga él mismo la primera vez, desde su publicador, comprobando su huella antes de usarlos.
+
+6. .NET 10 (runtime y Desktop Runtime)
+   Publicador: Microsoft.
+   Licencia: MIT.
+   Origen de la descarga: https://builds.dotnet.microsoft.com/ (versión 10.0.15, archivos sueltos para Windows x64).
+   Dónde queda: carpeta dotnet\ junto al programa, o %LOCALAPPDATA%\RtxEnhancer\dotnet\.
+   Enlace: https://github.com/dotnet/runtime
+
+7. ffmpeg y ffprobe
+   Publicador: FFmpeg Project. Compilación de gyan.dev (versión 9.1, "essentials").
+   Licencia: GPL versión 3. Su texto se guarda junto a los ejecutables descargados (LICENSE.txt).
+   Origen de la descarga: https://github.com/GyanD/codexffmpeg/releases/tag/9.1
+   Dónde queda: carpeta app\ffmpeg\, o %LOCALAPPDATA%\RtxEnhancer\ffmpeg\.
+   Enlace: https://ffmpeg.org/legal.html

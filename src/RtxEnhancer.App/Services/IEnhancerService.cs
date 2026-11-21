@@ -1,8 +1,17 @@
+using Engine = RtxEnhancer.Engine;
+
 namespace RtxEnhancer.App.Services;
 
 public interface IEnhancerService : IAsyncDisposable
 {
+    // Runs the startup. Called again after a successful ffmpeg download: the core is kept and only the check of ffmpeg is
+    // made again (StartupInfo.FfmpegMissing).
     Task<StartupInfo> InitializeAsync(CancellationToken cancel);
+    // The source of the ffmpeg download, for the panel.
+    DownloadSource FfmpegDownloadSource { get; }
+    // Downloads ffmpeg into the application's folder (or the per-user one). Reports bytes received; throws
+    // ServiceException with the reason when it fails. Cancelling leaves no partial copy.
+    Task DownloadFfmpegAsync(IProgress<Engine.DownloadProgress> progress, CancellationToken cancel);
     Task<MediaInfo> ProbeAsync(string path, CancellationToken cancel);
     // Final size for these options. Throws ServiceException with the reason when not allowed.
     (int Width, int Height) ComputeSize(MediaInfo media, ScaleChoice scale, MethodChoice method);

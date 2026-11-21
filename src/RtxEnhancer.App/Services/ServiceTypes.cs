@@ -15,7 +15,11 @@ public sealed record ScaleChoice(ScaleKind Kind, double Factor = 1, int Width = 
 
 public sealed record StartupInfo(string GpuName, string Driver, bool VsrAvailable, string? VsrReason,
     bool FrucAvailable, string? FrucReason, double MaxScale, int MaxDimension,
-    bool GenerativeAvailable = false, string? GenerativeReason = null);
+    bool GenerativeAvailable = false, string? GenerativeReason = null,
+    bool FfmpegMissing = false);     // no usable ffmpeg here: the window offers its download
+
+// Where the ffmpeg download comes from (host name only, for the panel) and how big it is.
+public sealed record DownloadSource(string Host, long SizeBytes);
 
 public sealed record MediaInfo(MediaKind Kind, string Path, int Width, int Height, long FileBytes,
     string FormatName,                       // "PNG", "JPG", "WebP", or the video codec ("H.264")
