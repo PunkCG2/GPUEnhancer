@@ -19,13 +19,15 @@ internal static class Program
           rtxenh info
           rtxenh image <entrada> [-o <salida>] [--scale 1|1.5|2|3|4 | --size <ancho>x<alto>]
                        [--quality 1-4] [--format same|png|jpg|webp] [--compression 1-100] [--overwrite]
+                       [--method vsr|generative]
           rtxenh video <entrada> [-o <salida.mp4>] [--scale 1|1.5|2|3|4 | --size <ancho>x<alto>]
                        [--quality 1-4] [--codec hevc|h264] [--start <segundos>] [--duration <segundos>] [--overwrite]
                        [--fps 60|120] [--order interp-first|upscale-first] [--no-upscale]
+                       [--method vsr|generative]
           rtxenh probe <entrada>
 
-        Valores por defecto: image --scale 2, --quality 4, --format same, --compression 92;
-                             video --scale 2, --quality 4, --codec hevc, --order interp-first.
+        Valores por defecto: image --scale 2, --quality 4, --format same, --compression 92, --method vsr;
+                             video --scale 2, --quality 4, --codec hevc, --order interp-first, --method vsr.
         """;
 
     private static int Main(string[] args)
@@ -96,6 +98,10 @@ internal static class Program
             ? "disponible"
             : $"no disponible ({reason})";
         Console.WriteLine("FRUC: " + fruc);
+        string generative = GenerativeUpscaler.IsAvailable(GenerativeUpscaler.DefaultModelDirectory, out string generativeReason)
+            ? "disponible"
+            : $"no disponible ({generativeReason})";
+        Console.WriteLine("Generativo: " + generative);
         Console.WriteLine("ffmpeg: " + FindFfmpeg());
         return ExitOk;
     }
@@ -153,13 +159,14 @@ internal static class Program
     private static int RunImage(CliOptions options, CancellationToken cancel)
     {
         string input = Path.GetFullPath(options.Input!);
-        using var core = new NativeCore(AppContext.BaseDirectory);
+        // The generative method never uses VSR: skipping it saves the ~2.5 s NGX takes to initialise.
+        using var core = new NativeCore(AppContext.BaseDirectory, enableVsr: options.Method == UpscaleMethod.Vsr);
         CoreCapabilities caps = core.Capabilities;
 
         string output = options.Output ?? DefaultOutput(input, options, caps);
 
         var job = new ImageJob(input, output, options.Scale!, options.Quality,
-            options.Format, options.Compression, options.Overwrite);
+            options.Format, options.Compression, options.Overwrite, Method: options.Method);
         ImageResult result = new ImageProcessor(core).Process(job, cancel);
 
         string seconds = result.Elapsed.TotalSeconds.ToString("0.00", CultureInfo.InvariantCulture);
@@ -172,16 +179,25 @@ internal static class Program
     {
         ImageInfo info = ImageIo.Probe(input);
         ImageFormat format = options.Format ?? info.Format;
+        (float maxScale, int maxDimension) = Limits(options, caps);
         (int width, int height) = SizeCalculator.Compute(info.Width, info.Height, options.Scale!,
-            caps.VsrMaxScale, caps.MaxDimension, requireEven: false);
+            maxScale, maxDimension, requireEven: false);
         return CliOptions.DefaultOutputPath(input, width, height, options.Scale!, format);
     }
+
+    // Largest scale and side of the chosen method. The generative model is always 4x.
+    private static (float MaxScale, int MaxDimension) Limits(CliOptions options, CoreCapabilities caps) =>
+        options.Method == UpscaleMethod.Generative
+            ? (GenerativeUpscaler.Factor, GenerativeUpscaler.MaxOutputSide)
+            : (caps.VsrMaxScale, caps.MaxDimension);
 
     private static int RunVideo(CliOptions options, CancellationToken cancel)
     {
         string input = Path.GetFullPath(options.Input!);
         // Without upscaling the job never touches VSR: skipping it saves the ~2.7 s NGX takes to initialise.
-        using var core = new NativeCore(AppContext.BaseDirectory, enableVsr: options.Scale is not null);
+        // The generative method never uses VSR either, so it is skipped for that method as well.
+        using var core = new NativeCore(AppContext.BaseDirectory,
+            enableVsr: options.Scale is not null && options.Method == UpscaleMethod.Vsr);
         CoreCapabilities caps = core.Capabilities;
 
         VideoInfo info = VideoProbe.Probe(input, cancel);
@@ -189,7 +205,8 @@ internal static class Program
 
         WorkerCommand? worker = options.Fps is null ? null : FrucWorker();
         var job = new VideoJob(input, output, options.Scale, options.Quality, options.Codec,
-            options.Start, options.Duration, options.Overwrite, options.Fps, options.Order, worker);
+            options.Start, options.Duration, options.Overwrite, options.Fps, options.Order, worker,
+            Method: options.Method);
         using var progress = new VideoProgressWriter();
         VideoResult result = new FfmpegPipePipeline(core).Run(job, progress, cancel);
         progress.Finish();
@@ -223,8 +240,11 @@ internal static class Program
         int width = inWidth;
         int height = inHeight;
         if (options.Scale is { } scale)
+        {
+            (float maxScale, int maxDimension) = Limits(options, caps);
             (width, height) = SizeCalculator.Compute(inWidth, inHeight, scale,
-                caps.VsrMaxScale, caps.MaxDimension, requireEven: true);
+                maxScale, maxDimension, requireEven: true);
+        }
 
         // The rate label is the one the schedule produces; a source already at the target fails here with the same message.
         (int Num, int Den)? rate = null;

@@ -15,7 +15,7 @@ public static class GenerativeUpscaler
     public const string ModelDataFileName = "real_esrgan_general_x4v3.data";
 
     /// Largest output side for this method: the 4x result of the largest allowed input.
-    internal const int MaxOutputSide = 8192;
+    public const int MaxOutputSide = 8192;
 
     // One session per model file for the whole process. Opening it costs about 0.4 s and it is shared by all jobs.
     // Sessions are never disposed: they live until the process ends.

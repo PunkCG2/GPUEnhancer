@@ -272,6 +272,22 @@ public class VideoEndToEndTests
         Assert.Equal(128, ImageIo.Probe(Path.Combine(media.Dir, "opaque_2x.png")).Width);
     }
 
+    [Fact]
+    public void Generative_2x_one_second()
+    {
+        using var media = new CliVideoTestMedia();
+        string output = Path.Combine(media.Dir, "gen_2x.mp4");
+
+        CliResult r = Run("video", media.Basic, "-o", output, "--scale", "2", "--method", "generative",
+            "--start", "0", "--duration", "1");
+
+        AssertOk(r);
+        VideoInfo info = VideoProbe.Probe(output);
+        Assert.Equal(640, info.Width);
+        Assert.Equal(480, info.Height);
+        Assert.True(Math.Abs(CliVideoTestMedia.CountFrames(output) - 30) <= 1, "Fotogramas distintos de 30.");
+    }
+
     private static string Measured(double r, double g, double b) =>
         string.Create(CultureInfo.InvariantCulture, $"Media medida R={r:0.0} G={g:0.0} B={b:0.0}.");
 

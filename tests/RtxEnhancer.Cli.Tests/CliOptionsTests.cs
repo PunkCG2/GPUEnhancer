@@ -17,6 +17,8 @@ public class CliOptionsTests
         new[] { "image", "a.png", "--compression", "0" },
         new[] { "image", "a.png", "--foo" },
         new[] { "image" },
+        new[] { "image", "a.png", "--method", "nope" },
+        new[] { "video", "a.mp4", "--method", "nope" },
     };
 
     [Fact]

@@ -10,13 +10,14 @@ public sealed class UsageException(string message) : Exception(message);
 public sealed record CliOptions(string Command, string? Input, string? Output, ScaleRequest? Scale,
     int Quality, ImageFormat? Format, int Compression, bool Overwrite,
     VideoCodec Codec = VideoCodec.Hevc, TimeSpan? Start = null, TimeSpan? Duration = null,
-    int? Fps = null, FrameOrder Order = FrameOrder.InterpolateFirst, bool NoUpscale = false)
+    int? Fps = null, FrameOrder Order = FrameOrder.InterpolateFirst, bool NoUpscale = false,
+    UpscaleMethod Method = UpscaleMethod.Vsr)
 {
     private static readonly double[] AllowedScales = [1, 1.5, 2, 3, 4];
     private static readonly int[] AllowedFps = [60, 120];
 
     // Options shared by 'image' and 'video'.
-    private static readonly string[] SharedOptions = ["-o", "--scale", "--size", "--quality", "--overwrite"];
+    private static readonly string[] SharedOptions = ["-o", "--scale", "--size", "--quality", "--overwrite", "--method"];
     private static readonly string[] ImageOnlyOptions = ["--format", "--compression"];
     private static readonly string[] VideoOnlyOptions = ["--codec", "--start", "--duration", "--fps", "--order", "--no-upscale"];
 
@@ -131,6 +132,7 @@ public sealed record CliOptions(string Command, string? Input, string? Output, S
         int? fps = null;
         FrameOrder order = FrameOrder.InterpolateFirst;
         bool noUpscale = false;
+        UpscaleMethod method = UpscaleMethod.Vsr;
 
         var seen = new HashSet<string>(StringComparer.Ordinal);
 
@@ -200,6 +202,9 @@ public sealed record CliOptions(string Command, string? Input, string? Output, S
                 case "--no-upscale":
                     noUpscale = true;
                     break;
+                case "--method":
+                    method = ParseMethod(NextValue(args, ref i, arg));
+                    break;
             }
         }
 
@@ -219,8 +224,16 @@ public sealed record CliOptions(string Command, string? Input, string? Output, S
 
         ScaleRequest? effectiveScale = noUpscale ? null : size ?? scale ?? new ScaleRequest.Factor(2);
         return new CliOptions(command, input, output, effectiveScale,
-            quality, format, compression, overwrite, codec, start, duration, fps, order, noUpscale);
+            quality, format, compression, overwrite, codec, start, duration, fps, order, noUpscale, method);
     }
+
+    // Vsr is the default; generative uses the ONNX model next to the executable.
+    private static UpscaleMethod ParseMethod(string text) => text.ToLowerInvariant() switch
+    {
+        "vsr" => UpscaleMethod.Vsr,
+        "generative" => UpscaleMethod.Generative,
+        _ => throw new UsageException("El método debe ser vsr o generative."),
+    };
 
     private static int ParseFps(string text)
     {

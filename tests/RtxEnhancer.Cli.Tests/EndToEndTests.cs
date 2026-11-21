@@ -185,6 +185,40 @@ public class EndToEndTests
         Assert.StartsWith("Error:", r.Stderr, StringComparison.Ordinal);
     }
 
+    [Fact]
+    public void Generative_2x()
+    {
+        using CliTestMedia media = CliTestMedia.Create();
+
+        CliResult r = Run("image", media.OpaquePng, "--scale", "2", "--method", "generative");
+
+        Assert.Equal(0, r.ExitCode);
+        ImageInfo info = ImageIo.Probe(Path.Combine(media.Dir, "opaque_2x.png"));
+        Assert.Equal(128, info.Width);
+        Assert.Equal(96, info.Height);
+    }
+
+    [Fact]
+    public void Method_unknown_is_usage_error()
+    {
+        using CliTestMedia media = CliTestMedia.Create();
+
+        CliResult r = Run("image", media.OpaquePng, "--method", "nope");
+
+        Assert.Equal(2, r.ExitCode);
+        Assert.StartsWith("Error:", r.Stderr, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void Info_shows_generative_line()
+    {
+        CliResult r = Run("info");
+
+        Assert.Equal(0, r.ExitCode);
+        string[] lines = r.Stdout.Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+        Assert.Contains(lines, l => l.StartsWith("Generativo: ", StringComparison.Ordinal));
+    }
+
     private static CliResult Run(params string[] args)
     {
         Assert.True(File.Exists(ExePath), $"No se encuentra rtxenh.exe en: {ExePath}");
