@@ -6,7 +6,8 @@
              xmlns:logic="clr-namespace:RtxEnhancer.App.Logic;assembly=RtxEnhancer.App.Logic"
              xmlns:vm="clr-namespace:RtxEnhancer.App.ViewModels">
     <UserControl.Resources>
-        <!-- Landscape: name, then summary and state, then the progress bar of the row in progress. -->
+        <!-- Landscape and ultrawide: name, then summary and state on a second line, then the progress bar of the
+             row in progress. (Ultrawide had all of it on one line, and the state was cut off by the preview.) -->
         <DataTemplate x:Key="RowTwoLines" DataType="{x:Type vm:QueueItemViewModel}">
             <Grid Margin="2,4">
                 <Grid.ColumnDefinitions>
@@ -36,28 +37,7 @@
             </Grid>
         </DataTemplate>
 
-        <!-- Ultrawide: name and summary on one line, state on the right. -->
-        <DataTemplate x:Key="RowOneLine" DataType="{x:Type vm:QueueItemViewModel}">
-            <Grid Margin="2,4">
-                <Grid.ColumnDefinitions>
-                    <ColumnDefinition Width="Auto"/>
-                    <ColumnDefinition Width="*"/>
-                    <ColumnDefinition Width="Auto"/>
-                </Grid.ColumnDefinitions>
-                <TextBlock Text="{Binding KindGlyph}" FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets" FontSize="16" VerticalAlignment="Center" Margin="0,0,8,0" Opacity="0.8"/>
-                <TextBlock Grid.Column="1" TextTrimming="CharacterEllipsis">
-                    <Run Text="{Binding DisplayName, Mode=OneWay}" FontWeight="SemiBold"/>
-                    <Run Text="{Binding Path=[Queue_Separator], Mode=OneWay, Source={x:Static loc:Loc.Source}}" Foreground="{DynamicResource TextFillColorSecondaryBrush}"/>
-                    <Run Text="{Binding SummaryText, Mode=OneWay}" Foreground="{DynamicResource TextFillColorSecondaryBrush}"/>
-                </TextBlock>
-                <TextBlock Grid.Column="2" Margin="8,0,0,0">
-                    <Run Text="{Binding StateGlyph, Mode=OneWay}" FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets" FontSize="11"/>
-                    <Run Text="{Binding StateText, Mode=OneWay}"/>
-                </TextBlock>
-            </Grid>
-        </DataTemplate>
-
-        <!-- Portrait strip: name and state, one card per row. -->
+        <!-- Portrait strip: name, then summary and state, one card per row. -->
         <DataTemplate x:Key="RowStrip" DataType="{x:Type vm:QueueItemViewModel}">
             <StackPanel Width="150" Margin="2,2">
                 <DockPanel>
@@ -65,6 +45,8 @@
                     <TextBlock Text="{Binding DisplayName}" FontWeight="SemiBold" TextTrimming="CharacterEllipsis"/>
                 </DockPanel>
                 <TextBlock Style="{StaticResource Secondary}" TextWrapping="NoWrap" TextTrimming="CharacterEllipsis">
+                    <Run Text="{Binding SummaryText, Mode=OneWay}"/>
+                    <Run Text="{Binding Path=[Queue_Separator], Mode=OneWay, Source={x:Static loc:Loc.Source}}"/>
                     <Run Text="{Binding StateGlyph, Mode=OneWay}" FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets" FontSize="11"/>
                     <Run Text="{Binding StateText, Mode=OneWay}"/>
                 </TextBlock>
@@ -90,10 +72,6 @@
                     <Setter Property="ItemTemplate" Value="{StaticResource RowTwoLines}"/>
                     <Setter Property="ItemsPanel" Value="{StaticResource VerticalPanel}"/>
                     <Style.Triggers>
-                        <DataTrigger Binding="{Binding Mode, RelativeSource={RelativeSource AncestorType={x:Type controls:QueueList}}}"
-                                     Value="{x:Static logic:LayoutMode.Ultrawide}">
-                            <Setter Property="ItemTemplate" Value="{StaticResource RowOneLine}"/>
-                        </DataTrigger>
                         <DataTrigger Binding="{Binding Mode, RelativeSource={RelativeSource AncestorType={x:Type controls:QueueList}}}"
                                      Value="{x:Static logic:LayoutMode.Portrait}">
                             <Setter Property="ItemTemplate" Value="{StaticResource RowStrip}"/>
