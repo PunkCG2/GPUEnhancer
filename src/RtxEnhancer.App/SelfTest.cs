@@ -7,7 +7,7 @@ using RtxEnhancer.App.ViewModels;
 namespace RtxEnhancer.App;
 
 // Command-line check of the batch below the window: no window, no Explorer, no saved settings.
-//   RtxEnhancer.exe --selftest --out <carpeta> <entrada> [<entrada>...] [--fps 60|120] [--scale 1|1.5|2|3|4|none] [--lang es|en|pt-BR]
+//   RtxEnhancer.exe --selftest --out <carpeta> <entrada> [<entrada>...] [--fps 60|120] [--scale 1|1.5|2|3|4|none] [--method vsr|generative] [--lang es|en|pt-BR]
 // The options are set on the first row of each kind (image, video) and copied with "Aplicar a todos".
 // One line per file on stdout: "Listo: <salida>" or "Error: <archivo>: <motivo>" (in the language of --lang; Spanish by default).
 // Exit code 0 when every file is ready; 1 when any failed; 2 for a usage error.
@@ -19,7 +19,8 @@ internal static class SelfTest
     private static readonly TimeSpan Poll = TimeSpan.FromMilliseconds(100);
     private static readonly TimeSpan PreviewDebounce = TimeSpan.FromMilliseconds(300);
 
-    private sealed record Options(string Out, IReadOnlyList<string> Inputs, int? Fps, string Scale, AppLanguage Language);
+    private sealed record Options(string Out, IReadOnlyList<string> Inputs, int? Fps, string Scale, string Method,
+        AppLanguage Language);
 
     public static async Task<int> RunAsync(IReadOnlyList<string> args)
     {
@@ -119,6 +120,26 @@ internal static class SelfTest
                 source.SelectedFps = fpsOption;
             }
 
+            // The method before the scale: the scale choices depend on it (generative does not need VSR).
+            MethodChoice? method = options.Method switch
+            {
+                "vsr" => MethodChoice.Vsr,
+                "generative" => MethodChoice.Generative,
+                _ => null,
+            };
+            if (method is null)
+            {
+                // An unknown value is not an option that can be applied: the generic message.
+                return false;
+            }
+            OptionViewModel<MethodChoice> methodOption = source.MethodOptions.Single(o => o.Value == method.Value);
+            if (!methodOption.IsEnabled)
+            {
+                error = methodOption.DisabledReason ?? localizer["Msg_SelfOptionsFailed"];
+                return false;
+            }
+            source.SelectedMethod = methodOption;
+
             OptionViewModel<ScaleChoice>? scale = ScaleOption(source, options.Scale, localizer, out error);
             if (scale is null)
             {
@@ -189,6 +210,7 @@ internal static class SelfTest
         var inputs = new List<string>();
         int? fps = null;
         string scale = "2";
+        string method = "vsr";
         AppLanguage language = AppLanguage.Es;
 
         for (int i = 0; i < args.Count; i++)
@@ -224,6 +246,14 @@ internal static class SelfTest
                         return false;
                     }
                     break;
+                case "--method":
+                    if (i + 1 >= args.Count)
+                    {
+                        return false;
+                    }
+                    // Checked when the options are applied: an unknown value fails there.
+                    method = args[++i];
+                    break;
                 case "--lang":
                     if (i + 1 >= args.Count || LanguageDetector.Parse(args[i + 1]) is not { } parsedLanguage)
                     {
@@ -246,7 +276,7 @@ internal static class SelfTest
         {
             return false;
         }
-        options = new Options(Path.GetFullPath(outFolder), inputs.Select(Path.GetFullPath).ToArray(), fps, scale, language);
+        options = new Options(Path.GetFullPath(outFolder), inputs.Select(Path.GetFullPath).ToArray(), fps, scale, method, language);
         return true;
     }
 

@@ -22,6 +22,7 @@ public sealed partial class QueueItemViewModel
         _selectedFps = _fpsOriginal;
         _selectedCodec = _codecHevc;
         _selectedFormat = _formatSame;
+        _selectedMethod = _methodVsr;
         _compression = DefaultCompression;
         _exactWidthText = info.Width.ToString(CultureInfo.InvariantCulture);
         _exactHeightText = info.Height.ToString(CultureInfo.InvariantCulture);
@@ -55,6 +56,7 @@ public sealed partial class QueueItemViewModel
         }
         else
         {
+            RefreshMethodOptions();
             RefreshScaleOptions();
             RefreshFpsOptions();
             RefreshSize();
@@ -76,6 +78,10 @@ public sealed partial class QueueItemViewModel
     private void HideOptions()
     {
         foreach (var option in ScaleOptions)
+        {
+            option.Update(false, null, visible: false);
+        }
+        foreach (var option in MethodOptions)
         {
             option.Update(false, null, visible: false);
         }
@@ -106,6 +112,43 @@ public sealed partial class QueueItemViewModel
         return _host.Startup.VsrAvailable ? null : _host.Startup.VsrReason ?? L["Msg_VsrUnavailable"];
     }
 
+    // What blocks the service as a whole: the startup is not done, or it failed.
+    private string? StartupBlock()
+    {
+        if (_host.StartupError is not null)
+        {
+            return _host.StartupError;
+        }
+        if (_host.Startup is null)
+        {
+            return L["Header_Starting"];
+        }
+        return null;
+    }
+
+    // Why the generative method cannot be used for this row, or null. The size rule is the service's own.
+    private string? GenerativeBlock()
+    {
+        if (StartupBlock() is { } startupBlock)
+        {
+            return startupBlock;
+        }
+        if (!_host.Startup!.GenerativeAvailable)
+        {
+            return L.Format("Msg_GenerativeUnavailable", _host.Startup.GenerativeReason ?? L["Err_Unknown"]);
+        }
+        try
+        {
+            // Input size check only: a 1x size is always allowed when the input is.
+            _host.Service.ComputeSize(_media!, new ScaleChoice(ScaleKind.Factor, 1), MethodChoice.Generative);
+            return null;
+        }
+        catch (ServiceException ex)
+        {
+            return ex.Message;
+        }
+    }
+
     private string? FrucBlock()
     {
         if (_host.StartupError is not null)
@@ -126,23 +169,38 @@ public sealed partial class QueueItemViewModel
     private ScaleChoice EffectiveScale() =>
         CleanImageApplies && !_cleanImage ? new ScaleChoice(ScaleKind.None) : _selectedScale.Value;
 
+    // The method the engine gets: none is used when nothing is scaled, so the request carries VSR then.
+    private MethodChoice EffectiveMethod() =>
+        EffectiveScale().Kind == ScaleKind.None ? MethodChoice.Vsr : _selectedMethod.Value;
+
+    // The scale choices need VSR, unless the generative method is the one in use: then only the startup must be done.
+    private string? ScaleBlock() =>
+        EffectiveMethod() == MethodChoice.Generative ? StartupBlock() : VsrBlock();
+
+    private void RefreshMethodOptions()
+    {
+        _methodVsr.Update(true, null, visible: true);
+        string? block = GenerativeBlock();
+        _methodGenerative.Update(block is null, block, visible: true);
+    }
+
     private void RefreshScaleOptions()
     {
-        string? vsrBlock = VsrBlock();
+        string? block = ScaleBlock();
         foreach (var option in ScaleOptions)
         {
             switch (option.Value.Kind)
             {
                 case ScaleKind.Factor:
-                    if (vsrBlock is not null)
+                    if (block is not null)
                     {
-                        option.Update(false, vsrBlock, visible: true);
+                        option.Update(false, block, visible: true);
                     }
                     else
                     {
                         try
                         {
-                            _host.Service.ComputeSize(_media!, option.Value);
+                            _host.Service.ComputeSize(_media!, option.Value, EffectiveMethod());
                             option.Update(true, null, visible: true);
                         }
                         catch (ServiceException ex)
@@ -153,7 +211,7 @@ public sealed partial class QueueItemViewModel
                     break;
 
                 case ScaleKind.Exact:
-                    option.Update(vsrBlock is null, vsrBlock, visible: true);
+                    option.Update(block is null, block, visible: true);
                     break;
             }
         }
@@ -220,7 +278,7 @@ public sealed partial class QueueItemViewModel
 
         try
         {
-            var size = _host.Service.ComputeSize(_media, scale);
+            var size = _host.Service.ComputeSize(_media, scale, EffectiveMethod());
             _size = size;
             _outputSizeText = L.Format("Settings_OutputSize", size.Width, size.Height);
         }
@@ -305,6 +363,10 @@ public sealed partial class QueueItemViewModel
         if (EffectiveScale().Kind != ScaleKind.None && !_selectedScale.IsEnabled)
         {
             return _selectedScale.DisabledReason ?? L["Msg_ExactInvalid"];
+        }
+        if (EffectiveMethod() == MethodChoice.Generative && !_selectedMethod.IsEnabled)
+        {
+            return _selectedMethod.DisabledReason ?? L["Err_Unknown"];
         }
         if (_outputSizeIsError)
         {
@@ -431,7 +493,8 @@ public sealed partial class QueueItemViewModel
             _compression,
             _selectedCodec.Value,
             IsVideo ? _selectedFps.Value : null,
-            Overwrite: false);
+            Overwrite: false,
+            Method: EffectiveMethod());
 
     private ImageFormatChoice EffectiveImageFormat()
     {
@@ -466,6 +529,10 @@ public sealed partial class QueueItemViewModel
                     parts.Add(L.Format("Option_Size", exact.Width, exact.Height));
                 }
                 break;
+        }
+        if (EffectiveMethod() == MethodChoice.Generative)
+        {
+            parts.Add(L["Option_MethodGenerative"]);
         }
         if (IsVideo && _selectedFps.Value is int fps)
         {

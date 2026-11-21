@@ -43,14 +43,32 @@
     <Content Include="$(NativeBuildDir)cudart64_110.dll" Link="cudart64_110.dll" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
 
+  <!-- Generative model, in models\ next to the application, with the file names the engine expects. A missing model
+       does not fail the build; the application then reports the generative method as not available. -->
+  <ItemGroup>
+    <Content Include="$(MSBuildThisFileDirectory)..\..\third_party\realesrgan_model\prepared\real_esrgan_general_x4v3.onnx"
+             Link="models\real_esrgan_general_x4v3.onnx" CopyToOutputDirectory="PreserveNewest"
+             Condition="Exists('$(MSBuildThisFileDirectory)..\..\third_party\realesrgan_model\prepared\real_esrgan_general_x4v3.onnx')" />
+    <Content Include="$(MSBuildThisFileDirectory)..\..\third_party\realesrgan_model\prepared\real_esrgan_general_x4v3.data"
+             Link="models\real_esrgan_general_x4v3.data" CopyToOutputDirectory="PreserveNewest"
+             Condition="Exists('$(MSBuildThisFileDirectory)..\..\third_party\realesrgan_model\prepared\real_esrgan_general_x4v3.data')" />
+  </ItemGroup>
+
   <!-- The FRUC worker is the whole console build (its own native\ subfolder and NVIDIA DLLs included). -->
   <Target Name="StageFrucWorker" AfterTargets="Build">
     <ItemGroup>
-      <!-- The worker only interpolates: it creates its core without VSR, so the 19 MB VSR library is left out. -->
-      <CliBuildFile Include="$(CliBuildDir)**\*" Exclude="$(CliBuildDir)**\nvngx_vsr.dll" />
+      <!-- The worker only interpolates: it creates its core without VSR, so the 19 MB VSR library is left out.
+           It also has no use for the generative model and the ONNX Runtime / DirectML libraries. -->
+      <CliBuildFile Include="$(CliBuildDir)**\*" Exclude="$(CliBuildDir)**\nvngx_vsr.dll;$(CliBuildDir)models\**;$(CliBuildDir)onnxruntime*.dll;$(CliBuildDir)onnxruntime*.lib;$(CliBuildDir)DirectML*.dll;$(CliBuildDir)DirectML*.pdb" />
     </ItemGroup>
     <Copy SourceFiles="@(CliBuildFile)" DestinationFiles="$(OutDir)worker\%(RecursiveDir)%(Filename)%(Extension)"
           SkipUnchangedFiles="true" />
+  </Target>
+
+  <!-- Debug files of the DirectML and ONNX Runtime packages: not needed to run, and the .lib only links. The worker
+       folder is copied without deleting, so the same names are removed from it too (left by earlier builds). -->
+  <Target Name="RemoveOnnxDebugFiles" AfterTargets="Build">
+    <Delete Files="$(OutDir)DirectML.Debug.dll;$(OutDir)DirectML.Debug.pdb;$(OutDir)DirectML.pdb;$(OutDir)onnxruntime.lib;$(OutDir)worker\DirectML.Debug.dll;$(OutDir)worker\DirectML.Debug.pdb;$(OutDir)worker\DirectML.pdb;$(OutDir)worker\onnxruntime.lib" />
   </Target>
 
 </Project>

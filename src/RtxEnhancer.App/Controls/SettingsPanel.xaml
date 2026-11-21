@@ -46,6 +46,35 @@
                                 </Style.Triggers>
                             </Style>
                         </StackPanel.Style>
+                        <!-- Method: VSR or the generative model. The warning beside the generative choice says that it is slower
+                             and can change details. The choice is disabled when the row cannot use it, with the reason on it. -->
+                        <TextBlock Text="{Binding Path=[Settings_Method], Mode=OneWay, Source={x:Static loc:Loc.Source}}" Style="{StaticResource SectionTitle}"/>
+                        <Grid>
+                            <!-- Both columns take their content's width, so the warning sits right beside the choices. -->
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="Auto"/>
+                                <ColumnDefinition Width="Auto"/>
+                            </Grid.ColumnDefinitions>
+                            <ListBox ItemsSource="{Binding Selected.MethodOptions}" SelectedItem="{Binding Selected.SelectedMethod, Mode=TwoWay}"
+                                     IsEnabled="{Binding Selected.IsMethodEditable, FallbackValue=False}"
+                                     ItemContainerStyle="{StaticResource ChoiceItem}"
+                                     Background="Transparent" BorderThickness="0" Padding="0"
+                                     ScrollViewer.VerticalScrollBarVisibility="Disabled" ScrollViewer.HorizontalScrollBarVisibility="Disabled">
+                                <ListBox.ItemsPanel>
+                                    <ItemsPanelTemplate>
+                                        <WrapPanel/>
+                                    </ItemsPanelTemplate>
+                                </ListBox.ItemsPanel>
+                            </ListBox>
+                            <TextBlock Grid.Column="1" Text="{x:Static controls:Glyphs.Warning}" FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets"
+                                       FontSize="16" VerticalAlignment="Center" Margin="4,0,0,0"
+                                       Foreground="{DynamicResource SystemFillColorCautionBrush}"
+                                       Visibility="{Binding Selected.IsGenerativeSelected, Converter={StaticResource BoolToVisibility}, FallbackValue=Collapsed}"
+                                       ToolTip="{Binding Path=[Settings_MethodGenerativeTip], Mode=OneWay, Source={x:Static loc:Loc.Source}}"
+                                       ToolTipService.InitialShowDelay="200"
+                                       AutomationProperties.Name="{Binding Path=[Settings_MethodGenerativeTip], Mode=OneWay, Source={x:Static loc:Loc.Source}}"/>
+                        </Grid>
+
                         <TextBlock Text="{Binding Path=[Settings_Scale], Mode=OneWay, Source={x:Static loc:Loc.Source}}" Style="{StaticResource SectionTitle}"/>
                         <ListBox ItemsSource="{Binding Selected.ScaleOptions}" SelectedItem="{Binding Selected.SelectedScale, Mode=TwoWay}"
                                  ItemContainerStyle="{StaticResource ChoiceItem}"

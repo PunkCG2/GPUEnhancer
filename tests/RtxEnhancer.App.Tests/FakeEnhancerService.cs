@@ -12,7 +12,7 @@ public sealed class FakeEnhancerService : IEnhancerService
     private readonly List<PreviewCall> _previewCalls = new();
 
     public StartupInfo Startup { get; set; } =
-        new("RTX 5070 Ti", "571.00", true, null, true, null, 4, 16384);
+        new("RTX 5070 Ti", "571.00", true, null, true, null, 4, 16384, true, null);
 
     public Exception? InitializeException { get; set; }
 
@@ -56,8 +56,17 @@ public sealed class FakeEnhancerService : IEnhancerService
             new ServiceException("El archivo no es una imagen ni un video admitido."));
     }
 
-    public (int Width, int Height) ComputeSize(MediaInfo media, ScaleChoice scale)
+    public (int Width, int Height) ComputeSize(MediaInfo media, ScaleChoice scale, MethodChoice method)
     {
+        // Generative: 4x at most, 8192 px per side, and an input of at most 2048 px per side.
+        bool generative = method == MethodChoice.Generative;
+        if (generative && Math.Max(media.Width, media.Height) > 2048)
+        {
+            throw new ServiceException("El escalado generativo admite entradas de hasta 2048 píxeles por lado.");
+        }
+        double maxScale = generative ? 4 : Startup.MaxScale;
+        int maxDimension = generative ? 8192 : Startup.MaxDimension;
+
         int width;
         int height;
         switch (scale.Kind)
@@ -72,9 +81,9 @@ public sealed class FakeEnhancerService : IEnhancerService
                 {
                     throw new ServiceException("El tamaño es menor que el original.");
                 }
-                if (scale.Factor > Startup.MaxScale)
+                if (scale.Factor > maxScale)
                 {
-                    throw new ServiceException($"El factor máximo es {Startup.MaxScale.ToString(CultureInfo.InvariantCulture)}x.");
+                    throw new ServiceException($"El factor máximo es {maxScale.ToString(CultureInfo.InvariantCulture)}x.");
                 }
                 width = Even(media, (int)Math.Round(media.Width * scale.Factor, MidpointRounding.AwayFromZero));
                 height = Even(media, (int)Math.Round(media.Height * scale.Factor, MidpointRounding.AwayFromZero));
@@ -87,9 +96,9 @@ public sealed class FakeEnhancerService : IEnhancerService
                 {
                     throw new ServiceException("El tamaño pedido es menor que el original.");
                 }
-                if (fit > Startup.MaxScale)
+                if (fit > maxScale)
                 {
-                    throw new ServiceException($"El tamaño pedido supera {Startup.MaxScale.ToString(CultureInfo.InvariantCulture)}x el original.");
+                    throw new ServiceException($"El tamaño pedido supera {maxScale.ToString(CultureInfo.InvariantCulture)}x el original.");
                 }
                 width = Even(media, (int)Math.Round(media.Width * fit, MidpointRounding.AwayFromZero));
                 height = Even(media, (int)Math.Round(media.Height * fit, MidpointRounding.AwayFromZero));
@@ -99,9 +108,9 @@ public sealed class FakeEnhancerService : IEnhancerService
                 throw new ServiceException("Escala desconocida.");
         }
 
-        if (width > Startup.MaxDimension || height > Startup.MaxDimension)
+        if (width > maxDimension || height > maxDimension)
         {
-            throw new ServiceException($"La dimensión máxima es {Startup.MaxDimension} píxeles por lado.");
+            throw new ServiceException($"La dimensión máxima es {maxDimension} píxeles por lado.");
         }
         return (width, height);
     }

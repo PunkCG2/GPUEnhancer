@@ -72,6 +72,26 @@ public sealed class LanguageTests
     }
 
     [Fact]
+    public async Task Method_options_follow_the_language()
+    {
+        using var _ = new Restore();
+        var fake = Samples.NewFake();
+        await using var queue = Build(fake, new FakeSettingsStore(), "es-ES");
+        await queue.InitializeAsync();
+        var item = await Harness.AddAsync(queue, Samples.Photo);
+        OptionViewModel<MethodChoice> vsr = Pick.Method(item, MethodChoice.Vsr);
+        OptionViewModel<MethodChoice> generative = Pick.Method(item, MethodChoice.Generative);
+
+        Assert.Equal("RTX VSR", vsr.Label);
+        Assert.Equal("Generativo", generative.Label);
+        queue.SelectedLanguage = queue.Languages.Single(l => l.Language == AppLanguage.En);
+        Assert.Equal("RTX VSR", vsr.Label);
+        Assert.Equal("Generative", generative.Label);
+        queue.SelectedLanguage = queue.Languages.Single(l => l.Language == AppLanguage.PtBr);
+        Assert.Equal("Generativo", generative.Label);
+    }
+
+    [Fact]
     public void Languages_have_their_own_names()
     {
         using var _ = new Restore();

@@ -42,6 +42,8 @@ public sealed partial class QueueItemViewModel : ObservableObject
     private readonly OptionViewModel<CodecChoice> _codecH264;
     private readonly OptionViewModel<ImageFormatChoice> _formatSame;
     private readonly OptionViewModel<int> _qualityDefault;
+    private readonly OptionViewModel<MethodChoice> _methodVsr;
+    private readonly OptionViewModel<MethodChoice> _methodGenerative;
 
     private readonly RelayCommand _previewCommand;
     private readonly RelayCommand _resetNameCommand;
@@ -70,6 +72,7 @@ public sealed partial class QueueItemViewModel : ObservableObject
     private OptionViewModel<int?> _selectedFps;
     private OptionViewModel<CodecChoice> _selectedCodec;
     private OptionViewModel<ImageFormatChoice> _selectedFormat;
+    private OptionViewModel<MethodChoice> _selectedMethod;
     private int _compression = DefaultCompression;
     private string _exactWidthText = string.Empty;
     private string _exactHeightText = string.Empty;
@@ -136,11 +139,17 @@ public sealed partial class QueueItemViewModel : ObservableObject
             new(ImageFormatChoice.WebP, "WebP"),
         };
 
+        // VSR is the default. Generative is an optional model, enabled only when the service has it.
+        _methodVsr = new OptionViewModel<MethodChoice>(MethodChoice.Vsr, () => L["Option_MethodVsr"]);
+        _methodGenerative = new OptionViewModel<MethodChoice>(MethodChoice.Generative, () => L["Option_MethodGenerative"]);
+        MethodOptions = new List<OptionViewModel<MethodChoice>> { _methodVsr, _methodGenerative };
+
         _selectedScale = _scale2x;
         _selectedQuality = _qualityDefault;
         _selectedFps = _fpsOriginal;
         _selectedCodec = _codecHevc;
         _selectedFormat = _formatSame;
+        _selectedMethod = _methodVsr;
 
         _previewCommand = new RelayCommand(_ => _ = StartPreviewAsync(null), _ => CanGeneratePreview);
         _resetNameCommand = new RelayCommand(_ => ResetOutputName(), _ => CanResetOutputName);

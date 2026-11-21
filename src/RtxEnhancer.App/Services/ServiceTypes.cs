@@ -8,10 +8,14 @@ public enum CodecChoice { Hevc, H264 }
 
 public enum ScaleKind { Factor, Exact, None }
 
+// How the frames are enlarged: the native VSR of the driver, or the generative model.
+public enum MethodChoice { Vsr, Generative }
+
 public sealed record ScaleChoice(ScaleKind Kind, double Factor = 1, int Width = 0, int Height = 0);
 
 public sealed record StartupInfo(string GpuName, string Driver, bool VsrAvailable, string? VsrReason,
-    bool FrucAvailable, string? FrucReason, double MaxScale, int MaxDimension);
+    bool FrucAvailable, string? FrucReason, double MaxScale, int MaxDimension,
+    bool GenerativeAvailable = false, string? GenerativeReason = null);
 
 public sealed record MediaInfo(MediaKind Kind, string Path, int Width, int Height, long FileBytes,
     string FormatName,                       // "PNG", "JPG", "WebP", or the video codec ("H.264")
@@ -19,7 +23,8 @@ public sealed record MediaInfo(MediaKind Kind, string Path, int Width, int Heigh
     double Fps, bool IsVariableFps, TimeSpan Duration, long Frames, string? AudioCodec);   // video
 
 public sealed record JobRequest(MediaInfo Media, string OutputPath, ScaleChoice Scale, int Quality,
-    ImageFormatChoice ImageFormat, int Compression, CodecChoice Codec, int? TargetFps, bool Overwrite);
+    ImageFormatChoice ImageFormat, int Compression, CodecChoice Codec, int? TargetFps, bool Overwrite,
+    MethodChoice Method = MethodChoice.Vsr);
 
 public readonly record struct ProgressInfo(long Done, long Total, double FramesPerSecond, TimeSpan Elapsed);
 

@@ -136,7 +136,52 @@ public sealed partial class QueueItemViewModel
         }
     }
 
-    public bool IsQualityEnabled => EffectiveScale().Kind != ScaleKind.None;
+    // The generative method has no quality levels: its result does not depend on them.
+    public bool IsQualityEnabled => EffectiveScale().Kind != ScaleKind.None && EffectiveMethod() != MethodChoice.Generative;
+
+    public IReadOnlyList<OptionViewModel<MethodChoice>> MethodOptions { get; }
+
+    public OptionViewModel<MethodChoice> SelectedMethod
+    {
+        get => _selectedMethod;
+        set
+        {
+            lock (_host.Gate)
+            {
+                // A choice that cannot be used for this row is not taken: its reason is shown on it.
+                if (!IsEditable || ReferenceEquals(_selectedMethod, value) || !value.IsEnabled)
+                {
+                    return;
+                }
+                _selectedMethod = value;
+                OptionChanged(affectsPreview: true);
+            }
+        }
+    }
+
+    // Unticked 1x of a video uses no method at all (see EffectiveScale), so there is nothing to choose.
+    public bool IsMethodEditable
+    {
+        get
+        {
+            lock (_host.Gate)
+            {
+                return IsEditable && EffectiveScale().Kind != ScaleKind.None;
+            }
+        }
+    }
+
+    // The warning beside the method choice: the generative model is slower and changes details.
+    public bool IsGenerativeSelected
+    {
+        get
+        {
+            lock (_host.Gate)
+            {
+                return EffectiveMethod() == MethodChoice.Generative;
+            }
+        }
+    }
 
     public IReadOnlyList<OptionViewModel<int?>> FpsOptions { get; }
 

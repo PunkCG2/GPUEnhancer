@@ -128,6 +128,9 @@ public sealed class EnhancerService : IEnhancerService
                 throw;
             }
 
+            // The generative model is optional: without its files the method is only reported as unavailable.
+            bool generative = Engine.GenerativeUpscaler.IsAvailable(ModelDirectory, out string generativeReason);
+
             var info = new StartupInfo(
                 caps.GpuName,
                 $"{caps.DriverMajor.ToString(CultureInfo.InvariantCulture)}.{caps.DriverMinor.ToString("00", CultureInfo.InvariantCulture)}",
@@ -136,7 +139,9 @@ public sealed class EnhancerService : IEnhancerService
                 fruc,
                 fruc ? null : frucReason,
                 caps.VsrMaxScale,
-                caps.MaxDimension);
+                caps.MaxDimension,
+                generative,
+                generative ? null : generativeReason);
 
             lock (_gate)
             {
@@ -186,11 +191,12 @@ public sealed class EnhancerService : IEnhancerService
 
     // ---------- Rules (no core use) ----------
 
-    public (int Width, int Height) ComputeSize(MediaInfo media, ScaleChoice scale)
+    public (int Width, int Height) ComputeSize(MediaInfo media, ScaleChoice scale, MethodChoice method)
     {
         ArgumentNullException.ThrowIfNull(media);
         ArgumentNullException.ThrowIfNull(scale);
         StartupInfo caps = RequireStartup();
+        bool generative = method == MethodChoice.Generative;
 
         int width = media.Width;
         int height = media.Height;
@@ -210,10 +216,17 @@ public sealed class EnhancerService : IEnhancerService
             return (width, height);
         }
 
+        if (generative && Math.Max(media.Width, media.Height) > Engine.GenerativeUpscaler.MaxInputSide)
+        {
+            throw new ServiceException(_localizer.Format("Msg_GenerativeInputTooLarge", Engine.GenerativeUpscaler.MaxInputSide));
+        }
+
         try
         {
-            return Engine.SizeCalculator.Compute(width, height, ToEngineScale(scale), (float)caps.MaxScale,
-                caps.MaxDimension, requireEven: video);
+            // The generative model always enlarges 4x and produces at most MaxOutputSide per side.
+            return Engine.SizeCalculator.Compute(width, height, ToEngineScale(scale),
+                generative ? Engine.GenerativeUpscaler.Factor : (float)caps.MaxScale,
+                generative ? Engine.GenerativeUpscaler.MaxOutputSide : caps.MaxDimension, requireEven: video);
         }
         catch (Engine.EngineException ex)
         {
@@ -237,7 +250,7 @@ public sealed class EnhancerService : IEnhancerService
     {
         ArgumentNullException.ThrowIfNull(request);
         MediaInfo media = request.Media;
-        (int width, int height) = ComputeSize(media, request.Scale);
+        (int width, int height) = ComputeSize(media, request.Scale, request.Method);
 
         try
         {
@@ -336,7 +349,7 @@ public sealed class EnhancerService : IEnhancerService
     {
         var job = new Engine.ImageJob(request.Media.Path, Path.GetFullPath(request.OutputPath),
             ToEngineScale(request.Scale), request.Quality, ToEngineImageFormat(request.ImageFormat),
-            request.Compression, request.Overwrite);
+            request.Compression, request.Overwrite, Method: ToEngineMethod(request.Method), ModelDirectory: ModelDirectory);
         Engine.ImageResult result = new Engine.ImageProcessor(core).Process(job, token);
         return new ProcessResult(result.OutputPath, result.Width, result.Height, result.Elapsed, 0, 0, []);
     }
@@ -348,7 +361,8 @@ public sealed class EnhancerService : IEnhancerService
             request.Scale.Kind == ScaleKind.None ? null : ToEngineScale(request.Scale), request.Quality,
             ToEngineCodec(request.Codec), Start: null, Duration: null, Overwrite: request.Overwrite,
             TargetFps: request.TargetFps, Order: Engine.FrameOrder.InterpolateFirst,
-            Worker: request.TargetFps is null ? null : worker, EncodeMaxSide: null);
+            Worker: request.TargetFps is null ? null : worker, EncodeMaxSide: null,
+            Method: ToEngineMethod(request.Method), ModelDirectory: ModelDirectory);
 
         var relay = new Relay<Engine.VideoProgress>(p =>
             progress.Report(new ProgressInfo(p.FramesDone, p.FramesTotal, p.FramesPerSecond, p.Elapsed)));
@@ -414,7 +428,8 @@ public sealed class EnhancerService : IEnhancerService
         string folder = EnsurePreviewFolder();
         string output = Path.Combine(folder, Guid.NewGuid().ToString("N") + ".png");
         var job = new Engine.ImageJob(request.Media.Path, output, ToEngineScale(request.Scale), request.Quality,
-            Engine.ImageFormat.Png, PreviewPngCompression, Overwrite: true, FastPng: true);
+            Engine.ImageFormat.Png, PreviewPngCompression, Overwrite: true, FastPng: true,
+            Method: ToEngineMethod(request.Method), ModelDirectory: ModelDirectory);
         new Engine.ImageProcessor(core).Process(job, token);
         return new PreviewResult(request.Media.Path, output, false, TimeSpan.Zero, TimeSpan.Zero);
     }
@@ -436,7 +451,8 @@ public sealed class EnhancerService : IEnhancerService
             request.Scale.Kind == ScaleKind.None ? null : ToEngineScale(request.Scale), request.Quality,
             Engine.VideoCodec.H264, Start: start, Duration: length, Overwrite: true,
             TargetFps: request.TargetFps, Order: Engine.FrameOrder.InterpolateFirst,
-            Worker: request.TargetFps is null ? null : worker, EncodeMaxSide: PreviewMaxSide, IncludeAudio: false);
+            Worker: request.TargetFps is null ? null : worker, EncodeMaxSide: PreviewMaxSide, IncludeAudio: false,
+            Method: ToEngineMethod(request.Method), ModelDirectory: ModelDirectory);
 
         // The original segment is encoded at the same time, at the size the processed one will have.
         int width;
@@ -619,6 +635,12 @@ public sealed class EnhancerService : IEnhancerService
         ScaleKind.Exact => new Engine.ScaleRequest.Exact(scale.Width, scale.Height),
         _ => throw new ServiceException(_localizer["Err_ScaleNotForImage"]),
     };
+
+    private static Engine.UpscaleMethod ToEngineMethod(MethodChoice method) =>
+        method == MethodChoice.Generative ? Engine.UpscaleMethod.Generative : Engine.UpscaleMethod.Vsr;
+
+    // Folder of the generative model: models\ next to the application.
+    private string ModelDirectory => Path.Combine(_appDirectory, Engine.GenerativeUpscaler.ModelFolderName);
 
     private static Engine.ImageFormat? ToEngineImageFormat(ImageFormatChoice choice) => choice switch
     {

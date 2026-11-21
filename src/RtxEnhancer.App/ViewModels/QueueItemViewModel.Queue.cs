@@ -97,6 +97,10 @@ public sealed partial class QueueItemViewModel
         {
             option.RelabelAll();
         }
+        foreach (var option in MethodOptions)
+        {
+            option.RelabelAll();
+        }
         Refresh();
     }
 
@@ -142,6 +146,7 @@ public sealed partial class QueueItemViewModel
         _selectedScale = ScaleOptions.Single(o => o.Value == source._selectedScale.Value);
         // The choice as the source shows it: a source at 2x shows it ticked, so the copy is ticked too.
         _cleanImage = source.CleanImage;
+        _selectedMethod = MethodOptions.Single(o => o.Value == source._selectedMethod.Value);
         _exactWidthText = source._exactWidthText;
         _exactHeightText = source._exactHeightText;
         _selectedQuality = QualityOptions.Single(o => o.Value == source._selectedQuality.Value);
@@ -159,6 +164,14 @@ public sealed partial class QueueItemViewModel
 
         bool adapted = false;
         Refresh();
+
+        // 0. Generative not allowed here (input too large, or not available): VSR.
+        if (_selectedMethod.Value == MethodChoice.Generative && !_methodGenerative.IsEnabled)
+        {
+            _selectedMethod = _methodVsr;
+            adapted = true;
+            Refresh();
+        }
 
         // 1. FPS that the source of this row already reaches: Original.
         if (video && _selectedFps.Value is not null && !_selectedFps.IsEnabled)

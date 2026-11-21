@@ -120,6 +120,9 @@ internal static class Pick
 
     public static OptionViewModel<int> Quality(QueueItemViewModel item, int level) =>
         item.QualityOptions.Single(o => o.Value == level);
+
+    public static OptionViewModel<MethodChoice> Method(QueueItemViewModel item, MethodChoice method) =>
+        item.MethodOptions.Single(o => o.Value == method);
 }
 
 // Captures posted work until the test pumps it, to check that notifications go through the captured context.

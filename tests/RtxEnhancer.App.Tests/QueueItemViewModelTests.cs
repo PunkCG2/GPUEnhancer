@@ -394,6 +394,121 @@ public sealed class QueueItemViewModelTests
         Assert.Equal("120 fps", clip.SummaryText);
     }
 
+    // ---------- Method: VSR or generative ----------
+
+    [Fact]
+    public async Task Method_defaults_to_vsr()
+    {
+        var fake = Samples.NewFake();
+        await using var queue = await Harness.ReadyAsync(fake);
+
+        var item = await Harness.AddAsync(queue, Samples.Photo);
+
+        Assert.Equal(2, item.MethodOptions.Count);
+        Assert.Equal(MethodChoice.Vsr, item.SelectedMethod.Value);
+        Assert.True(item.IsMethodEditable);
+        Assert.False(item.IsGenerativeSelected);
+    }
+
+    [Fact]
+    public async Task Generative_enabled_when_the_service_has_it()
+    {
+        var fake = Samples.NewFake();
+        await using var queue = await Harness.ReadyAsync(fake);
+
+        var item = await Harness.AddAsync(queue, Samples.Photo);
+
+        Assert.True(Pick.Method(item, MethodChoice.Generative).IsEnabled);
+        Assert.Null(Pick.Method(item, MethodChoice.Generative).DisabledReason);
+        Assert.True(Pick.Method(item, MethodChoice.Vsr).IsEnabled);
+    }
+
+    [Fact]
+    public async Task Generative_disabled_with_reason_when_not_available()
+    {
+        var fake = Samples.NewFake();
+        fake.Startup = fake.Startup with { GenerativeAvailable = false, GenerativeReason = "Falta el modelo." };
+        await using var queue = await Harness.ReadyAsync(fake);
+
+        var item = await Harness.AddAsync(queue, Samples.Photo);
+
+        Assert.False(Pick.Method(item, MethodChoice.Generative).IsEnabled);
+        Assert.Equal("El escalado generativo no está disponible: Falta el modelo.",
+            Pick.Method(item, MethodChoice.Generative).DisabledReason);
+        Assert.True(Pick.Method(item, MethodChoice.Vsr).IsEnabled);
+    }
+
+    [Fact]
+    public async Task Generative_selected_disables_quality_names_the_method_and_previews_again()
+    {
+        var fake = Samples.NewFake();
+        await using var queue = await Harness.ReadyAsync(fake);
+        var item = await Harness.AddAsync(queue, Samples.Photo);
+        queue.Selected = item;
+        await Wait.UntilAsync(() => fake.PreviewCalls.Count == 1, "vista previa inicial");
+
+        item.SelectedMethod = Pick.Method(item, MethodChoice.Generative);
+
+        await Wait.UntilAsync(() => fake.PreviewCalls.Count == 2, "vista previa generativa");
+        Assert.Equal(MethodChoice.Generative, fake.PreviewCalls[1].Request.Method);
+        Assert.True(item.IsGenerativeSelected);
+        Assert.False(item.IsQualityEnabled);
+        Assert.Equal("2x · Generativo", item.SummaryText);
+    }
+
+    [Fact]
+    public async Task Generative_with_vsr_unavailable_keeps_the_scale_choices_and_the_row_valid()
+    {
+        var fake = Samples.NewFake();
+        fake.Startup = fake.Startup with { VsrAvailable = false, VsrReason = "Driver sin VSR." };
+        await using var queue = await Harness.ReadyAsync(fake);
+        var item = await Harness.AddAsync(queue, Samples.Photo);
+
+        Assert.False(Pick.ScaleFactor(item, 2).IsEnabled); // VSR is the method: blocked
+        item.SelectedMethod = Pick.Method(item, MethodChoice.Generative);
+
+        Assert.True(Pick.ScaleFactor(item, 2).IsEnabled);
+        Assert.True(Pick.ScaleOf(item, ScaleKind.Exact).IsEnabled);
+        Assert.Equal("Salida: 3840×2160", item.OutputSizeText);
+        Assert.True(item.IsValid);
+    }
+
+    [Fact]
+    public async Task Generative_refused_for_an_input_larger_than_2048()
+    {
+        var fake = Samples.NewFake();
+        await using var queue = await Harness.ReadyAsync(fake);
+        var item = await Harness.AddAsync(queue, Samples.Huge); // 5000 x 3000
+
+        var generative = Pick.Method(item, MethodChoice.Generative);
+        Assert.False(generative.IsEnabled);
+        Assert.Equal("El escalado generativo admite entradas de hasta 2048 píxeles por lado.", generative.DisabledReason);
+        item.SelectedMethod = generative;
+        Assert.Equal(MethodChoice.Vsr, item.SelectedMethod.Value);
+        Assert.True(item.IsValid);
+    }
+
+    [Fact]
+    public async Task Unticked_1x_has_no_method_and_the_request_is_vsr_without_scale()
+    {
+        var fake = Samples.NewFake();
+        await using var queue = await Harness.ReadyAsync(fake);
+        var clip = await Harness.AddAsync(queue, Samples.Clip);
+        clip.SelectedFps = Pick.Fps(clip, 60);
+        clip.SelectedScale = Pick.ScaleFactor(clip, 1);
+        clip.SelectedMethod = Pick.Method(clip, MethodChoice.Generative);
+        clip.CleanImage = false;
+
+        Assert.False(clip.IsMethodEditable);
+        clip.GeneratePreviewCommand.Execute(null);
+        await Wait.UntilAsync(() => fake.PreviewCalls.Count == 1, "vista previa");
+        Assert.Equal(ScaleKind.None, fake.PreviewCalls[0].Request.Scale.Kind);
+        Assert.Equal(MethodChoice.Vsr, fake.PreviewCalls[0].Request.Method);
+
+        clip.CleanImage = true;
+        Assert.True(clip.IsMethodEditable);
+    }
+
     // ---------- Clean image (1x of a video) ----------
 
     [Fact]

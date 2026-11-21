@@ -317,6 +317,26 @@ public sealed class QueueViewModelTests
     }
 
     [Fact]
+    public async Task Apply_copies_generative_and_falls_back_to_vsr_when_too_large()
+    {
+        var fake = Samples.NewFake();
+        await using var queue = await Harness.ReadyAsync(fake);
+        var source = await Harness.AddAsync(queue, Samples.Clip);
+        source.SelectedMethod = Pick.Method(source, MethodChoice.Generative);
+        var fits = await Harness.AddAsync(queue, Samples.Clip60);
+        var big = await Harness.AddAsync(queue, Samples.Huge);
+
+        queue.Selected = source;
+        queue.ApplyToAllCommand.Execute(null);
+
+        Assert.Equal(MethodChoice.Generative, fits.SelectedMethod.Value);
+        Assert.False(fits.AdjustedNotice);
+        Assert.Equal(MethodChoice.Vsr, big.SelectedMethod.Value);
+        Assert.True(big.AdjustedNotice);
+        Assert.True(big.IsValid);
+    }
+
+    [Fact]
     public async Task Apply_adapts_no_upscale()
     {
         var fake = Samples.NewFake();

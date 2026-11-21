@@ -11,8 +11,9 @@ public sealed class EnhancerServiceTests
     private static readonly ScaleChoice NoScale = new(ScaleKind.None);
 
     private static JobRequest Request(MediaInfo media, string output, ScaleChoice scale, int? fps = null,
-        CodecChoice codec = CodecChoice.Hevc, ImageFormatChoice format = ImageFormatChoice.Same, bool overwrite = false) =>
-        new(media, output, scale, 3, format, 92, codec, fps, overwrite);
+        CodecChoice codec = CodecChoice.Hevc, ImageFormatChoice format = ImageFormatChoice.Same, bool overwrite = false,
+        MethodChoice method = MethodChoice.Vsr) =>
+        new(media, output, scale, 3, format, 92, codec, fps, overwrite, method);
 
     private static MediaInfo Video(int width, int height, double fps, TimeSpan duration) =>
         new(MediaKind.Video, @"C:\x\video.mp4", width, height, 1_000_000, "H.264", false, fps, false, duration,
@@ -90,14 +91,21 @@ public sealed class EnhancerServiceTests
     {
         var service = await SharedService.GetAsync();
 
-        Assert.Equal((1280, 720), service.ComputeSize(Image(640, 360), TwoX));
+        Assert.Equal((1280, 720), service.ComputeSize(Image(640, 360), TwoX, MethodChoice.Vsr));
         Assert.Equal((1000, 562), service.ComputeSize(Video(640, 360, 30, TimeSpan.FromSeconds(2)),
-            new ScaleChoice(ScaleKind.Exact, 1, 1000, 1000)));
+            new ScaleChoice(ScaleKind.Exact, 1, 1000, 1000), MethodChoice.Vsr));
         // A box that would shrink the source is refused (1920x1080 into 1000x1000).
         Assert.Throws<ServiceException>(() => service.ComputeSize(Video(1920, 1080, 30, TimeSpan.FromSeconds(2)),
-            new ScaleChoice(ScaleKind.Exact, 1, 1000, 1000)));
-        Assert.Equal((1920, 1080), service.ComputeSize(Video(1920, 1080, 30, TimeSpan.FromSeconds(2)), NoScale));
-        Assert.Throws<ServiceException>(() => service.ComputeSize(Image(640, 360), new ScaleChoice(ScaleKind.Factor, 5)));
+            new ScaleChoice(ScaleKind.Exact, 1, 1000, 1000), MethodChoice.Vsr));
+        Assert.Equal((1920, 1080), service.ComputeSize(Video(1920, 1080, 30, TimeSpan.FromSeconds(2)), NoScale, MethodChoice.Vsr));
+        Assert.Throws<ServiceException>(() => service.ComputeSize(Image(640, 360), new ScaleChoice(ScaleKind.Factor, 5), MethodChoice.Vsr));
+
+        // Generative: 4x at most, and an input of at most 2048 px per side.
+        Assert.Equal((2560, 1440), service.ComputeSize(Image(640, 360), new ScaleChoice(ScaleKind.Factor, 4), MethodChoice.Generative));
+        Assert.Throws<ServiceException>(() => service.ComputeSize(Image(640, 360), new ScaleChoice(ScaleKind.Factor, 4.5), MethodChoice.Generative));
+        ServiceException tooWide = Assert.Throws<ServiceException>(() =>
+            service.ComputeSize(Image(2049, 100), TwoX, MethodChoice.Generative));
+        Assert.Equal("El escalado generativo admite entradas de hasta 2048 píxeles por lado.", tooWide.Message);
     }
 
     [Fact]
@@ -212,6 +220,59 @@ public sealed class EnhancerServiceTests
         MediaInfo sideBySide = await service.ProbeAsync(preview.SideBySidePath, CancellationToken.None);
         Assert.Equal(2 * processed.Width, sideBySide.Width);
         Assert.Equal(processed.Height, sideBySide.Height);
+    }
+
+    [Fact]
+    public async Task Preview_image_generative()
+    {
+        using var media = new AppMedia();
+        var service = await SharedService.GetAsync();
+        MediaInfo photo = await service.ProbeAsync(media.Photo, CancellationToken.None);
+
+        PreviewResult preview = await service.PreviewAsync(
+            Request(photo, string.Empty, TwoX, method: MethodChoice.Generative), TimeSpan.Zero, CancellationToken.None);
+
+        Assert.True(File.Exists(preview.ProcessedPath));
+        MediaInfo processed = await service.ProbeAsync(preview.ProcessedPath, CancellationToken.None);
+        Assert.Equal((1280, 720), (processed.Width, processed.Height));
+    }
+
+    [Fact]
+    public async Task Preview_video_generative()
+    {
+        using var media = new AppMedia();
+        var service = await SharedService.GetAsync();
+        MediaInfo basic = await service.ProbeAsync(media.Basic, CancellationToken.None);
+
+        PreviewResult preview = await service.PreviewAsync(
+            Request(basic, string.Empty, TwoX, method: MethodChoice.Generative), TimeSpan.Zero, CancellationToken.None);
+
+        Assert.NotNull(preview.SideBySidePath);
+        Assert.True(File.Exists(preview.SideBySidePath));
+        MediaInfo processed = await service.ProbeAsync(preview.ProcessedPath, CancellationToken.None);
+        Assert.Equal((640, 480), (processed.Width, processed.Height));
+        MediaInfo sideBySide = await service.ProbeAsync(preview.SideBySidePath, CancellationToken.None);
+        Assert.Equal(2 * processed.Width, sideBySide.Width);
+    }
+
+    // NGX (VSR) and DirectML (generative) live in one process: each one must keep working after the other ran.
+    [Fact]
+    public async Task Vsr_then_generative_then_vsr_in_one_process()
+    {
+        using var media = new AppMedia();
+        var service = await SharedService.GetAsync();
+        MediaInfo photo = await service.ProbeAsync(media.Photo, CancellationToken.None);
+
+        PreviewResult first = await service.PreviewAsync(Request(photo, string.Empty, TwoX), TimeSpan.Zero, CancellationToken.None);
+        PreviewResult generative = await service.PreviewAsync(
+            Request(photo, string.Empty, TwoX, method: MethodChoice.Generative), TimeSpan.Zero, CancellationToken.None);
+        PreviewResult again = await service.PreviewAsync(Request(photo, string.Empty, TwoX), TimeSpan.Zero, CancellationToken.None);
+
+        foreach (PreviewResult preview in new[] { first, generative, again })
+        {
+            MediaInfo processed = await service.ProbeAsync(preview.ProcessedPath, CancellationToken.None);
+            Assert.Equal((1280, 720), (processed.Width, processed.Height));
+        }
     }
 
     [Fact]
