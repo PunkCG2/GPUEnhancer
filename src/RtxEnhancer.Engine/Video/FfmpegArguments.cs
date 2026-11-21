@@ -66,8 +66,10 @@ internal static class FfmpegArguments
             a.AddRange(["-vf", string.Create(CultureInfo.InvariantCulture, $"scale={encWidth}:{encHeight}:flags=lanczos")]);
 
         bool hevc = codec == VideoCodec.Hevc;
+        // NVENC takes NV12 as it arrives. Asking for yuv420p made ffmpeg convert every frame on the CPU first, for the
+        // same picture and the same 4:2:0 stream (measured: half the CPU time of the encoder process, same speed).
         a.AddRange(["-c:v", hevc ? "hevc_nvenc" : "h264_nvenc",
-            "-preset", "p5", "-rc", "vbr", "-cq", "20", "-b:v", "0", "-pix_fmt", "yuv420p",
+            "-preset", "p5", "-rc", "vbr", "-cq", "20", "-b:v", "0", "-pix_fmt", "nv12",
             "-colorspace", matrix, "-color_primaries", primaries, "-color_trc", transfer, "-color_range", range]);
         if (hevc)
             a.AddRange(["-tag:v", "hvc1"]);

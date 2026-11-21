@@ -140,7 +140,9 @@ public static class ImageIo
     private static int JpegQuality(int compression) =>
         (int)Math.Round(2 + (100 - compression) * 29.0 / 99.0, MidpointRounding.AwayFromZero);
 
-    private static ImageInfo ParseProbe(string json, string fullPath)
+    /// Reads the picture's properties from ffprobe's JSON: the first video stream, or the first stream when the
+    /// JSON does not say what each stream is.
+    internal static ImageInfo ParseProbe(string json, string fullPath)
     {
         int width;
         int height;
@@ -153,6 +155,14 @@ public static class ImageIo
                 throw new EngineException(EngineText.Format("Err_NoImageFound", fullPath));
 
             JsonElement stream = streams[0];
+            foreach (JsonElement candidate in streams.EnumerateArray())
+            {
+                if (candidate.TryGetProperty("codec_type", out JsonElement type) && type.GetString() == "video")
+                {
+                    stream = candidate;
+                    break;
+                }
+            }
             width = stream.GetProperty("width").GetInt32();
             height = stream.GetProperty("height").GetInt32();
             codec = stream.GetProperty("codec_name").GetString() ?? "";

@@ -1,4 +1,4 @@
-"""Makes the four model files the application runs from the free-size float model.
+"""Makes the five model files the application runs from the free-size float model.
 
 Usage: python -I make_onnx_fast.py <prepared folder>
   reads  real_esrgan_general_x4v3.onnx and its .data file (the result of make_onnx_dynamic.py)
@@ -6,6 +6,7 @@ Usage: python -I make_onnx_fast.py <prepared folder>
          real_esrgan_general_x4v3_fp16_2x.onnx       the same followed by a 2x2 average: 2x
          real_esrgan_general_x4v3_fp16_nv12.onnx     4x, NV12 bytes out
          real_esrgan_general_x4v3_fp16_2x_nv12.onnx  2x, NV12 bytes out
+         real_esrgan_general_x4v3_fp16_nv12_any.onnx 4x reduced on the GPU to any smaller size, NV12 bytes out
 
 All take the same picture as the float model: input "image", float 0..1, 1 x 3 x height x width. Each is one file
 with the weights inside.
@@ -17,6 +18,10 @@ space: "yuv_weight" (float, 3 x 3 x 1 x 1) and "yuv_bias" (float, 3) turn RGB 0.
 with the 0.5 of the rounding already in the bias. They give "luma" (bytes, 1 x 1 x height x width) and "chroma"
 (bytes, 1 x height/2 x width/2 x 2: Cb and Cr of each 2x2 block, interleaved as NV12 stores them). The result must
 have even sides.
+
+The "any" file takes one input more, "out_size" (int64 x 4: 1, 3, height, width of the result), and resizes the 4x
+picture to it before the conversion (linear with antialias: each result sample averages the 4x samples it
+covers). It serves the sizes that are neither 2x nor 4x.
 
 Why: measured on an RTX 5070 Ti, half precision and a byte output make a frame take about half the time. Most of
 the rest of the saving is the copy from the GPU: bytes are a quarter of the floats, and the 2x file copies a
@@ -36,11 +41,12 @@ import sys
 
 FLOAT, UINT8, FLOAT16 = 1, 2, 10
 SOURCE = "real_esrgan_general_x4v3.onnx"
-# (file, 2x2 average, NV12 output)
-TARGETS = (("real_esrgan_general_x4v3_fp16.onnx", False, False),
-           ("real_esrgan_general_x4v3_fp16_2x.onnx", True, False),
-           ("real_esrgan_general_x4v3_fp16_nv12.onnx", False, True),
-           ("real_esrgan_general_x4v3_fp16_2x_nv12.onnx", True, True))
+# (file, 2x2 average, NV12 output, resize to a given size)
+TARGETS = (("real_esrgan_general_x4v3_fp16.onnx", False, False, False),
+           ("real_esrgan_general_x4v3_fp16_2x.onnx", True, False, False),
+           ("real_esrgan_general_x4v3_fp16_nv12.onnx", False, True, False),
+           ("real_esrgan_general_x4v3_fp16_2x_nv12.onnx", True, True, False),
+           ("real_esrgan_general_x4v3_fp16_nv12_any.onnx", False, True, True))
 INT64 = 7
 
 
@@ -110,6 +116,10 @@ def attr_int(name, value):
     return build([(1, 2, text(name)), (3, 0, value), (20, 0, 2)])
 
 
+def attr_string(name, value):
+    return build([(1, 2, text(name)), (4, 2, text(value)), (20, 0, 3)])
+
+
 def attr_ints(name, values):
     return build([(1, 2, text(name))] + [(8, 0, v) for v in values] + [(20, 0, 7)])
 
@@ -177,7 +187,7 @@ def half_initializer(raw_tensor, folder, keep_float):
     return build(kept + [(2, 0, dtype), (9, 2, data)])
 
 
-def convert(model, folder, pool, nv12):
+def convert(model, folder, pool, nv12, resize):
     out_model = []
     for number, wire, value in model:
         if number != 7:
@@ -237,7 +247,13 @@ def convert(model, folder, pool, nv12):
             out.append((11, 2, declare("yuv_weight", FLOAT, [3, 3, 1, 1])))
             out.append((11, 2, declare("yuv_bias", FLOAT, [3])))
             out.append((1, 2, node("Cast", ["fast_clipped"], ["fast_rgb"], [attr_int("to", FLOAT)])))
-            out.append((1, 2, node("Conv", ["fast_rgb", "yuv_weight", "yuv_bias"], ["fast_yuv"],
+            rgb = "fast_rgb"
+            if resize:
+                out.append((11, 2, declare("out_size", INT64, [4])))
+                out.append((1, 2, node("Resize", ["fast_rgb", "", "", "out_size"], ["fast_resized"],
+                                       [attr_string("mode", "linear"), attr_int("antialias", 1)])))
+                rgb = "fast_resized"
+            out.append((1, 2, node("Conv", [rgb, "yuv_weight", "yuv_bias"], ["fast_yuv"],
                                    [attr_ints("kernel_shape", [1, 1])])))
             out.append((5, 2, int64_vector("fast_split", [1, 2])))
             out.append((1, 2, node("Split", ["fast_yuv", "fast_split"], ["fast_y", "fast_cbcr"], [attr_int("axis", 1)])))
@@ -261,8 +277,8 @@ def main():
         return 2
     folder = os.path.abspath(sys.argv[1])
     model = parse(open(os.path.join(folder, SOURCE), "rb").read())
-    for target, pool, nv12 in TARGETS:
-        data = convert(model, folder, pool, nv12)
+    for target, pool, nv12, resize in TARGETS:
+        data = convert(model, folder, pool, nv12, resize)
         with open(os.path.join(folder, target), "wb") as f:
             f.write(data)
         print("%s: %d bytes" % (target, len(data)))

@@ -57,6 +57,39 @@ public sealed class MediaProbeTests : IDisposable
     }
 
     [Fact]
+    public void Inspect_gives_a_picture_the_same_properties_as_its_own_probe()
+    {
+        foreach (string path in new[] { _images.OpaquePng, _images.PhotoJpg, _images.PicWebp, _images.UnicodePng })
+        {
+            MediaDescription described = MediaProbe.Inspect(path);
+
+            Assert.Equal(MediaKind.Image, described.Kind);
+            Assert.Null(described.Video);
+            Assert.Equal(ImageIo.Probe(path), described.Image);
+        }
+    }
+
+    [Fact]
+    public void Inspect_gives_a_video_the_same_properties_as_its_own_probe()
+    {
+        foreach (string path in new[] { _videos.Basic, _videos.ClipAvi, _videos.ClipMkv, _videos.ClipFlv, _videos.Unicode })
+        {
+            MediaDescription described = MediaProbe.Inspect(path);
+
+            Assert.Equal(MediaKind.Video, described.Kind);
+            Assert.Null(described.Image);
+            Assert.Equal(VideoProbe.Probe(path), described.Video);
+        }
+    }
+
+    [Fact]
+    public void Inspect_refuses_what_detect_refuses()
+    {
+        Assert.Throws<EngineException>(() => MediaProbe.Inspect(_videos.NotVideoText));
+        Assert.Throws<EngineException>(() => MediaProbe.Inspect(Path.Combine(_images.Dir, "no_existe.png")));
+    }
+
+    [Fact]
     public void Unicode_path_video_is_video()
     {
         Assert.Equal(MediaKind.Video, MediaProbe.Detect(_videos.Unicode));

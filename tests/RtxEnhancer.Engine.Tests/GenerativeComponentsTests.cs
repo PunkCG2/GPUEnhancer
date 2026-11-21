@@ -43,7 +43,8 @@ public sealed class GenerativeComponentsTests : IDisposable
     public void The_lists_name_the_model_files_and_the_four_libraries()
     {
         Assert.Equal(["real_esrgan_general_x4v3_fp16.onnx", "real_esrgan_general_x4v3_fp16_2x.onnx",
-            "real_esrgan_general_x4v3_fp16_nv12.onnx", "real_esrgan_general_x4v3_fp16_2x_nv12.onnx"],
+            "real_esrgan_general_x4v3_fp16_nv12.onnx", "real_esrgan_general_x4v3_fp16_2x_nv12.onnx",
+            "real_esrgan_general_x4v3_fp16_nv12_any.onnx"],
             GenerativeComponents.ModelFiles);
         Assert.Equal(
             ["onnxruntime.dll", "onnxruntime_providers_shared.dll", "DirectML.dll", "Microsoft.ML.OnnxRuntime.dll"],
@@ -55,6 +56,7 @@ public sealed class GenerativeComponentsTests : IDisposable
     [InlineData("real_esrgan_general_x4v3_fp16_2x.onnx")]
     [InlineData("real_esrgan_general_x4v3_fp16_nv12.onnx")]
     [InlineData("real_esrgan_general_x4v3_fp16_2x_nv12.onnx")]
+    [InlineData("real_esrgan_general_x4v3_fp16_nv12_any.onnx")]
     [InlineData("onnxruntime.dll")]
     [InlineData("onnxruntime_providers_shared.dll")]
     [InlineData("DirectML.dll")]

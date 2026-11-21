@@ -8,8 +8,9 @@ namespace RtxEnhancer.Engine;
 /// averages it to 2x on the GPU. All compute in half precision and give bytes, which is about twice as fast as the
 /// float model: most of a frame's time was the copy of the 4x float picture from the GPU. One pair gives RGB; the
 /// other converts to NV12 on the GPU too, and is used for NV12 frames whose requested size is exactly 2x or 4x. A
-/// size that is neither is reduced from the smallest RGB result that covers it, with an area average. The result is
-/// an IVsr, so the pipelines use it the same way as the native VSR.
+/// fifth file serves NV12 frames of any other size: it reduces the 4x picture on the GPU before converting. A
+/// picture (RGBA) of a size that is neither 2x nor 4x is reduced on the CPU from the smallest RGB result that covers
+/// it, with an area average. The result is an IVsr, so the pipelines use it the same way as the native VSR.
 public static class GenerativeUpscaler
 {
     public const int Factor = 4;
@@ -22,6 +23,8 @@ public static class GenerativeUpscaler
     /// The 4x and 2x models with the conversion to NV12 inside.
     public const string ModelNv12FileName = "real_esrgan_general_x4v3_fp16_nv12.onnx";
     public const string Model2xNv12FileName = "real_esrgan_general_x4v3_fp16_2x_nv12.onnx";
+    /// The 4x model that also reduces its picture to a requested size on the GPU, with NV12 out.
+    public const string ModelNv12AnyFileName = "real_esrgan_general_x4v3_fp16_nv12_any.onnx";
 
     /// Largest output side for this method: the 4x result of the largest allowed input.
     public const int MaxOutputSide = 8192;
@@ -65,13 +68,17 @@ public static class GenerativeUpscaler
             throw new EngineException(reason);
 
         int factor = ModelFactor(inWidth, inHeight, outWidth, outHeight);
-        // NV12 at exactly the model's size: the model that converts on the GPU. Otherwise the RGB one.
-        bool direct = format == PixelFormat.Nv12 && outWidth == factor * inWidth && outHeight == factor * inHeight;
-        string file = direct
-            ? (factor == 2 ? Model2xNv12FileName : ModelNv12FileName)
+        bool exact = outWidth == factor * inWidth && outHeight == factor * inHeight;
+        // NV12 frames get NV12 from the GPU: at exactly 2x or 4x from the model of that factor, at any other size from
+        // the one that reduces its 4x picture there too. Pictures (RGBA) use the RGB models, reduced on the CPU.
+        bool direct = format == PixelFormat.Nv12;
+        bool anySize = direct && !exact;
+        string file = anySize ? ModelNv12AnyFileName
+            : direct ? (factor == 2 ? Model2xNv12FileName : ModelNv12FileName)
             : (factor == 2 ? Model2xFileName : ModelFileName);
         LoadedModel model = LoadModel(modelDirectory, file);
-        return new Upscaler(model, factor, direct, inWidth, inHeight, outWidth, outHeight, format, colorSpace);
+        return new Upscaler(model, anySize ? Factor : factor, direct, anySize, inWidth, inHeight, outWidth, outHeight,
+            format, colorSpace);
     }
 
     /// Factor of the model used for these sizes: 2 when the 2x result covers the requested size, otherwise 4.
@@ -113,7 +120,7 @@ public static class GenerativeUpscaler
     private sealed record LoadedModel(InferenceSession Session);
 
     // Names fixed by tools\make_onnx_fast.py.
-    private const string ImageInput = "image", WeightInput = "yuv_weight", BiasInput = "yuv_bias";
+    private const string ImageInput = "image", WeightInput = "yuv_weight", BiasInput = "yuv_bias", SizeInput = "out_size";
     private const string LumaOutput = "luma", ChromaOutput = "chroma";
 
     /// One upscaler for fixed sizes. It owns its buffers and is used by one thread at a time; the session is shared.
@@ -127,14 +134,14 @@ public static class GenerativeUpscaler
         private readonly bool _exact;                  // the model output already has the requested size
         private readonly bool _direct;                 // the model gives NV12 itself
         private readonly float[] _input;               // planar RGB of the frame, 0..1
-        private readonly NamedOnnxValue[] _feed;       // the picture (views _input) and, when direct, the colour matrix
+        private readonly NamedOnnxValue[] _feed;       // the picture (views _input); when direct, the colour matrix and size
         private readonly AreaResampler.Weights? _horizontal, _vertical;
         private readonly float[]? _temp;
         private readonly byte[]? _resampled;
         private bool _disposed;
 
-        public Upscaler(LoadedModel model, int factor, bool direct, int inWidth, int inHeight, int outWidth,
-            int outHeight, PixelFormat format, ColorSpace colorSpace)
+        public Upscaler(LoadedModel model, int factor, bool direct, bool anySize, int inWidth, int inHeight,
+            int outWidth, int outHeight, PixelFormat format, ColorSpace colorSpace)
         {
             _model = model;
             _direct = direct;
@@ -160,13 +167,19 @@ public static class GenerativeUpscaler
                     NamedOnnxValue.CreateFromTensor(WeightInput, new DenseTensor<float>(weight, [3, 3, 1, 1])),
                     NamedOnnxValue.CreateFromTensor(BiasInput, new DenseTensor<float>(bias, [3])),
                 ];
+                if (anySize)
+                {
+                    // The size the model reduces its 4x picture to: batch, channels, height, width.
+                    long[] size = [1, 3, outHeight, outWidth];
+                    _feed = [.. _feed, NamedOnnxValue.CreateFromTensor(SizeInput, new DenseTensor<long>(size, [4]))];
+                }
             }
             else
             {
                 _feed = [image];
             }
 
-            if (!_exact)
+            if (!direct && !_exact)
             {
                 // Weights are computed once here; the model's planes are reduced with them for every frame.
                 _horizontal = AreaResampler.Create(_modelWidth, outWidth);

@@ -7,9 +7,28 @@ namespace RtxEnhancer.Engine;
 /// What a media file is: a still image or a video.
 public enum MediaKind { Image, Video }
 
+/// What a file is, with its properties: Image is set for a picture, Video for a video.
+public sealed record MediaDescription(MediaKind Kind, ImageInfo? Image, VideoInfo? Video);
+
 /// Tells images from videos by the content of the file (ffprobe), never by its extension.
 public static class MediaProbe
 {
+    /// Detect and the properties of the file from the same single ffprobe call: starting ffprobe is most of the cost
+    /// of a probe (about 40 of 50 ms, measured), so asking twice doubled the time of adding a file.
+    public static MediaDescription Inspect(string path, CancellationToken cancel = default)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(path);
+        string fullPath = Path.GetFullPath(path);
+        if (!File.Exists(fullPath))
+            throw new EngineException(EngineText.Format("Err_FileNotFound", fullPath));
+
+        string json = RunFfprobe(fullPath, cancel);
+        MediaKind kind = Classify(json, fullPath);
+        return kind == MediaKind.Image
+            ? new MediaDescription(kind, ImageIo.ParseProbe(json, fullPath), null)
+            : new MediaDescription(kind, null, VideoProbe.Parse(json, fullPath));
+    }
+
     /// Image when the first video stream is a still picture (PNG, JPG or WebP with one frame, or no duration);
     /// video when it has more than one frame. Animated WebP is refused. Anything else throws EngineException.
     public static MediaKind Detect(string path, CancellationToken cancel = default)

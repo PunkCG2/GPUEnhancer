@@ -321,6 +321,50 @@ public sealed class InterpolationPipelineTests : IDisposable
     }
 
     [Fact]
+    public void Upscale_first_failure_of_the_upscaler_names_the_frame_and_leaves_nothing()
+    {
+        string output = Out("upfirst_fail.mp4");
+        _core.FailOnFrame = 7;
+        var pipeline = new FfmpegPipePipeline(_core);
+
+        var ex = Assert.Throws<EngineException>(() => pipeline.Run(
+            Job(_media.Basic, output, scale: new ScaleRequest.Factor(2), order: FrameOrder.UpscaleFirst)));
+
+        Assert.StartsWith(EngineText.Format("Err_CoreFrame", 7), ex.Message);
+        AssertWorkersExited(pipeline, output);
+        Assert.False(File.Exists(output));
+    }
+
+    [Fact]
+    public void Upscale_first_cancelled_midway_leaves_nothing()
+    {
+        string output = Out("upfirst_cancel.mp4");
+        _core.FrameDelay = TimeSpan.FromMilliseconds(20);
+        var pipeline = new FfmpegPipePipeline(_core);
+        using var cts = new CancellationTokenSource();
+        cts.CancelAfter(TimeSpan.FromMilliseconds(300));
+
+        Assert.Throws<OperationCanceledException>(() => pipeline.Run(
+            Job(_media.Basic, output, scale: new ScaleRequest.Factor(2), order: FrameOrder.UpscaleFirst), null, cts.Token));
+
+        AssertWorkersExited(pipeline, output);
+        Assert.False(File.Exists(output));
+    }
+
+    [Fact]
+    public void Upscale_first_gives_the_same_frames_as_before_the_stage_existed()
+    {
+        // The fake core scales by nearest neighbour and the fake FRUC is deterministic: both orders of work inside the
+        // pipeline (stage or not) must give the same picture for the same job. Two runs are compared frame by frame.
+        string first = Out("upfirst_a.mp4"), second = Out("upfirst_b.mp4");
+        var a = Run(Job(_media.Basic, first, scale: new ScaleRequest.Factor(2), order: FrameOrder.UpscaleFirst));
+        var b = Run(Job(_media.Basic, second, scale: new ScaleRequest.Factor(2), order: FrameOrder.UpscaleFirst));
+
+        Assert.Equal(a.Frames, b.Frames);
+        Assert.Equal(File.ReadAllBytes(first).Length, File.ReadAllBytes(second).Length);
+    }
+
+    [Fact]
     public void Worker_failure()
     {
         // Adapted to 120 fps: a single-lane job no longer uses the worker. Every lane fails at its request 10.

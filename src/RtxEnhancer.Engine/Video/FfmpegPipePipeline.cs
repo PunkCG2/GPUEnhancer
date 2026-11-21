@@ -7,7 +7,8 @@ namespace RtxEnhancer.Engine;
 /// Video upscaling and frame-rate conversion through two ffmpeg processes, the core and, for 60 or 120 fps, one
 /// FRUC worker process per lane. ffmpeg decodes to raw NV12 on a pipe, the stages upscale and interpolate each
 /// frame (NV12 in, NV12 out), and a second ffmpeg encodes with NVENC and takes the audio from the source. The
-/// stages run concurrently, joined by bounded queues of reused buffers. Any failure or cancellation kills every
+/// stages run concurrently, joined by bounded queues of reused buffers. When the frames are upscaled before they are
+/// interpolated, the upscaler is a stage of its own, so it works on the next frame while this one is interpolated. Any failure or cancellation kills every
 /// process of the run, deletes the temporary file and throws; nothing is left behind.
 public sealed class FfmpegPipePipeline(ICore core) : IVideoPipeline
 {
@@ -90,10 +91,15 @@ public sealed class FfmpegPipePipeline(ICore core) : IVideoPipeline
         int frameIn = FrameLayout.ByteCount(PixelFormat.Nv12, inWidth, inHeight);
         int frameOut = FrameLayout.ByteCount(PixelFormat.Nv12, outWidth, outHeight);
         int interpBytes = FrameLayout.ByteCount(PixelFormat.Nv12, interpWidth, interpHeight);
-        int perPool = QueueCapacity + SpareBuffers + (schedule?.Lanes ?? 0) + 2;
+        // The upscaling stage, when there is one, holds one more queue of output-size buffers.
+        int perPool = QueueCapacity + SpareBuffers + (schedule?.Lanes ?? 0) + 2 + (upscaleFirst ? QueueCapacity : 0);
         var pools = new BufferPools(frameIn, frameOut, perPool);
         var inFull = new BlockingCollection<byte[]>(QueueCapacity);
         var outFull = new BlockingCollection<byte[]>(QueueCapacity);
+        // Upscaled source frames on their way to the interpolator. The interpolator stays on this thread (FRUC only
+        // works on the thread that created it); the upscaler runs on another one. Measured with the generative model:
+        // 8 to 11 % less time per frame than one after the other. With VSR the two do not overlap on the GPU (1.02x).
+        BlockingCollection<byte[]>? upFull = upscaleFirst ? new BlockingCollection<byte[]>(QueueCapacity) : null;
 
         using var linked = CancellationTokenSource.CreateLinkedTokenSource(cancel);
         var pids = new List<int>();
@@ -142,6 +148,9 @@ public sealed class FfmpegPipePipeline(ICore core) : IVideoPipeline
             // 8. Stages: reader (decoder -> inFull), this thread (core and interpolation), writer (outFull -> encoder).
             Task reader = Task.Run(() => ReadFrames(session, decoder.StandardOutput.BaseStream, frameIn, pools, inFull));
             Task writer = Task.Run(() => WriteFrames(session, encoder.StandardInput, frameOut, outFull, pools));
+            Task upscaler = upFull is null
+                ? Task.CompletedTask
+                : Task.Run(() => UpscaleFrames(session, vsr!, inFull, upFull, pools, frameOut));
 
             double lastReportMs = double.NegativeInfinity;
 
@@ -226,12 +235,13 @@ public sealed class FfmpegPipePipeline(ICore core) : IVideoPipeline
             {
                 long decoded = 0;
                 byte[]? previous = null;   // interpolation-size frame of source frame decoded - 1
-                foreach (byte[] raw in inFull.GetConsumingEnumerable(linked.Token))
+                // With an upscaling stage the frames arrive here already upscaled.
+                foreach (byte[] raw in (upFull ?? inFull).GetConsumingEnumerable(linked.Token))
                 {
                     byte[] current = raw;
-                    if (upscale && (!interpolating || upscaleFirst))
+                    if (upscale && !interpolating)
                     {
-                        // Without interpolation: every source frame is upscaled. UpscaleFirst: before interpolating.
+                        // Without interpolation: every source frame is upscaled here.
                         byte[] up = pools.Take(frameOut, linked.Token);
                         Upscale(raw, up, decoded);
                         pools.Give(raw);
@@ -270,7 +280,7 @@ public sealed class FfmpegPipePipeline(ICore core) : IVideoPipeline
                 if (!outFull.IsAddingCompleted) outFull.CompleteAdding();
             }
 
-            Task.WaitAll(new[] { reader, writer }, CancellationToken.None);
+            Task.WaitAll(new[] { reader, writer, upscaler }, CancellationToken.None);
 
             // The kill-on-cancel callback runs once. A cancellation or failure that arrived while the
             // processes were still starting found nothing to kill; without this the waits below never end
@@ -478,6 +488,44 @@ public sealed class FfmpegPipePipeline(ICore core) : IVideoPipeline
         finally
         {
             full.CompleteAdding();
+        }
+    }
+
+    // The upscaling stage: every decoded frame is upscaled, in order, and handed to the interpolation. Errors name the
+    // frame, as in the stage that upscales on the main thread.
+    private static void UpscaleFrames(Session session, IVsr vsr, BlockingCollection<byte[]> decoded,
+        BlockingCollection<byte[]> upscaled, BufferPools pools, int frameOut)
+    {
+        try
+        {
+            long index = 0;
+            foreach (byte[] raw in decoded.GetConsumingEnumerable(session.Token))
+            {
+                byte[] up = pools.Take(frameOut, session.Token);
+                try
+                {
+                    vsr.Process(raw, up);
+                }
+                catch (Exception ex) when (ex is not OperationCanceledException)
+                {
+                    throw EngineException.WithDetail("Err_CoreFrame", ex.Message, " ", index);
+                }
+                pools.Give(raw);
+                upscaled.Add(up, session.Token);
+                index++;
+            }
+        }
+        catch (OperationCanceledException) when (session.Token.IsCancellationRequested)
+        {
+            // Stopped on purpose.
+        }
+        catch (Exception ex)
+        {
+            session.Fail(ex);
+        }
+        finally
+        {
+            upscaled.CompleteAdding();
         }
     }
 

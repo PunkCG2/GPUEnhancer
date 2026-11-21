@@ -22,6 +22,8 @@ public sealed class FfmpegPipePipelineTests : IDisposable
         var result = Run(new VideoJob(_media.Basic, output, new ScaleRequest.Factor(2), 4));
 
         var info = VideoProbe.Probe(output);
+        // The file is 4:2:0 as before, whatever format the encoder was fed.
+        Assert.Equal("yuv420p", info.PixelFormat);
         Assert.Equal((640, 480), (info.Width, info.Height));
         Assert.Equal("hevc", info.VideoCodec);
         Assert.Equal((30, 1), (info.FpsNum, info.FpsDen));

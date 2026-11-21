@@ -24,12 +24,12 @@ A. COMPONENTES INCLUIDOS EN ESTE PAQUETE
    Licencia: términos propios de Microsoft, incluidos en el paquete NuGet. Textos en licencias\microsoft.ai.directml\ y licencias\microsoft.ml.onnxruntime.directml\. Consultar la licencia del componente.
    Enlace: https://github.com/microsoft/DirectML
 
-5. Modelo realesr-general-x4v3 (los cuatro archivos de app\models\)
+5. Modelo realesr-general-x4v3 (los archivos de app\models\)
    Proyecto original: Real-ESRGAN.
    Licencia: BSD de 3 cláusulas.
    Enlace: https://github.com/xinntao/Real-ESRGAN
    Conversión a ONNX: Qualcomm AI Hub. Remite a la licencia del modelo original.
-   Los cuatro archivos son ese modelo pasado a media precisión, con salida en bytes: a 4x y a 2x, en RGB y en NV12.
+   Los archivos son ese modelo pasado a media precisión, con salida en bytes: a 4x y a 2x, en RGB y en NV12, y uno que reduce a cualquier tamaño.
    Enlace: https://aihub.qualcomm.com/
 
 B. COMPONENTES QUE NO VAN EN EL PAQUETE

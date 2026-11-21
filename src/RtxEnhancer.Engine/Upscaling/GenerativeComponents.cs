@@ -11,7 +11,7 @@ public static class GenerativeComponents
     /// Model files, relative to the model folder.
     public static IReadOnlyList<string> ModelFiles { get; } =
         [GenerativeUpscaler.ModelFileName, GenerativeUpscaler.Model2xFileName, GenerativeUpscaler.ModelNv12FileName,
-         GenerativeUpscaler.Model2xNv12FileName];
+         GenerativeUpscaler.Model2xNv12FileName, GenerativeUpscaler.ModelNv12AnyFileName];
 
     /// Libraries, relative to the application folder.
     public static IReadOnlyList<string> LibraryFiles { get; } =

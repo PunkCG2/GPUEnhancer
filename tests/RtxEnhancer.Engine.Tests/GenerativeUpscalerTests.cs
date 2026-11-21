@@ -268,6 +268,56 @@ public sealed class GenerativeUpscalerTests : IDisposable
         Assert.True(direct.Skip(plane).Max() - direct.Skip(plane).Min() > 30, "chroma is flat");
     }
 
+    [Theory]
+    [InlineData(192, 144)]   // 3x
+    [InlineData(96, 72)]     // 1.5x
+    [InlineData(100, 70)]    // neither side a whole factor
+    [InlineData(64, 48)]     // 1x
+    public void Nv12_of_another_size_is_reduced_on_the_gpu_and_matches_the_cpu_reduction(int outW, int outH)
+    {
+        const int w = 64, h = 48;
+        var colorSpace = new ColorSpace(ColorMatrix.Bt709, FullRange: false);
+        var nv12 = new byte[FrameLayout.ByteCount(PixelFormat.Nv12, w, h)];
+        for (int y = 0; y < h; y++)
+            for (int x = 0; x < w; x++)
+                nv12[y * w + x] = (byte)(40 + x * 2 + y);
+        for (int cy = 0; cy < h / 2; cy++)
+            for (int cx = 0; cx < w / 2; cx++)
+            {
+                nv12[w * h + cy * w + cx * 2] = (byte)(90 + cx * 2);
+                nv12[w * h + cy * w + cx * 2 + 1] = (byte)(170 - cy * 3);
+            }
+
+        byte[] direct = Run(Model, w, h, outW, outH, PixelFormat.Nv12, nv12, colorSpace);
+
+        // The same size through the RGB model and the area reduction on the CPU.
+        var floats = new float[3 * w * h];
+        FrameConvert.Nv12ToRgbPlanar(nv12, w, h, colorSpace, floats);
+        var rgba = new byte[w * h * 4];
+        for (int i = 0; i < w * h; i++)
+            for (int c = 0; c < 3; c++)
+                rgba[i * 4 + c] = (byte)(floats[c * w * h + i] * 255f + 0.5f);
+        byte[] reduced = Run(Model, w, h, outW, outH, PixelFormat.Rgba8, rgba, colorSpace);
+        var planar = new byte[3 * outW * outH];
+        for (int i = 0; i < outW * outH; i++)
+            for (int c = 0; c < 3; c++)
+                planar[c * outW * outH + i] = reduced[i * 4 + c];
+        var expected = new byte[direct.Length];
+        FrameConvert.RgbPlanarToNv12(planar, outW, outH, colorSpace, expected);
+
+        Assert.Equal(outW * outH * 3 / 2, direct.Length);
+        // Two different reduction filters (linear with antialias on the GPU, area on the CPU) over a small picture
+        // with sharp ramps: close on average, not equal. A wrong size or plane order gives differences of tens.
+        int plane = outW * outH;
+        double luma = 0, chroma = 0;
+        for (int i = 0; i < plane; i++) luma += Math.Abs(direct[i] - expected[i]);
+        for (int i = plane; i < direct.Length; i++) chroma += Math.Abs(direct[i] - expected[i]);
+        luma /= plane;
+        chroma /= direct.Length - plane;
+        Assert.True(luma < 4.0, $"mean luma difference {luma:0.00}");
+        Assert.True(chroma < 2.0, $"mean chroma difference {chroma:0.00}");
+    }
+
     [Fact]
     public void Two_instances_share_the_session_and_do_not_interfere()
     {

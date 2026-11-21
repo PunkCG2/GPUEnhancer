@@ -228,16 +228,16 @@ public sealed class EnhancerService : IEnhancerService
         {
             string full = Path.GetFullPath(path);
             long bytes = new FileInfo(full).Length;
-            Engine.MediaKind kind = Engine.MediaProbe.Detect(full, cancel);
+            // One ffprobe call tells what the file is and gives its properties.
+            Engine.MediaDescription described = Engine.MediaProbe.Inspect(full, cancel);
 
-            if (kind == Engine.MediaKind.Image)
+            if (described.Image is { } image)
             {
-                Engine.ImageInfo image = Engine.ImageIo.Probe(full, cancel);
                 return new MediaInfo(MediaKind.Image, full, image.Width, image.Height, bytes,
                     ImageFormatName(image.Format), image.HasAlpha, 0, false, TimeSpan.Zero, 1, null);
             }
 
-            Engine.VideoInfo video = Engine.VideoProbe.Probe(full, cancel);
+            Engine.VideoInfo video = described.Video!;
             double fps = video.FpsNum / (double)video.FpsDen;
             return new MediaInfo(MediaKind.Video, full, video.Width, video.Height, bytes,
                 VideoCodecName(video.VideoCodec), false, fps, video.IsVariableFrameRate, video.Duration,
@@ -569,7 +569,9 @@ public sealed class EnhancerService : IEnhancerService
             string repeats = Engine.PreviewPlanner.ExtraRepeats(length).ToString(CultureInfo.InvariantCulture);
             Engine.FfmpegTool.Run(["-stream_loop", repeats, "-i", original, "-stream_loop", repeats, "-i", processed,
                 "-filter_complex", "[0:v][1:v]hstack=inputs=2[v]", "-map", "[v]", "-an",
-                "-c:v", "h264_nvenc", "-preset", "p5", "-rc", "vbr", "-cq", "18", "-b:v", "0",
+                // The fastest preset: this clip is only watched in the comparison view, at a fixed quality (cq), so
+                // the preset costs file size, not picture. Measured: about 0.4 s less on a 2.7 s clip.
+                "-c:v", "h264_nvenc", "-preset", "p1", "-rc", "vbr", "-cq", "18", "-b:v", "0",
                 "-pix_fmt", "yuv420p", "-movflags", "+faststart", sideBySide], token);
             return new PreviewResult(original, processed, true, start, length, sideBySide);
         }

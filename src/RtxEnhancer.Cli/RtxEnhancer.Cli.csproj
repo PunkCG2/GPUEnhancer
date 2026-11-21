@@ -56,6 +56,9 @@
     <Content Include="$(MSBuildThisFileDirectory)..\..\third_party\realesrgan_model\prepared\real_esrgan_general_x4v3_fp16_2x_nv12.onnx"
              Link="models\real_esrgan_general_x4v3_fp16_2x_nv12.onnx" CopyToOutputDirectory="PreserveNewest"
              Condition="Exists('$(MSBuildThisFileDirectory)..\..\third_party\realesrgan_model\prepared\real_esrgan_general_x4v3_fp16_2x_nv12.onnx')" />
+    <Content Include="$(MSBuildThisFileDirectory)..\..\third_party\realesrgan_model\prepared\real_esrgan_general_x4v3_fp16_nv12_any.onnx"
+             Link="models\real_esrgan_general_x4v3_fp16_nv12_any.onnx" CopyToOutputDirectory="PreserveNewest"
+             Condition="Exists('$(MSBuildThisFileDirectory)..\..\third_party\realesrgan_model\prepared\real_esrgan_general_x4v3_fp16_nv12_any.onnx')" />
   </ItemGroup>
 
 </Project>

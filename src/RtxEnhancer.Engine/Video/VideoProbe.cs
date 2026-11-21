@@ -71,7 +71,8 @@ public static class VideoProbe
         return null;
     }
 
-    private static VideoInfo Parse(string json, string path)
+    /// Reads the video's properties from ffprobe's JSON (-show_format -show_streams, with or without -count_packets).
+    internal static VideoInfo Parse(string json, string path)
     {
         JsonElement root = ParseRoot(json, path);
 

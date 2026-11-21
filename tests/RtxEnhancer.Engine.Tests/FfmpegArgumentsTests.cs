@@ -82,6 +82,19 @@ public sealed class FfmpegArgumentsTests
         AssertSequence(args, "-r", "30/1");
     }
 
+    [Theory]
+    [InlineData(VideoCodec.Hevc)]
+    [InlineData(VideoCodec.H264)]
+    public void Encoder_hands_nv12_to_nvenc_without_a_conversion(VideoCodec codec)
+    {
+        var args = Encoder(Info(), codec);
+
+        // Twice: the raw frames on stdin, and the format given to the encoder. Never yuv420p, which ffmpeg would
+        // reach by converting every frame on the CPU.
+        Assert.Equal(2, args.Count(a => a == "nv12"));
+        Assert.DoesNotContain("yuv420p", args);
+    }
+
     [Fact]
     public void Encoder_h264()
     {
