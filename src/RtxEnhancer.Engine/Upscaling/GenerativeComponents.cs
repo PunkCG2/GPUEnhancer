@@ -10,7 +10,7 @@ public static class GenerativeComponents
 
     /// Model files, relative to the model folder.
     public static IReadOnlyList<string> ModelFiles { get; } =
-        [GenerativeUpscaler.ModelFileName, GenerativeUpscaler.ModelDataFileName];
+        [GenerativeUpscaler.ModelFileName, GenerativeUpscaler.Model2xFileName];
 
     /// Libraries, relative to the application folder.
     public static IReadOnlyList<string> LibraryFiles { get; } =

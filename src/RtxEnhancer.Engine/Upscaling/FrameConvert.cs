@@ -1,7 +1,8 @@
 namespace RtxEnhancer.Engine;
 
-/// Conversions between the frame formats and the planar float RGB (0..1) that the model takes. Pure code: no ONNX
-/// types, so the conversions can be tested alone. Planar RGB holds the R plane, then G, then B, each width x height.
+/// Conversions between the frame formats and the planar RGB of the model: float 0..1 going in, bytes 0..255 coming
+/// out (the model files clip and round on the GPU). Pure code: no ONNX types, so the conversions can be tested
+/// alone. Planar RGB holds the R plane, then G, then B, each width x height.
 ///
 /// These run once per frame on up to 8192 x 8192 samples, so they are written for speed: single-precision
 /// arithmetic, no bounds checks (pointers) and one row per task on large frames. A span cannot be captured by the
@@ -70,8 +71,8 @@ internal static unsafe class FrameConvert
         }
     }
 
-    /// Converts planar RGB to an NV12 frame. Each chroma sample is the mean of its 2x2 block.
-    public static void RgbPlanarToNv12(ReadOnlySpan<float> rgb, int width, int height, ColorSpace colorSpace,
+    /// Converts planar RGB bytes to an NV12 frame. Each chroma sample is the mean of its 2x2 block.
+    public static void RgbPlanarToNv12(ReadOnlySpan<byte> rgb, int width, int height, ColorSpace colorSpace,
         Span<byte> nv12)
     {
         CheckNv12(width, height);
@@ -82,21 +83,22 @@ internal static unsafe class FrameConvert
         (float kr, float kb) = MatrixCoefficients(colorSpace.Matrix);
         float kg = 1 - kr - kb;
         bool full = colorSpace.FullRange;
-        float lumaScale = full ? 255f : 219f, lumaOffset = full ? 0.5f : 16.5f;   // + 0.5: round to nearest
-        float chromaScale = full ? 255f : 224f;
+        // The source is 0..255, so every scale carries the division by 255.
+        float lumaScale = (full ? 255f : 219f) / 255f, lumaOffset = full ? 0.5f : 16.5f;   // + 0.5: round to nearest
+        float chromaScale = (full ? 255f : 224f) / 255f;
         float cbScale = chromaScale / (2 * (1 - kb)) / 4, crScale = chromaScale / (2 * (1 - kr)) / 4;   // / 4: mean of the block
         int lumaMin = full ? 0 : 16, lumaMax = full ? 255 : 235, chromaMin = full ? 0 : 16, chromaMax = full ? 255 : 240;
 
-        fixed (float* srcPin = rgb)
+        fixed (byte* srcPin = rgb)
         fixed (byte* dstPin = nv12)
         {
             nint src = (nint)srcPin, dst = (nint)dstPin;
             // One task per chroma row: it writes two luma rows and one chroma row, so tasks never share bytes.
             ForRows(height / 2, plane, cy =>
             {
-                float* r0 = (float*)src + cy * 2 * width;
-                float* g0 = r0 + plane;
-                float* b0 = g0 + plane;
+                byte* r0 = (byte*)src + cy * 2 * width;
+                byte* g0 = r0 + plane;
+                byte* b0 = g0 + plane;
                 byte* y0 = (byte*)dst + cy * 2 * width;
                 byte* chroma = (byte*)dst + plane + cy * width;
                 for (int cx = 0; cx < width; cx += 2)
@@ -108,7 +110,7 @@ internal static unsafe class FrameConvert
                         for (int dx = 0; dx < 2; dx++)
                         {
                             int i = row + cx + dx;
-                            float red = ClampUnit(r0[i]), green = ClampUnit(g0[i]), blue = ClampUnit(b0[i]);
+                            float red = r0[i], green = g0[i], blue = b0[i];
                             float luma = kr * red + kg * green + kb * blue;
                             int code = (int)(luma * lumaScale + lumaOffset);
                             y0[i] = (byte)(code < lumaMin ? lumaMin : code > lumaMax ? lumaMax : code);
@@ -153,28 +155,28 @@ internal static unsafe class FrameConvert
         }
     }
 
-    /// Converts planar RGB to an RGBA8 frame. The alpha channel is set to 255.
-    public static void RgbPlanarToRgba(ReadOnlySpan<float> rgb, int width, int height, Span<byte> rgba)
+    /// Converts planar RGB bytes to an RGBA8 frame. The alpha channel is set to 255.
+    public static void RgbPlanarToRgba(ReadOnlySpan<byte> rgb, int width, int height, Span<byte> rgba)
     {
         int count = width * height;
         if (rgb.Length < 3 * count || rgba.Length < count * 4)
             throw new ArgumentException("Tamaño de búfer incorrecto para RGBA.");
 
-        fixed (float* srcPin = rgb)
+        fixed (byte* srcPin = rgb)
         fixed (byte* dstPin = rgba)
         {
             nint src = (nint)srcPin, dst = (nint)dstPin;
             ForRows(height, count, y =>
             {
-                float* r = (float*)src + y * width;
-                float* g = r + count;
-                float* b = g + count;
+                byte* r = (byte*)src + y * width;
+                byte* g = r + count;
+                byte* b = g + count;
                 byte* d = (byte*)dst + y * width * 4;
                 for (int x = 0; x < width; x++)
                 {
-                    d[x * 4] = ToByte(r[x]);
-                    d[x * 4 + 1] = ToByte(g[x]);
-                    d[x * 4 + 2] = ToByte(b[x]);
+                    d[x * 4] = r[x];
+                    d[x * 4 + 1] = g[x];
+                    d[x * 4 + 2] = b[x];
                     d[x * 4 + 3] = 255;
                 }
             });
@@ -198,10 +200,4 @@ internal static unsafe class FrameConvert
 
     // NaN (which the comparisons below would let through) becomes 0.
     private static float ClampUnit(float v) => v > 0f ? (v < 1f ? v : 1f) : 0f;
-
-    private static byte ToByte(float v)
-    {
-        int code = (int)(ClampUnit(v) * 255f + 0.5f);
-        return (byte)code;
-    }
 }

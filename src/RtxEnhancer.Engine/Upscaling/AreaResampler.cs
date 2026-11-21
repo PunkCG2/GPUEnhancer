@@ -1,7 +1,8 @@
 namespace RtxEnhancer.Engine;
 
-/// Area-weighted reduction of float planes. Each output sample is the mean of the source samples its area covers,
-/// weighted by the overlap. Used to bring the model's 4x output down to the requested size. Pure code: no ONNX types.
+/// Area-weighted reduction of byte planes. Each output sample is the mean of the source samples its area covers,
+/// weighted by the overlap, rounded to the nearest byte. Used to bring the model's output down to the requested
+/// size. Pure code: no ONNX types.
 internal static class AreaResampler
 {
     /// Weights of one axis, computed once. Output i is the sum of Coefficients[i][k] times source sample Start[i] + k.
@@ -67,9 +68,9 @@ internal static class AreaResampler
     }
 
     /// Reduces a plane of srcWidth x srcHeight samples (row by row) to dst, which has horizontal.Count x vertical.Count
-    /// samples. Rows are reduced first, into temp (srcHeight x horizontal.Count samples), then columns.
-    public static unsafe void Resample(ReadOnlySpan<float> src, int srcWidth, int srcHeight, Weights horizontal, Weights vertical,
-        Span<float> temp, Span<float> dst)
+    /// samples. Rows are reduced first, into temp (srcHeight x horizontal.Count samples, unrounded), then columns.
+    public static unsafe void Resample(ReadOnlySpan<byte> src, int srcWidth, int srcHeight, Weights horizontal, Weights vertical,
+        Span<float> temp, Span<byte> dst)
     {
         ArgumentNullException.ThrowIfNull(horizontal);
         ArgumentNullException.ThrowIfNull(vertical);
@@ -84,19 +85,19 @@ internal static class AreaResampler
             throw new ArgumentException("La altura de origen no coincide con los pesos.", nameof(vertical));
 
         // One task per row on large planes (see FrameConvert.ForRows): the pinned addresses stand in for the spans.
-        fixed (float* srcPin = src)
+        fixed (byte* srcPin = src)
         fixed (float* tempPin = temp)
-        fixed (float* dstPin = dst)
+        fixed (byte* dstPin = dst)
         {
             nint srcAt = (nint)srcPin, tempAt = (nint)tempPin, dstAt = (nint)dstPin;
             FrameConvert.ForRows(srcHeight, srcWidth * srcHeight, y =>
             {
-                float* row = (float*)srcAt + y * srcWidth;
+                byte* row = (byte*)srcAt + y * srcWidth;
                 float* target = (float*)tempAt + y * dstWidth;
                 for (int x = 0; x < dstWidth; x++)
                 {
                     float[] c = horizontal.Coefficients[x];
-                    float* s = row + horizontal.Start[x];
+                    byte* s = row + horizontal.Start[x];
                     float sum = 0;
                     for (int k = 0; k < c.Length; k++)
                         sum += c[k] * s[k];
@@ -108,13 +109,15 @@ internal static class AreaResampler
             {
                 float[] c = vertical.Coefficients[y];
                 float* first = (float*)tempAt + vertical.Start[y] * dstWidth;
-                float* target = (float*)dstAt + y * dstWidth;
+                byte* target = (byte*)dstAt + y * dstWidth;
                 for (int x = 0; x < dstWidth; x++)
                 {
                     float sum = 0;
                     for (int k = 0; k < c.Length; k++)
                         sum += c[k] * first[k * dstWidth + x];
-                    target[x] = sum;
+                    // A weighted mean of bytes stays within 0..255 up to rounding error: the clamp covers that.
+                    int code = (int)(sum + 0.5f);
+                    target[x] = (byte)(code > 255 ? 255 : code);
                 }
             });
         }

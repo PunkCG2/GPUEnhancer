@@ -44,7 +44,7 @@ public sealed class FrameConvertTests
         var back = new byte[original.Length];
 
         FrameConvert.Nv12ToRgbPlanar(original, W, H, colorSpace, rgb);
-        FrameConvert.RgbPlanarToNv12(rgb, W, H, colorSpace, back);
+        FrameConvert.RgbPlanarToNv12(ToBytes(rgb), W, H, colorSpace, back);
 
         for (int i = 0; i < original.Length; i++)
             Assert.True(Math.Abs(original[i] - back[i]) <= 2, $"byte {i}: {original[i]} -> {back[i]}");
@@ -63,6 +63,40 @@ public sealed class FrameConvertTests
 
         Assert.All(ReadBack(whiteY, colorSpace), v => Assert.Equal(1f, v, 3));
         Assert.All(ReadBack(blackY, colorSpace), v => Assert.Equal(0f, v, 3));
+    }
+
+    // What the model files do on the GPU: clip to 0..1, scale to 0..255, round to nearest.
+    private static byte[] ToBytes(float[] planar) =>
+        planar.Select(v => (byte)(Math.Clamp(v, 0f, 1f) * 255f + 0.5f)).ToArray();
+
+    [Theory]
+    [InlineData(ColorMatrix.Bt709, false)]
+    [InlineData(ColorMatrix.Bt601, false)]
+    [InlineData(ColorMatrix.Bt709, true)]
+    [InlineData(ColorMatrix.Bt601, true)]
+    public void White_and_black_bytes_give_the_range_of_each_colour_space(ColorMatrix matrix, bool fullRange)
+    {
+        var colorSpace = new ColorSpace(matrix, fullRange);
+        var nv12 = new byte[FrameLayout.ByteCount(PixelFormat.Nv12, 2, 2)];
+
+        FrameConvert.RgbPlanarToNv12(Enumerable.Repeat((byte)255, 12).ToArray(), 2, 2, colorSpace, nv12);
+        Assert.Equal(fullRange ? [255, 255, 255, 255, 128, 128] : new byte[] { 235, 235, 235, 235, 128, 128 }, nv12);
+
+        FrameConvert.RgbPlanarToNv12(new byte[12], 2, 2, colorSpace, nv12);
+        Assert.Equal(fullRange ? [0, 0, 0, 0, 128, 128] : new byte[] { 16, 16, 16, 16, 128, 128 }, nv12);
+    }
+
+    [Fact]
+    public void Chroma_is_the_mean_of_its_2x2_block()
+    {
+        // Full range BT.709. One block: two red pixels and two black ones. Cr of red is 0.5 (code 255.5 -> 255),
+        // of black 0 (code 128); the mean of the four is 128 + 127.5 / 2 = 191.75 -> 192.
+        byte[] rgb = [255, 255, 0, 0,   0, 0, 0, 0,   0, 0, 0, 0];
+        var nv12 = new byte[6];
+
+        FrameConvert.RgbPlanarToNv12(rgb, 2, 2, new ColorSpace(ColorMatrix.Bt709, FullRange: true), nv12);
+
+        Assert.Equal(192, nv12[5]);
     }
 
     // A 2x2 NV12 frame with neutral chroma and the given luma; returns its RGB planes.
@@ -86,7 +120,7 @@ public sealed class FrameConvertTests
         var back = new byte[rgba.Length];
 
         FrameConvert.RgbaToRgbPlanar(rgba, W, H, rgb);
-        FrameConvert.RgbPlanarToRgba(rgb, W, H, back);
+        FrameConvert.RgbPlanarToRgba(ToBytes(rgb), W, H, back);
 
         for (int i = 0; i < W * H; i++)
         {
@@ -95,22 +129,5 @@ public sealed class FrameConvertTests
             Assert.Equal(rgba[i * 4 + 2], back[i * 4 + 2]);
             Assert.Equal(255, back[i * 4 + 3]);
         }
-    }
-
-    [Fact]
-    public void Rgb_output_is_clamped_to_bytes()
-    {
-        // Planes: R = 1.7 (above range), G = -0.3 (below range), B = 0.5.
-        var rgb = new float[3 * 2 * 2];
-        Array.Fill(rgb, 1.7f, 0, 4);
-        Array.Fill(rgb, -0.3f, 4, 4);
-        Array.Fill(rgb, 0.5f, 8, 4);
-        var rgba = new byte[2 * 2 * 4];
-
-        FrameConvert.RgbPlanarToRgba(rgb, 2, 2, rgba);
-
-        Assert.Equal(255, rgba[0]);
-        Assert.Equal(0, rgba[1]);
-        Assert.Equal(128, rgba[2]);
     }
 }

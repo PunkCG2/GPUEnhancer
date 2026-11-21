@@ -3,16 +3,21 @@ using Microsoft.ML.OnnxRuntime.Tensors;
 
 namespace RtxEnhancer.Engine;
 
-/// Generative super-resolution (realesr-general-x4v3) through ONNX Runtime with DirectML. The model always enlarges
-/// 4x; another requested size is reduced with an area average. The result is an IVsr, so the pipelines use it the
-/// same way as the native VSR.
+/// Generative super-resolution (realesr-general-x4v3) through ONNX Runtime with DirectML. The network always
+/// enlarges 4x. There are two model files (made by tools\make_onnx_fast.py): one gives the 4x picture, the other
+/// averages it to 2x on the GPU. Both compute in half precision and give bytes, which is about twice as fast as the
+/// float model: most of a frame's time was the copy of the 4x float picture from the GPU. A size that is neither is
+/// reduced from the smallest of the two that covers it, with an area average. The result is an IVsr, so the
+/// pipelines use it the same way as the native VSR.
 public static class GenerativeUpscaler
 {
     public const int Factor = 4;
     public const int MaxInputSide = 2048;
     public const string ModelFolderName = "models";
-    public const string ModelFileName = "real_esrgan_general_x4v3.onnx";
-    public const string ModelDataFileName = "real_esrgan_general_x4v3.data";
+    /// The model whose result is 4 times the input.
+    public const string ModelFileName = "real_esrgan_general_x4v3_fp16.onnx";
+    /// The same model followed by a 2x2 average: its result is 2 times the input.
+    public const string Model2xFileName = "real_esrgan_general_x4v3_fp16_2x.onnx";
 
     /// Largest output side for this method: the 4x result of the largest allowed input.
     public const int MaxOutputSide = 8192;
@@ -20,6 +25,10 @@ public static class GenerativeUpscaler
     // One session per model file for the whole process. Opening it costs about 0.4 s and it is shared by all jobs.
     // Sessions are never disposed: they live until the process ends.
     private static readonly object CacheLock = new();
+    // DirectML crashes when two threads run the same session at once (the engine tests showed an access violation).
+    // Every run of every model is serialised: the GPU is the limit, so nothing is lost. Each upscaler's own buffers
+    // need no lock.
+    private static readonly object RunLock = new();
     private static readonly Dictionary<string, LoadedModel> Models = new(StringComparer.OrdinalIgnoreCase);
 
     /// <AppContext.BaseDirectory>\models: where the application keeps the model.
@@ -51,13 +60,18 @@ public static class GenerativeUpscaler
         if (!IsAvailable(modelDirectory, out string reason))
             throw new EngineException(reason);
 
-        LoadedModel model = LoadModel(modelDirectory);
-        return new Upscaler(model, inWidth, inHeight, outWidth, outHeight, format, colorSpace);
+        int factor = ModelFactor(inWidth, inHeight, outWidth, outHeight);
+        LoadedModel model = LoadModel(modelDirectory, factor == 2 ? Model2xFileName : ModelFileName);
+        return new Upscaler(model, factor, inWidth, inHeight, outWidth, outHeight, format, colorSpace);
     }
 
-    private static LoadedModel LoadModel(string modelDirectory)
+    /// Factor of the model used for these sizes: 2 when the 2x result covers the requested size, otherwise 4.
+    internal static int ModelFactor(int inWidth, int inHeight, int outWidth, int outHeight) =>
+        outWidth <= 2 * inWidth && outHeight <= 2 * inHeight ? 2 : Factor;
+
+    private static LoadedModel LoadModel(string modelDirectory, string fileName)
     {
-        string path = Path.GetFullPath(Path.Combine(modelDirectory, ModelFileName));
+        string path = Path.GetFullPath(Path.Combine(modelDirectory, fileName));
         lock (CacheLock)
         {
             if (Models.TryGetValue(path, out LoadedModel? cached))
@@ -74,7 +88,7 @@ public static class GenerativeUpscaler
                 options.AppendExecutionProvider_DML(0);
 
                 var session = new InferenceSession(path, options);
-                var loaded = new LoadedModel(session, session.InputMetadata.Keys.Single(), new object());
+                var loaded = new LoadedModel(session, session.InputMetadata.Keys.Single());
                 Models[path] = loaded;
                 return loaded;
             }
@@ -87,25 +101,25 @@ public static class GenerativeUpscaler
         }
     }
 
-    // RunLock: DirectML crashes when two threads run the same session at once (the engine tests showed an access
-    // violation), so the runs of one model are serialised. Each upscaler's own buffers need no lock.
-    private sealed record LoadedModel(InferenceSession Session, string InputName, object RunLock);
+    private sealed record LoadedModel(InferenceSession Session, string InputName);
 
     /// One upscaler for fixed sizes. It owns its buffers and is used by one thread at a time; the session is shared.
     private sealed class Upscaler : IVsr
     {
         private readonly LoadedModel _model;
         private readonly int _inWidth, _inHeight, _outWidth, _outHeight;
+        private readonly int _modelWidth, _modelHeight;   // size of the model's result
         private readonly PixelFormat _format;
         private readonly ColorSpace _colorSpace;
         private readonly bool _exact;                  // the model output already has the requested size
         private readonly float[] _input;               // planar RGB of the frame, 0..1
         private readonly DenseTensor<float> _tensor;   // views _input
         private readonly AreaResampler.Weights? _horizontal, _vertical;
-        private readonly float[]? _temp, _resampled;
+        private readonly float[]? _temp;
+        private readonly byte[]? _resampled;
         private bool _disposed;
 
-        public Upscaler(LoadedModel model, int inWidth, int inHeight, int outWidth, int outHeight,
+        public Upscaler(LoadedModel model, int factor, int inWidth, int inHeight, int outWidth, int outHeight,
             PixelFormat format, ColorSpace colorSpace)
         {
             _model = model;
@@ -113,20 +127,22 @@ public static class GenerativeUpscaler
             _inHeight = inHeight;
             _outWidth = outWidth;
             _outHeight = outHeight;
+            _modelWidth = factor * inWidth;
+            _modelHeight = factor * inHeight;
             _format = format;
             _colorSpace = colorSpace;
-            _exact = outWidth == Factor * inWidth && outHeight == Factor * inHeight;
+            _exact = outWidth == _modelWidth && outHeight == _modelHeight;
 
             _input = new float[3 * inWidth * inHeight];
             _tensor = new DenseTensor<float>(_input, [1, 3, inHeight, inWidth]);
 
             if (!_exact)
             {
-                // Weights are computed once here; the model's 4x planes are reduced with them for every frame.
-                _horizontal = AreaResampler.Create(Factor * inWidth, outWidth);
-                _vertical = AreaResampler.Create(Factor * inHeight, outHeight);
-                _temp = new float[Factor * inHeight * outWidth];
-                _resampled = new float[3 * outWidth * outHeight];
+                // Weights are computed once here; the model's planes are reduced with them for every frame.
+                _horizontal = AreaResampler.Create(_modelWidth, outWidth);
+                _vertical = AreaResampler.Create(_modelHeight, outHeight);
+                _temp = new float[_modelHeight * outWidth];
+                _resampled = new byte[3 * outWidth * outHeight];
             }
         }
 
@@ -146,26 +162,26 @@ public static class GenerativeUpscaler
             try
             {
                 // The result stays alive until the end of this block: its buffer is read below.
-                lock (_model.RunLock)
+                lock (RunLock)
                 {
                     using var results = _model.Session.Run([NamedOnnxValue.CreateFromTensor(_model.InputName, _tensor)]);
-                    // The runtime already gives a dense tensor: converting it again would copy the whole 4x frame.
-                    Tensor<float> tensor = results[0].AsTensor<float>();
-                    DenseTensor<float> dense = tensor as DenseTensor<float> ?? tensor.ToDenseTensor();
-                    if (dense.Dimensions.Length != 4 || dense.Dimensions[2] != Factor * _inHeight || dense.Dimensions[3] != Factor * _inWidth)
+                    // The runtime already gives a dense tensor: converting it again would copy the whole frame.
+                    Tensor<byte> tensor = results[0].AsTensor<byte>();
+                    DenseTensor<byte> dense = tensor as DenseTensor<byte> ?? tensor.ToDenseTensor();
+                    if (dense.Dimensions.Length != 4 || dense.Dimensions[1] != 3 || dense.Dimensions[2] != _modelHeight
+                        || dense.Dimensions[3] != _modelWidth)
                         throw EngineException.WithDetail("Err_GenerativeFailed",
                             $"Dimensiones de salida inesperadas: {string.Join("x", dense.Dimensions.ToArray())}", " ");
 
-                    ReadOnlySpan<float> planar = dense.Buffer.Span;
+                    ReadOnlySpan<byte> planar = dense.Buffer.Span;
                     if (!_exact)
                     {
                         // The resampler works on one plane: R, G and B are reduced one after another.
-                        int srcPlane = Factor * _inWidth * Factor * _inHeight, dstPlane = _outWidth * _outHeight;
+                        int srcPlane = _modelWidth * _modelHeight, dstPlane = _outWidth * _outHeight;
                         for (int p = 0; p < 3; p++)
                         {
-                            AreaResampler.Resample(planar.Slice(p * srcPlane, srcPlane), Factor * _inWidth,
-                                Factor * _inHeight, _horizontal!, _vertical!, _temp!,
-                                _resampled!.AsSpan(p * dstPlane, dstPlane));
+                            AreaResampler.Resample(planar.Slice(p * srcPlane, srcPlane), _modelWidth, _modelHeight,
+                                _horizontal!, _vertical!, _temp!, _resampled!.AsSpan(p * dstPlane, dstPlane));
                         }
                         planar = _resampled!;
                     }

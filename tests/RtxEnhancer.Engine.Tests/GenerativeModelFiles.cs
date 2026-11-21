@@ -5,7 +5,7 @@ internal static class GenerativeModelFiles
 {
     private static readonly Lazy<string> Prepared = new(FindPrepared);
 
-    /// Folder with real_esrgan_general_x4v3.onnx and its .data file. Throws when the repository has no model.
+    /// Folder with the two model files (see tools\make_onnx_fast.py). Throws when the repository has no model.
     public static string PreparedDirectory => Prepared.Value;
 
     private static string FindPrepared()

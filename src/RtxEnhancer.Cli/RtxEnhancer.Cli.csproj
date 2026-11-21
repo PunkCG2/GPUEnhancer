@@ -44,12 +44,12 @@
   <!-- Generative model, in models\ next to rtxenh.exe, with the file names the engine expects. A missing model does
        not fail the build; 'rtxenh info' then reports the generative method as not available. -->
   <ItemGroup>
-    <Content Include="$(MSBuildThisFileDirectory)..\..\third_party\realesrgan_model\prepared\real_esrgan_general_x4v3.onnx"
-             Link="models\real_esrgan_general_x4v3.onnx" CopyToOutputDirectory="PreserveNewest"
-             Condition="Exists('$(MSBuildThisFileDirectory)..\..\third_party\realesrgan_model\prepared\real_esrgan_general_x4v3.onnx')" />
-    <Content Include="$(MSBuildThisFileDirectory)..\..\third_party\realesrgan_model\prepared\real_esrgan_general_x4v3.data"
-             Link="models\real_esrgan_general_x4v3.data" CopyToOutputDirectory="PreserveNewest"
-             Condition="Exists('$(MSBuildThisFileDirectory)..\..\third_party\realesrgan_model\prepared\real_esrgan_general_x4v3.data')" />
+    <Content Include="$(MSBuildThisFileDirectory)..\..\third_party\realesrgan_model\prepared\real_esrgan_general_x4v3_fp16.onnx"
+             Link="models\real_esrgan_general_x4v3_fp16.onnx" CopyToOutputDirectory="PreserveNewest"
+             Condition="Exists('$(MSBuildThisFileDirectory)..\..\third_party\realesrgan_model\prepared\real_esrgan_general_x4v3_fp16.onnx')" />
+    <Content Include="$(MSBuildThisFileDirectory)..\..\third_party\realesrgan_model\prepared\real_esrgan_general_x4v3_fp16_2x.onnx"
+             Link="models\real_esrgan_general_x4v3_fp16_2x.onnx" CopyToOutputDirectory="PreserveNewest"
+             Condition="Exists('$(MSBuildThisFileDirectory)..\..\third_party\realesrgan_model\prepared\real_esrgan_general_x4v3_fp16_2x.onnx')" />
   </ItemGroup>
 
 </Project>

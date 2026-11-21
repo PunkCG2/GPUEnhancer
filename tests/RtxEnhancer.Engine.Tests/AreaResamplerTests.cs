@@ -6,9 +6,9 @@ namespace RtxEnhancer.Engine.Tests;
 public sealed class AreaResamplerTests
 {
     // Resamples one plane: horizontal weights for the width, vertical weights for the height.
-    private static float[] Resample(float[] src, int srcW, int srcH, int dstW, int dstH)
+    private static byte[] Resample(byte[] src, int srcW, int srcH, int dstW, int dstH)
     {
-        var dst = new float[dstW * dstH];
+        var dst = new byte[dstW * dstH];
         var temp = new float[srcH * dstW];
         AreaResampler.Resample(src, srcW, srcH,
             AreaResampler.Create(srcW, dstW), AreaResampler.Create(srcH, dstH), temp, dst);
@@ -18,52 +18,65 @@ public sealed class AreaResamplerTests
     [Fact]
     public void Identity_at_same_size()
     {
-        var random = new Random(7);
-        float[] src = Enumerable.Range(0, 5 * 4).Select(_ => (float)random.NextDouble()).ToArray();
+        var src = new byte[5 * 4];
+        new Random(7).NextBytes(src);
 
-        float[] dst = Resample(src, 5, 4, 5, 4);
+        byte[] dst = Resample(src, 5, 4, 5, 4);
 
-        for (int i = 0; i < src.Length; i++)
-            Assert.Equal(src[i], dst[i], 6);
+        Assert.Equal(src, dst);
     }
 
     [Fact]
     public void Exact_2_to_1_is_the_mean_of_each_2x2_block()
     {
-        float[] src = [0, 1, 2, 3,
-                       4, 5, 6, 7];
+        byte[] src = [0, 10, 20, 30,
+                      40, 50, 60, 70];
 
-        float[] dst = Resample(src, 4, 2, 2, 1);
+        byte[] dst = Resample(src, 4, 2, 2, 1);
 
-        Assert.Equal(2.5f, dst[0], 5);   // mean of 0, 1, 4, 5
-        Assert.Equal(4.5f, dst[1], 5);   // mean of 2, 3, 6, 7
+        Assert.Equal(25, dst[0]);   // mean of 0, 10, 40, 50
+        Assert.Equal(45, dst[1]);   // mean of 20, 30, 60, 70
     }
 
     [Fact]
     public void Exact_4_to_1_is_the_mean_of_four_columns()
     {
-        // Every row holds 0..7 across; the four rows are identical.
-        var src = new float[8 * 4];
+        // Every row holds 0, 10, .. 70 across; the four rows are identical.
+        var src = new byte[8 * 4];
         for (int y = 0; y < 4; y++)
             for (int x = 0; x < 8; x++)
-                src[y * 8 + x] = x;
+                src[y * 8 + x] = (byte)(x * 10);
 
-        float[] dst = Resample(src, 8, 4, 2, 1);
+        byte[] dst = Resample(src, 8, 4, 2, 1);
 
-        Assert.Equal(1.5f, dst[0], 5);   // mean of 0..3
-        Assert.Equal(5.5f, dst[1], 5);   // mean of 4..7
+        Assert.Equal(15, dst[0]);   // mean of 0..30
+        Assert.Equal(55, dst[1]);   // mean of 40..70
     }
 
     [Fact]
-    public void Constant_stays_constant_at_non_integer_ratio()
+    public void A_mean_is_rounded_to_the_nearest_byte()
     {
-        float[] src = Enumerable.Repeat(0.37f, 7 * 5).ToArray();
+        byte[] src = [0, 1, 1, 1,     // mean 0.75 -> 1
+                      0, 0, 0, 1];    // mean 0.25 -> 0
 
-        float[] dst = Resample(src, 7, 5, 3, 2);
+        byte[] dst = Resample(src, 4, 2, 1, 2);
+
+        Assert.Equal(1, dst[0]);
+        Assert.Equal(0, dst[1]);
+    }
+
+    [Theory]
+    [InlineData(0)]
+    [InlineData(94)]
+    [InlineData(255)]
+    public void Constant_stays_constant_at_non_integer_ratio(byte value)
+    {
+        byte[] src = Enumerable.Repeat(value, 7 * 5).ToArray();
+
+        byte[] dst = Resample(src, 7, 5, 3, 2);
 
         Assert.Equal(3 * 2, dst.Length);
-        foreach (float v in dst)
-            Assert.Equal(0.37f, v, 6);
+        Assert.All(dst, v => Assert.Equal(value, v));
     }
 
     [Fact]

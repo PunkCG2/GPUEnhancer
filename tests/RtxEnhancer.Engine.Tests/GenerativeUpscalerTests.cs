@@ -79,7 +79,7 @@ public sealed class GenerativeUpscalerTests : IDisposable
     {
         Assert.True(GenerativeUpscaler.IsAvailable(Model, out string reason), reason);
         Assert.True(File.Exists(Path.Combine(Model, GenerativeUpscaler.ModelFileName)));
-        Assert.True(File.Exists(Path.Combine(Model, GenerativeUpscaler.ModelDataFileName)));
+        Assert.True(File.Exists(Path.Combine(Model, GenerativeUpscaler.Model2xFileName)));
     }
 
     [Fact]
@@ -96,11 +96,11 @@ public sealed class GenerativeUpscalerTests : IDisposable
     [Fact]
     public void Damaged_model_throws_then_is_reported_unavailable()
     {
-        // The real .data file and an .onnx that is not a model: the session cannot be created.
+        // The real 2x model and a 4x file that is not a model: the session of the 4x model cannot be created.
         string damaged = Path.Combine(_emptyFolder, "damaged");
         Directory.CreateDirectory(damaged);
-        File.Copy(Path.Combine(Model, GenerativeUpscaler.ModelDataFileName),
-            Path.Combine(damaged, GenerativeUpscaler.ModelDataFileName));
+        File.Copy(Path.Combine(Model, GenerativeUpscaler.Model2xFileName),
+            Path.Combine(damaged, GenerativeUpscaler.Model2xFileName));
         var junk = new byte[10];
         Random.Shared.NextBytes(junk);
         File.WriteAllBytes(Path.Combine(damaged, GenerativeUpscaler.ModelFileName), junk);
@@ -144,6 +144,43 @@ public sealed class GenerativeUpscalerTests : IDisposable
 
         Assert.Equal(outW * outH * 4, output.Length);
         Assert.True(RedSpread(output) > 50, $"red spread {RedSpread(output)}");
+    }
+
+    [Theory]
+    [InlineData(128, 96, 2)]    // exactly 2x
+    [InlineData(96, 72, 2)]     // 1.5x: reduced from 2x
+    [InlineData(64, 48, 2)]     // 1x
+    [InlineData(130, 96, 4)]    // one side beyond 2x
+    [InlineData(128, 98, 4)]
+    [InlineData(192, 144, 4)]   // 3x: reduced from 4x
+    [InlineData(256, 192, 4)]   // exactly 4x
+    public void The_2x_model_is_used_when_its_result_covers_the_requested_size(int outW, int outH, int factor)
+    {
+        Assert.Equal(factor, GenerativeUpscaler.ModelFactor(64, 48, outW, outH));
+    }
+
+    [Fact]
+    public void The_2x_result_is_the_2x2_mean_of_the_4x_result()
+    {
+        byte[] input = RampRgba(64, 48);
+        byte[] four = Run(Model, 64, 48, 256, 192, PixelFormat.Rgba8, input);
+        byte[] two = Run(Model, 64, 48, 128, 96, PixelFormat.Rgba8, input);
+
+        // The 2x model averages before it clips and rounds; the 4x bytes are already clipped and rounded. Where no
+        // sample of a block is at a limit (so nothing was clipped) the two are up to 1 apart; 2 is allowed.
+        int worst = 0, compared = 0;
+        for (int y = 0; y < 96; y++)
+            for (int x = 0; x < 128; x++)
+                for (int c = 0; c < 3; c++)
+                {
+                    int a = (y * 2 * 256 + x * 2) * 4 + c;
+                    int[] block = [four[a], four[a + 4], four[a + 256 * 4], four[a + 256 * 4 + 4]];
+                    if (block.Any(v => v is 0 or 255)) continue;
+                    compared++;
+                    worst = Math.Max(worst, Math.Abs((block.Sum() + 2) / 4 - two[(y * 128 + x) * 4 + c]));
+                }
+        Assert.True(compared > 128 * 96, $"only {compared} samples compared");
+        Assert.True(worst <= 2, $"worst difference {worst}");
     }
 
     [Fact]
