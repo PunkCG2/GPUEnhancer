@@ -172,15 +172,7 @@ public sealed class FrucLaneInterpolator : IFrameInterpolator
             return false;
         }
 
-        var psi = new ProcessStartInfo(worker.ExePath)
-        {
-            UseShellExecute = false,
-            RedirectStandardInput = true,
-            RedirectStandardOutput = true,
-            RedirectStandardError = true,
-            CreateNoWindow = true,
-        };
-        foreach (string a in worker.Arguments) psi.ArgumentList.Add(a);
+        ProcessStartInfo psi = PipedProcess.StartInfo(worker.ExePath, worker.Arguments);
         psi.ArgumentList.Add("--probe");
 
         try
@@ -353,15 +345,7 @@ public sealed class FrucLaneInterpolator : IFrameInterpolator
     // with the others. A process started after Abort is killed at once.
     private void LaunchLane(WorkerCommand worker, Action<int>? onProcessStarted)
     {
-        var psi = new ProcessStartInfo(worker.ExePath)
-        {
-            UseShellExecute = false,
-            RedirectStandardInput = true,
-            RedirectStandardOutput = true,
-            RedirectStandardError = true,
-            CreateNoWindow = true,
-        };
-        foreach (string a in worker.Arguments) psi.ArgumentList.Add(a);
+        ProcessStartInfo psi = PipedProcess.StartInfo(worker.ExePath, worker.Arguments);
 
         var stderr = new FfmpegRunner.StderrTail(StderrLines);
         var process = new Process { StartInfo = psi };

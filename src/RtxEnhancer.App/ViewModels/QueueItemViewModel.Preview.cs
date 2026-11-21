@@ -1,0 +1,219 @@
+using System.Globalization;
+using System.IO;
+using System.Windows.Input;
+using RtxEnhancer.App.Logic;
+using RtxEnhancer.App.Services;
+
+namespace RtxEnhancer.App.ViewModels;
+
+// The preview of one row: what the panel binds to, and how a preview is started, cancelled and stored.
+public sealed partial class QueueItemViewModel
+{
+    // ---------- Preview ----------
+
+    public double DurationSeconds => _media?.Duration.TotalSeconds ?? 0;
+
+    public double CursorSeconds
+    {
+        get => _cursorSeconds;
+        set
+        {
+            lock (_host.Gate)
+            {
+                double max = Math.Max(0, DurationSeconds);
+                double clamped = Math.Clamp(value, 0, max);
+                if (clamped == _cursorSeconds)
+                {
+                    return;
+                }
+                _cursorSeconds = clamped;
+                if (IsVideo)
+                {
+                    InvalidatePreview();
+                }
+                Refresh();
+            }
+        }
+    }
+
+    public string CursorText
+    {
+        get
+        {
+            if (!IsVideo)
+            {
+                return string.Empty;
+            }
+            return $"{FormatClock(TimeSpan.FromSeconds(Math.Floor(_cursorSeconds)))} / {FormatClock(_media!.Duration)}";
+        }
+    }
+
+    public string PreviewLimitText
+    {
+        get
+        {
+            if (!IsVideo)
+            {
+                return string.Empty;
+            }
+            double seconds = Math.Min(DefaultPreviewSeconds, MaxPreviewFraction * DurationSeconds);
+            return L.Format("Preview_Limit", seconds, (int)Math.Round(MaxPreviewFraction * 100));
+        }
+    }
+
+    public ICommand GeneratePreviewCommand { get; }
+
+    public bool IsPreviewBusy => _isPreviewBusy;
+
+    public PreviewResult? Preview => _preview;
+
+    // Why a preview cannot be generated now, or null. Shown next to the preview button.
+    public string? PreviewBlockReason
+    {
+        get
+        {
+            lock (_host.Gate)
+            {
+                return PreviewBlockReasonNow();
+            }
+        }
+    }
+
+    public string? PreviewErrorText => _previewErrorText;
+
+    public double DividerPosition
+    {
+        get => _dividerPosition;
+        set => SetProperty(ref _dividerPosition, Math.Clamp(value, 0, 1));
+    }
+
+    // ---------- Preview (caller holds the gate) ----------
+
+    // Cancels whatever preview is running and bumps the generation, so that its late result is ignored.
+    private void CancelPreview()
+    {
+        _previewCts?.Cancel();
+        _previewCts = null;
+        _previewGeneration++;
+        SetProperty(ref _isPreviewBusy, false, nameof(IsPreviewBusy));
+    }
+
+    private void CancelDebounce()
+    {
+        _debounceCts?.Cancel();
+        _debounceCts = null;
+    }
+
+    private void InvalidatePreview()
+    {
+        CancelDebounce();
+        CancelPreview();
+        SetPreview(null);
+        if (_selected && IsImage)
+        {
+            ScheduleImagePreview();
+        }
+    }
+
+    private void ScheduleImagePreview()
+    {
+        CancelDebounce();
+        if (_stopped || !_selected || !IsImage || PreviewBlockReasonNow() is not null)
+        {
+            return;
+        }
+        var cts = new CancellationTokenSource();
+        _debounceCts = cts;
+        _host.Track(DebouncedPreviewAsync(cts.Token));
+    }
+
+    private async Task DebouncedPreviewAsync(CancellationToken token)
+    {
+        try
+        {
+            await Task.Delay(_host.PreviewDebounce, token).ConfigureAwait(false);
+        }
+        catch (OperationCanceledException)
+        {
+            return;
+        }
+        await StartPreviewAsync(token).ConfigureAwait(false);
+    }
+
+    private Task StartPreviewAsync(CancellationToken? debounceToken)
+    {
+        JobRequest request;
+        CancellationToken token;
+        long generation;
+        TimeSpan cursor;
+
+        lock (_host.Gate)
+        {
+            if (debounceToken is { IsCancellationRequested: true } || PreviewBlockReasonNow() is not null)
+            {
+                return Task.CompletedTask;
+            }
+            CancelPreview();
+            var cts = new CancellationTokenSource();
+            _previewCts = cts;
+            token = cts.Token;
+            generation = _previewGeneration;
+            _previewErrorText = null;
+            request = BuildRequest(CurrentScaleChoice()!, string.Empty);
+            cursor = IsVideo ? TimeSpan.FromSeconds(_cursorSeconds) : TimeSpan.Zero;
+            SetProperty(ref _isPreviewBusy, true, nameof(IsPreviewBusy));
+        }
+
+        var task = RunPreviewAsync(request, cursor, token, generation);
+        lock (_host.Gate)
+        {
+            _host.Track(task);
+        }
+        return task;
+    }
+
+    private async Task RunPreviewAsync(JobRequest request, TimeSpan cursor, CancellationToken token, long generation)
+    {
+        try
+        {
+            var result = await _host.Service.PreviewAsync(request, cursor, token).ConfigureAwait(false);
+            lock (_host.Gate)
+            {
+                // Only the newest request of this row may publish, and only while the row is still in its state.
+                if (generation == _previewGeneration && !token.IsCancellationRequested && !_stopped)
+                {
+                    SetPreview(result);
+                }
+            }
+        }
+        catch (OperationCanceledException)
+        {
+            // Superseded, deselected or disposed: nothing to publish.
+        }
+        catch (Exception ex)
+        {
+            lock (_host.Gate)
+            {
+                if (generation == _previewGeneration && !token.IsCancellationRequested && !_stopped)
+                {
+                    SetProperty(ref _previewErrorText, ex.Message, nameof(PreviewErrorText));
+                }
+            }
+        }
+        finally
+        {
+            lock (_host.Gate)
+            {
+                if (generation == _previewGeneration)
+                {
+                    SetProperty(ref _isPreviewBusy, false, nameof(IsPreviewBusy));
+                }
+            }
+        }
+    }
+
+    private void SetPreview(PreviewResult? value)
+    {
+        SetProperty(ref _preview, value, nameof(Preview));
+    }
+}

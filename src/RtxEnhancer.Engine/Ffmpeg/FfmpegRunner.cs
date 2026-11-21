@@ -18,15 +18,7 @@ internal static class FfmpegRunner
     {
         cancel.ThrowIfCancellationRequested();
 
-        var psi = new ProcessStartInfo(exePath)
-        {
-            UseShellExecute = false,
-            RedirectStandardInput = true,
-            RedirectStandardOutput = true,
-            RedirectStandardError = true,
-            CreateNoWindow = true,
-        };
-        foreach (string a in arguments) psi.ArgumentList.Add(a);
+        ProcessStartInfo psi = PipedProcess.StartInfo(exePath, arguments);
 
         using var process = new Process { StartInfo = psi };
         var stderr = new StderrTail(StderrLinesToKeep);

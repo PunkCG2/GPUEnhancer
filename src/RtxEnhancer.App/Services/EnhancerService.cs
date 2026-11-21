@@ -450,7 +450,7 @@ public sealed class EnhancerService : IEnhancerService
         }
         using var both = CancellationTokenSource.CreateLinkedTokenSource(token);
         string size = string.Create(CultureInfo.InvariantCulture, $"{width}:{height}");
-        Task originalTask = Task.Run(() => RunFfmpeg(["-ss", Seconds(start), "-t", Seconds(length), "-i", media.Path,
+        Task originalTask = Task.Run(() => Engine.FfmpegTool.Run(["-ss", Seconds(start), "-t", Seconds(length), "-i", media.Path,
             "-map", "0:v:0", "-an", "-vf", "scale=" + size + ":flags=lanczos", "-c:v", "h264_nvenc", "-preset", "p5",
             "-pix_fmt", "yuv420p", "-movflags", "+faststart", original], both.Token));
         try
@@ -714,56 +714,6 @@ public sealed class EnhancerService : IEnhancerService
         if (_disposed)
         {
             throw new OperationCanceledException(_localizer["Err_Closing"]);
-        }
-    }
-
-    // Runs ffmpeg with the given arguments. Killed when cancelled; a non-zero exit is a ServiceException with the last stderr line.
-    private void RunFfmpeg(IReadOnlyList<string> arguments, CancellationToken cancel)
-    {
-        cancel.ThrowIfCancellationRequested();
-        var psi = new ProcessStartInfo(Engine.FfmpegLocator.Find("ffmpeg.exe"))
-        {
-            UseShellExecute = false,
-            RedirectStandardOutput = true,
-            RedirectStandardError = true,
-            CreateNoWindow = true,
-        };
-        psi.ArgumentList.Add("-v");
-        psi.ArgumentList.Add("error");
-        psi.ArgumentList.Add("-y");
-        foreach (string argument in arguments)
-        {
-            psi.ArgumentList.Add(argument);
-        }
-
-        using var process = Process.Start(psi) ?? throw new ServiceException(_localizer["Err_FfmpegNotStarted"]);
-        Task<string> stderr = process.StandardError.ReadToEndAsync();
-        Task drain = process.StandardOutput.BaseStream.CopyToAsync(Stream.Null);
-
-        using var kill = cancel.Register(() =>
-        {
-            try
-            {
-                if (!process.HasExited)
-                {
-                    process.Kill(entireProcessTree: true);
-                }
-            }
-            catch (InvalidOperationException)
-            {
-                // Already exited.
-            }
-        });
-        process.WaitForExit();
-        drain.GetAwaiter().GetResult();
-        string errors = stderr.GetAwaiter().GetResult();
-
-        cancel.ThrowIfCancellationRequested();
-        if (process.ExitCode != 0)
-        {
-            string last = errors.Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries).LastOrDefault()
-                          ?? _localizer["Err_NoDetails"];
-            throw new ServiceException(_localizer.Format("Err_FfmpegFailed", last));
         }
     }
 

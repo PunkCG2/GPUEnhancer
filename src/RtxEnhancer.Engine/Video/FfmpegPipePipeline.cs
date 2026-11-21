@@ -419,15 +419,7 @@ public sealed class FfmpegPipePipeline(ICore core) : IVideoPipeline
 
     private static Process Launch(string exe, IReadOnlyList<string> args, FfmpegRunner.StderrTail tail, bool drainStdout)
     {
-        var psi = new ProcessStartInfo(exe)
-        {
-            UseShellExecute = false,
-            RedirectStandardInput = true,
-            RedirectStandardOutput = true,
-            RedirectStandardError = true,
-            CreateNoWindow = true,
-        };
-        foreach (string a in args) psi.ArgumentList.Add(a);
+        ProcessStartInfo psi = PipedProcess.StartInfo(exe, args);
 
         var process = new Process { StartInfo = psi };
         process.ErrorDataReceived += (_, e) => tail.Add(e.Data);

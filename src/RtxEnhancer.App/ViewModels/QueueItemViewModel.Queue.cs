@@ -1,0 +1,292 @@
+using System.Globalization;
+using System.IO;
+using System.Windows.Input;
+using RtxEnhancer.App.Logic;
+using RtxEnhancer.App.Services;
+
+namespace RtxEnhancer.App.ViewModels;
+
+// What the queue does to one row: probe result, selection, run, result, removal. The caller holds the gate.
+public sealed partial class QueueItemViewModel
+{
+    // ---------- Queue operations (caller holds the gate) ----------
+
+    // Probes the file. The row becomes Queued (media known, options set) or Unsupported (with the reason).
+    private async Task ProbeAsync()
+    {
+        MediaInfo? info = null;
+        string? error = null;
+        string? detail = null;
+        try
+        {
+            info = await _host.Service.ProbeAsync(_inputPath, CancellationToken.None).ConfigureAwait(false);
+        }
+        catch (Exception ex)
+        {
+            error = ex.Message;
+            detail = (ex as ServiceException)?.TechnicalDetail;
+        }
+
+        lock (_host.Gate)
+        {
+            if (info is not null)
+            {
+                ApplyMedia(info);
+            }
+            else
+            {
+                _state = QueueItemState.Unsupported;
+                SetError(error, detail, "Msg_NotSupported");
+                Refresh();
+            }
+        }
+    }
+
+    // Caller holds the gate. The error is either the service's raw text, or the app's text under a key.
+    private void SetError(string? raw, string? detail, string fallbackKey)
+    {
+        _errorText = raw;
+        _errorKey = raw is null ? fallbackKey : null;
+        _errorDetail = raw is null ? null : detail;
+    }
+
+    // Caller holds the gate.
+    private void ClearError()
+    {
+        _errorText = null;
+        _errorKey = null;
+        _errorDetail = null;
+    }
+
+    // Caller holds the gate.
+    private string? CurrentErrorText() => _errorKey is not null ? L[_errorKey] : _errorText;
+
+    // Caller holds the gate.
+    internal void RefreshState() => Refresh();
+
+    // Caller holds the gate. Starts the automatic preview of the selected image when it has none: a preview asked
+    // for while the GPU was still being detected was blocked, and nothing else asks again.
+    internal void ResumeImagePreview()
+    {
+        if (_selected && IsImage && _preview is null)
+        {
+            ScheduleImagePreview();
+        }
+    }
+
+    // Caller holds the gate. The language changed: every text of the row is read again, and the options are relabelled.
+    internal void RefreshLanguage()
+    {
+        foreach (var option in ScaleOptions)
+        {
+            option.RelabelAll();
+        }
+        foreach (var option in FpsOptions)
+        {
+            option.RelabelAll();
+        }
+        foreach (var option in QualityOptions)
+        {
+            option.RelabelAll();
+        }
+        foreach (var option in CodecOptions)
+        {
+            option.RelabelAll();
+        }
+        foreach (var option in FormatOptions)
+        {
+            option.RelabelAll();
+        }
+        Refresh();
+    }
+
+    // Caller holds the gate. Selection drives the automatic image preview and clears the adaptation notice.
+    internal void SetSelected(bool selected)
+    {
+        if (_selected == selected)
+        {
+            return;
+        }
+        _selected = selected;
+        if (selected)
+        {
+            _adjustedNotice = false;
+            OnPropertyChanged(nameof(AdjustedNotice));
+            if (IsImage && _preview is null)
+            {
+                ScheduleImagePreview();
+            }
+        }
+        else
+        {
+            // The preview of a row that is no longer selected is not generated any more, but it is kept.
+            CancelDebounce();
+            CancelPreview();
+        }
+    }
+
+    // Caller holds the gate. The row leaves the queue or the queue is disposed: nothing of it may publish again.
+    internal void Stop()
+    {
+        _stopped = true;
+        _selected = false;
+        CancelDebounce();
+        CancelPreview();
+    }
+
+    // Caller holds the gate. Copies the options of the source row, adapting what is not allowed here
+    // (in this order: FPS, "Sin escalar" with Original FPS, scale, H.264). Returns true when anything was adapted.
+    internal bool ApplySettingsFrom(QueueItemViewModel source)
+    {
+        bool video = IsVideo;
+        _selectedScale = ScaleOptions.Single(o => o.Value == source._selectedScale.Value);
+        _exactWidthText = source._exactWidthText;
+        _exactHeightText = source._exactHeightText;
+        _selectedQuality = QualityOptions.Single(o => o.Value == source._selectedQuality.Value);
+        _compression = source._compression;
+        if (video)
+        {
+            _selectedFps = FpsOptions.Single(o => o.Value == source._selectedFps.Value);
+            _selectedCodec = CodecOptions.Single(o => o.Value == source._selectedCodec.Value);
+        }
+        else
+        {
+            _selectedFormat = FormatOptions.Single(o => o.Value == source._selectedFormat.Value);
+        }
+        bool wantsH264 = video && source._selectedCodec.Value == CodecChoice.H264;
+
+        bool adapted = false;
+        Refresh();
+
+        // 1. FPS that the source of this row already reaches: Original.
+        if (video && _selectedFps.Value is not null && !_selectedFps.IsEnabled)
+        {
+            _selectedFps = _fpsOriginal;
+            adapted = true;
+            Refresh();
+        }
+
+        // 2. "Sin escalar" needs added frames: with Original FPS it becomes 2x.
+        if (_selectedScale.Value.Kind == ScaleKind.None && _selectedFps.Value is null)
+        {
+            _selectedScale = _scale2x;
+            adapted = true;
+            Refresh();
+        }
+
+        // 3. Factor or exact size not allowed here: the largest allowed factor.
+        if (_selectedScale.Value.Kind != ScaleKind.None && (!_selectedScale.IsEnabled || _outputSizeIsError))
+        {
+            OptionViewModel<ScaleChoice>? fallback = new[] { 4.0, 3.0, 2.0, 1.5, 1.0 }
+                .Select(f => ScaleOptions.Single(o => o.Value.Kind == ScaleKind.Factor && o.Value.Factor == f))
+                .FirstOrDefault(o => o.IsEnabled);
+            if (fallback is not null)
+            {
+                _selectedScale = fallback;
+                adapted = true;
+                Refresh();
+            }
+        }
+
+        // 4. H.264 not allowed for the output size: HEVC (Refresh has already switched it).
+        if (wantsH264 && _selectedCodec.Value == CodecChoice.Hevc)
+        {
+            adapted = true;
+        }
+
+        _adjustedNotice = adapted;
+        Refresh();
+        return adapted;
+    }
+
+    // Caller holds the gate. Starts this row: the planned output path is fixed here.
+    internal JobRequest StartProcessing(string outputPath)
+    {
+        if (_state != QueueItemState.Queued || _media is null)
+        {
+            throw new InvalidOperationException(L["Err_RowNotQueued"]);
+        }
+        if (CurrentScaleChoice() is not { } scale)
+        {
+            throw new InvalidOperationException(L["Msg_ExactInvalid"]);
+        }
+        _state = QueueItemState.Processing;
+        _progressFraction = 0;
+        _progressKnown = false;
+        ClearError();
+        _serviceNotices = Array.Empty<string>();
+        _repeatWarning = false;
+        var request = BuildRequest(scale, outputPath);
+        Refresh();
+        return request;
+    }
+
+    // Caller holds the gate.
+    internal void ReportProgress(ProgressInfo info)
+    {
+        if (_state != QueueItemState.Processing)
+        {
+            return;
+        }
+        _progressKnown = true;
+        double fraction = info.Total > 0 ? (double)info.Done / info.Total : 0;
+        SetProperty(ref _progressFraction, fraction, nameof(ProgressFraction));
+        OnPropertyChanged(nameof(StateText));
+    }
+
+    // Caller holds the gate.
+    internal void CompleteProcessing(ProcessResult result)
+    {
+        _state = QueueItemState.Done;
+        _resultPath = result.OutputPath;
+        _serviceNotices = result.Notices.ToArray();
+        _repeatWarning = RepeatWarning(result);
+        _progressFraction = 0;
+        _progressKnown = false;
+        Refresh();
+    }
+
+    // Caller holds the gate.
+    internal void FailProcessing(string? message, string? detail = null)
+    {
+        _state = QueueItemState.Failed;
+        SetError(message, detail, "Err_Unknown");
+        _progressFraction = 0;
+        _progressKnown = false;
+        Refresh();
+    }
+
+    // Caller holds the gate.
+    internal void CancelProcessing()
+    {
+        _state = QueueItemState.Cancelled;
+        _progressFraction = 0;
+        _progressKnown = false;
+        Refresh();
+    }
+
+    // Caller holds the gate. Stops the previews of the row before a run, which is the only consumer of the GPU.
+    internal void CancelPreviewForRun()
+    {
+        CancelDebounce();
+        CancelPreview();
+    }
+
+    // Caller holds the gate.
+    internal MediaKind Kind => _media!.Kind;
+
+    // Caller holds the gate.
+    internal bool OptionsValid => OptionsBlockReason() is null;
+
+    // Caller holds the gate.
+    internal string RemainingClock(ProgressInfo info)
+    {
+        double fps = info.FramesPerSecond;
+        if (double.IsNaN(fps) || double.IsInfinity(fps) || fps <= 0)
+        {
+            return L["Preview_UnknownClock"];
+        }
+        double seconds = Math.Max(0, info.Total - info.Done) / fps;
+        return FormatClock(TimeSpan.FromSeconds(Math.Floor(seconds)));
+    }
+}

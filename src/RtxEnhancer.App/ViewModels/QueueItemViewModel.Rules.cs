@@ -1,0 +1,535 @@
+using System.Globalization;
+using System.IO;
+using System.Windows.Input;
+using RtxEnhancer.App.Logic;
+using RtxEnhancer.App.Services;
+
+namespace RtxEnhancer.App.ViewModels;
+
+// The rules behind the options of one row: which choices exist, the output size, the suggested name and what blocks a run. The caller holds the gate.
+public sealed partial class QueueItemViewModel
+{
+    // ---------- Internals (caller holds the gate) ----------
+
+    private void ApplyMedia(MediaInfo info)
+    {
+        _media = info;
+        _state = QueueItemState.Queued;
+        ClearError();
+        _selectedScale = _scale2x;
+        _selectedQuality = _qualityDefault;
+        _selectedFps = _fpsOriginal;
+        _selectedCodec = _codecHevc;
+        _selectedFormat = _formatSame;
+        _compression = DefaultCompression;
+        _exactWidthText = info.Width.ToString(CultureInfo.InvariantCulture);
+        _exactHeightText = info.Height.ToString(CultureInfo.InvariantCulture);
+        _cursorSeconds = 0;
+        _outputName = string.Empty;
+        _outputNameEdited = false;
+        SetPreview(null);
+        Refresh();
+        if (_selected && IsImage)
+        {
+            ScheduleImagePreview();
+        }
+    }
+
+    // Called after any option change. Recomputes everything that depends on the options.
+    private void OptionChanged(bool affectsPreview)
+    {
+        Refresh();
+        if (affectsPreview)
+        {
+            InvalidatePreview();
+        }
+    }
+
+    // Recomputes option states, the output size, the suggested name and the commands.
+    private void Refresh()
+    {
+        if (_media is null)
+        {
+            HideOptions();
+        }
+        else
+        {
+            RefreshScaleOptions();
+            RefreshFpsOptions();
+            RefreshSize();
+            RefreshCodecOptions();
+            RefreshFormatOptions();
+        }
+        RefreshSuggestedName();
+        OnAllPropertiesChanged();
+        // Through the captured context, like PropertyChanged: buttons react on the thread that raises it.
+        Dispatch(() =>
+        {
+            _previewCommand.RaiseCanExecuteChanged();
+            _resetNameCommand.RaiseCanExecuteChanged();
+            _presetCommand.RaiseCanExecuteChanged();
+            _requeueCommand.RaiseCanExecuteChanged();
+        });
+    }
+
+    private void HideOptions()
+    {
+        foreach (var option in ScaleOptions)
+        {
+            option.Update(false, null, visible: false);
+        }
+        foreach (var option in FpsOptions)
+        {
+            option.Update(false, null, visible: false);
+        }
+        foreach (var option in CodecOptions)
+        {
+            option.Update(false, null, visible: false);
+        }
+        foreach (var option in FormatOptions)
+        {
+            option.Update(false, null, visible: false);
+        }
+    }
+
+    private string? VsrBlock()
+    {
+        if (_host.StartupError is not null)
+        {
+            return _host.StartupError;
+        }
+        if (_host.Startup is null)
+        {
+            return L["Header_Starting"];
+        }
+        return _host.Startup.VsrAvailable ? null : _host.Startup.VsrReason ?? L["Msg_VsrUnavailable"];
+    }
+
+    private string? FrucBlock()
+    {
+        if (_host.StartupError is not null)
+        {
+            return _host.StartupError;
+        }
+        if (_host.Startup is null)
+        {
+            return L["Header_Starting"];
+        }
+        return _host.Startup.FrucAvailable ? null : _host.Startup.FrucReason ?? L["Msg_FrucUnavailable"];
+    }
+
+    private void RefreshScaleOptions()
+    {
+        string? vsrBlock = VsrBlock();
+        bool video = IsVideo;
+        foreach (var option in ScaleOptions)
+        {
+            switch (option.Value.Kind)
+            {
+                case ScaleKind.Factor:
+                    if (vsrBlock is not null)
+                    {
+                        option.Update(false, vsrBlock, visible: true);
+                    }
+                    else
+                    {
+                        try
+                        {
+                            _host.Service.ComputeSize(_media!, option.Value);
+                            option.Update(true, null, visible: true);
+                        }
+                        catch (ServiceException ex)
+                        {
+                            option.Update(false, ex.Message, visible: true);
+                        }
+                    }
+                    break;
+
+                case ScaleKind.Exact:
+                    option.Update(vsrBlock is null, vsrBlock, visible: true);
+                    break;
+
+                case ScaleKind.None:
+                    bool needsFps = _selectedFps.Value is null;
+                    option.Update(!needsFps, needsFps ? L["Msg_NoUpscaleNeedsFps"] : null, visible: video);
+                    break;
+            }
+        }
+    }
+
+    private void RefreshFpsOptions()
+    {
+        bool video = IsVideo;
+        string? frucBlock = FrucBlock();
+        _fpsOriginal.Update(true, null, visible: video);
+        foreach (var option in FpsOptions)
+        {
+            if (option.Value is not int target)
+            {
+                continue;
+            }
+            bool enabled = true;
+            string? reason = null;
+            if (frucBlock is not null)
+            {
+                enabled = false;
+                reason = frucBlock;
+            }
+            else if (_media is { Kind: MediaKind.Video } media)
+            {
+                try
+                {
+                    _host.Service.DescribeTargetFps(media, target);
+                }
+                catch (ServiceException ex)
+                {
+                    enabled = false;
+                    reason = ex.Message;
+                }
+            }
+            option.Update(enabled, reason, visible: video);
+        }
+    }
+
+    private void RefreshSize()
+    {
+        _size = null;
+        _outputSizeIsError = false;
+        _outputSizeText = string.Empty;
+        if (_media is null)
+        {
+            return;
+        }
+
+        if (!_selectedScale.IsEnabled)
+        {
+            _outputSizeText = _selectedScale.DisabledReason ?? L["Msg_ExactInvalid"];
+            _outputSizeIsError = true;
+            return;
+        }
+
+        var scale = CurrentScaleChoice();
+        if (scale is null)
+        {
+            _outputSizeText = L["Msg_ExactInvalid"];
+            _outputSizeIsError = true;
+            return;
+        }
+
+        try
+        {
+            var size = _host.Service.ComputeSize(_media, scale);
+            _size = size;
+            _outputSizeText = L.Format("Settings_OutputSize", size.Width, size.Height);
+        }
+        catch (ServiceException ex)
+        {
+            _outputSizeText = ex.Message;
+            _outputSizeIsError = true;
+        }
+    }
+
+    private void RefreshCodecOptions()
+    {
+        bool video = IsVideo;
+        string? block = null;
+        if (_size is { } size && (size.Width > H264MaxSide || size.Height > H264MaxSide))
+        {
+            block = L["Msg_H264TooBig"];
+        }
+        _codecH264.Update(block is null, block, visible: video);
+        _codecHevc.Update(true, null, visible: video);
+        if (!_codecH264.IsEnabled && ReferenceEquals(_selectedCodec, _codecH264))
+        {
+            _selectedCodec = _codecHevc;
+        }
+    }
+
+    private void RefreshFormatOptions()
+    {
+        foreach (var option in FormatOptions)
+        {
+            option.Update(true, null, visible: IsImage);
+        }
+    }
+
+    // The name follows the options until the user edits it. A name that cannot be suggested keeps the last one.
+    private void RefreshSuggestedName()
+    {
+        if (_outputNameEdited || _media is null)
+        {
+            return;
+        }
+        string? suggestion = SuggestName();
+        if (suggestion is not null && suggestion != _outputName)
+        {
+            _outputName = suggestion;
+        }
+    }
+
+    private string? SuggestName()
+    {
+        var scale = CurrentScaleChoice();
+        if (_media is null || scale is null)
+        {
+            return null;
+        }
+        try
+        {
+            return _host.Service.SuggestOutputName(BuildRequest(scale, string.Empty));
+        }
+        catch (ServiceException)
+        {
+            return null;
+        }
+    }
+
+    private ScaleChoice? CurrentScaleChoice()
+    {
+        if (_selectedScale.Value.Kind != ScaleKind.Exact)
+        {
+            return _selectedScale.Value;
+        }
+        if (!TryParsePositive(_exactWidthText, out int width) || !TryParsePositive(_exactHeightText, out int height))
+        {
+            return null;
+        }
+        return new ScaleChoice(ScaleKind.Exact, 1, width, height);
+    }
+
+    // Why an action on the options cannot be done now, or null.
+    private string? OptionsBlockReason()
+    {
+        if (!_selectedScale.IsEnabled)
+        {
+            return _selectedScale.DisabledReason ?? L["Msg_ExactInvalid"];
+        }
+        if (_outputSizeIsError)
+        {
+            return _outputSizeText;
+        }
+        if (_selectedFps.Value is null && _selectedScale.Value.Kind == ScaleKind.None)
+        {
+            return L["Msg_NoUpscaleNeedsFps"];
+        }
+        if (IsVideo && !_selectedFps.IsEnabled)
+        {
+            return _selectedFps.DisabledReason ?? L["Msg_NoUpscaleNeedsFps"];
+        }
+        if (!_selectedCodec.IsEnabled)
+        {
+            return _selectedCodec.DisabledReason ?? L["Msg_H264TooBig"];
+        }
+        return null;
+    }
+
+    // Why this row cannot be processed as configured, or null. A row without media gives its state reason.
+    private string? ValidationReason()
+    {
+        if (_state == QueueItemState.Probing)
+        {
+            return L["Msg_Analyzing"];
+        }
+        if (_media is null)
+        {
+            return CurrentErrorText() ?? L["Msg_NotSupported"];
+        }
+        if (OptionsBlockReason() is { } optionsReason)
+        {
+            return optionsReason;
+        }
+        return NameProblem(_outputName);
+    }
+
+    private string? NameProblem(string name)
+    {
+        if (string.IsNullOrWhiteSpace(name))
+        {
+            return L["Msg_OutputNameEmpty"];
+        }
+        return name.IndexOfAny(ForbiddenNameChars) >= 0 ? L["Msg_OutputNameInvalid"] : null;
+    }
+
+    private string? PreviewBlockReasonNow()
+    {
+        if (_stopped || _host.Disposed)
+        {
+            return L["Msg_Busy"];
+        }
+        if (_host.StartupError is not null)
+        {
+            return L.Format("Msg_NotReady", _host.StartupError);
+        }
+        if (_host.Startup is null)
+        {
+            return L["Header_Starting"];
+        }
+        if (_host.Busy)
+        {
+            return L["Msg_PreviewBlockedByRun"];
+        }
+        if (_media is null)
+        {
+            return CurrentErrorText() ?? L["Msg_Analyzing"];
+        }
+        return OptionsBlockReason();
+    }
+
+    private bool CanGeneratePreview
+    {
+        get
+        {
+            lock (_host.Gate)
+            {
+                return IsVideo && PreviewBlockReasonNow() is null;
+            }
+        }
+    }
+
+    private bool CanResetOutputName
+    {
+        get
+        {
+            lock (_host.Gate)
+            {
+                return _outputNameEdited && IsEditable;
+            }
+        }
+    }
+
+    private bool CanApplyPreset
+    {
+        get
+        {
+            lock (_host.Gate)
+            {
+                return IsEditable && _media is not null;
+            }
+        }
+    }
+
+    private bool CanRequeue
+    {
+        get
+        {
+            lock (_host.Gate)
+            {
+                return _state is QueueItemState.Done or QueueItemState.Failed or QueueItemState.Cancelled;
+            }
+        }
+    }
+
+    private JobRequest BuildRequest(ScaleChoice scale, string outputPath) =>
+        new(
+            _media!,
+            outputPath,
+            scale,
+            _selectedQuality.Value,
+            _selectedFormat.Value,
+            _compression,
+            _selectedCodec.Value,
+            IsVideo ? _selectedFps.Value : null,
+            Overwrite: false);
+
+    private ImageFormatChoice EffectiveImageFormat()
+    {
+        if (_selectedFormat.Value != ImageFormatChoice.Same)
+        {
+            return _selectedFormat.Value;
+        }
+        return (_media?.FormatName ?? string.Empty).ToUpperInvariant() switch
+        {
+            "JPG" or "JPEG" => ImageFormatChoice.Jpg,
+            "WEBP" => ImageFormatChoice.WebP,
+            _ => ImageFormatChoice.Png,
+        };
+    }
+
+    private string ComputeSummary()
+    {
+        if (_media is null)
+        {
+            return string.Empty;
+        }
+        var parts = new List<string>();
+        switch (_selectedScale.Value.Kind)
+        {
+            case ScaleKind.Factor:
+                parts.Add(L.Format("Option_Factor", _selectedScale.Value.Factor));
+                break;
+            case ScaleKind.Exact:
+                if (CurrentScaleChoice() is { } exact)
+                {
+                    parts.Add(L.Format("Option_Size", exact.Width, exact.Height));
+                }
+                break;
+        }
+        if (IsVideo && _selectedFps.Value is int fps)
+        {
+            parts.Add(L.Format("Option_FpsValue", fps));
+        }
+        if (parts.Count == 0)
+        {
+            parts.Add(L["Option_NoScale"]);
+        }
+        return string.Join(L["Queue_Separator"], parts);
+    }
+
+    private void ApplyPreset(string? name)
+    {
+        var (width, height) = name switch
+        {
+            "1080p" => (1920, 1080),
+            "1440p" => (2560, 1440),
+            "4K" => (3840, 2160),
+            _ => (0, 0),
+        };
+        if (width == 0)
+        {
+            return;
+        }
+        lock (_host.Gate)
+        {
+            if (!IsEditable)
+            {
+                return;
+            }
+            _selectedScale = _scaleExact;
+            // The box is filled as given: the service fits the result inside it, keeping the aspect ratio.
+            _exactWidthText = width.ToString(CultureInfo.InvariantCulture);
+            _exactHeightText = height.ToString(CultureInfo.InvariantCulture);
+            OptionChanged(affectsPreview: true);
+        }
+    }
+
+    private void ResetOutputName()
+    {
+        lock (_host.Gate)
+        {
+            _outputNameEdited = false;
+            Refresh();
+        }
+    }
+
+    private void Requeue()
+    {
+        lock (_host.Gate)
+        {
+            if (!CanRequeueNow())
+            {
+                return;
+            }
+            _state = QueueItemState.Queued;
+            ClearError();
+            _resultPath = null;
+            _serviceNotices = Array.Empty<string>();
+            _repeatWarning = false;
+            _progressFraction = 0;
+            _progressKnown = false;
+            Refresh();
+        }
+    }
+
+    private bool CanRequeueNow() =>
+        _state is QueueItemState.Done or QueueItemState.Failed or QueueItemState.Cancelled;
+}
