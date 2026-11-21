@@ -2,6 +2,7 @@ using System.Windows;
 using System.Windows.Controls;
 using Microsoft.Win32;
 using RtxEnhancer.App.Localization;
+using RtxEnhancer.App.Logic;
 using RtxEnhancer.App.ViewModels;
 
 namespace RtxEnhancer.App.Controls;
@@ -9,9 +10,27 @@ namespace RtxEnhancer.App.Controls;
 // The run controls, the batch folder and the batch progress. The DataContext is the QueueViewModel.
 public partial class FooterBar : UserControl
 {
+    public static readonly DependencyProperty ModeProperty = DependencyProperty.Register(
+        nameof(Mode), typeof(LayoutMode), typeof(FooterBar), new PropertyMetadata(LayoutMode.Landscape));
+
     public FooterBar()
     {
         InitializeComponent();
+    }
+
+    // The layout of the window: it decides on which side the run button and "Aplicar a todos" go.
+    public LayoutMode Mode
+    {
+        get => (LayoutMode)GetValue(ModeProperty);
+        set => SetValue(ModeProperty, value);
+    }
+
+    private void RecentFolder_SelectionChanged(object sender, SelectionChangedEventArgs e)
+    {
+        if (DataContext is QueueViewModel queue && e.AddedItems.Count == 1 && e.AddedItems[0] is string folder)
+        {
+            queue.BatchFolder = folder;
+        }
     }
 
     private void Browse_Click(object sender, RoutedEventArgs e)

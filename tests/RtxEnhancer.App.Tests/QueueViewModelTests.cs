@@ -929,6 +929,27 @@ public sealed class QueueViewModelTests
     }
 
     [Fact]
+    public async Task Run_remembers_its_batch_folder_first_and_saves_it()
+    {
+        var fake = Samples.NewFake();
+        var settings = new FakeSettingsStore(new AppSettings(Batch, false, null, [@"D:\antes", Batch + @"\"]));
+        await using var queue = Harness.Create(fake, settings: settings);
+        await queue.InitializeAsync();
+        Assert.Equal(new[] { @"D:\antes", Batch + @"\" }, queue.RecentBatchFolders);
+
+        await queue.AddAsync(new[] { Samples.Photo });
+        queue.ProcessCommand.Execute(null);
+        await Wait.UntilAsync(() => fake.ProcessCalls.Count == 1, "proceso");
+
+        // The folder of the run goes first; its older spelling with a trailing separator is not kept twice.
+        Assert.Equal(new[] { Batch, @"D:\antes" }, queue.RecentBatchFolders);
+        Assert.Equal(new[] { Batch, @"D:\antes" }, settings.Current.RecentBatchFolders);
+
+        fake.ProcessCalls[0].Complete(new ProcessResult(@"C:\x\out\Img\foto_2x.png", 3840, 2160, TimeSpan.Zero, 0, 0, []));
+        await Wait.UntilAsync(() => !queue.IsBusy, "fin del lote");
+    }
+
+    [Fact]
     public async Task Dispose_cancels()
     {
         var fake = Samples.NewFake();

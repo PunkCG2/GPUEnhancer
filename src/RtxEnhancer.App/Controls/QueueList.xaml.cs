@@ -26,7 +26,8 @@ public partial class QueueList : System.Windows.Controls.UserControl
         set => SetValue(ModeProperty, value);
     }
 
-    private void Add_Click(object sender, RoutedEventArgs e)
+    // Opens the file dialog and adds what the user picks. Called by the "Añadir…" button of the window header.
+    public void ShowAddDialog()
     {
         if (DataContext is not QueueViewModel queue)
         {

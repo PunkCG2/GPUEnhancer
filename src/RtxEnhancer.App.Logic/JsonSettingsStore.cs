@@ -7,7 +7,8 @@ namespace RtxEnhancer.App.Logic;
 public sealed record StoredSettings(
     [property: JsonPropertyName("batchFolder")] string? BatchFolder,
     [property: JsonPropertyName("openFolderWhenDone")] bool OpenFolderWhenDone,
-    [property: JsonPropertyName("language")] string? Language = null);
+    [property: JsonPropertyName("language")] string? Language = null,
+    [property: JsonPropertyName("recentBatchFolders")] IReadOnlyList<string>? RecentBatchFolders = null);
 
 /// <summary>JSON settings file. Missing or damaged data yields defaults; saves are atomic.</summary>
 public sealed class JsonSettingsStore
@@ -15,6 +16,7 @@ public sealed class JsonSettingsStore
     private const string BatchFolderProperty = "batchFolder";
     private const string OpenFolderWhenDoneProperty = "openFolderWhenDone";
     private const string LanguageProperty = "language";
+    private const string RecentBatchFoldersProperty = "recentBatchFolders";
 
     private static readonly JsonSerializerOptions WriteOptions = new() { WriteIndented = true };
 
@@ -72,7 +74,23 @@ public sealed class JsonSettingsStore
                 language = parsed is { } known ? LanguageDetector.Code(known) : null;
             }
 
-            return new StoredSettings(batchFolder, openFolderWhenDone, language);
+            // Absent or not a list: null. Entries that are not text are skipped; the list is cut at the maximum.
+            IReadOnlyList<string>? recent = null;
+            if (root.TryGetProperty(RecentBatchFoldersProperty, out JsonElement recentElement)
+                && recentElement.ValueKind == JsonValueKind.Array)
+            {
+                var folders = new List<string>();
+                foreach (JsonElement entry in recentElement.EnumerateArray())
+                {
+                    if (entry.ValueKind == JsonValueKind.String && entry.GetString() is { Length: > 0 } text)
+                    {
+                        folders.Add(text);
+                    }
+                }
+                recent = RecentFolders.Add(folders, null);
+            }
+
+            return new StoredSettings(batchFolder, openFolderWhenDone, language, recent);
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or JsonException
                                        or ArgumentException or NotSupportedException)

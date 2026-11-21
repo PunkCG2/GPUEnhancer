@@ -17,9 +17,7 @@ public partial class MainWindow : Window
     private const double LandscapeSettingsWidth = 340;
     private const double UltrawideQueueWidth = 340;
     private const double UltrawideSettingsWidth = 620;
-    private const double PortraitQueueHeight = 84;          // the strip of file cards
-    private const double PortraitQueueButtonsHeight = 40;   // the Add / Remove buttons above the strip
-    private const double PortraitQueueRowHeight = PortraitQueueHeight + PortraitQueueButtonsHeight;
+    private const double PortraitQueueRowHeight = 84;       // the strip of file cards (its buttons are in the header)
     private const double PortraitPreviewMinHeight = 220;    // the picture itself
     private const double PortraitPreviewControlsHeight = 140; // timeline, preview button and file line under it
     private const double PortraitPreviewRowMinHeight = PortraitPreviewMinHeight + PortraitPreviewControlsHeight;
@@ -111,6 +109,7 @@ public partial class MainWindow : Window
 
         QueuePanel.Mode = mode;
         SettingsPanel.Mode = mode;
+        FooterPanel.Mode = mode;
         UpdateSettingsHeight();
     }
 
@@ -151,6 +150,8 @@ public partial class MainWindow : Window
         Grid.SetRowSpan(element, 1);
         Grid.SetColumnSpan(element, columnSpan);
     }
+
+    private void Add_Click(object sender, RoutedEventArgs e) => QueuePanel.ShowAddDialog();
 
     // ---------- Drag and drop: files and folders, anywhere in the window ----------
 

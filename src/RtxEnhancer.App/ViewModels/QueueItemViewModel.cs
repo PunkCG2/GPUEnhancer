@@ -181,6 +181,14 @@ public sealed partial class QueueItemViewModel : ObservableObject
 
     public bool IsVideo => _media?.Kind == MediaKind.Video;
 
+    // Icon of the row (Segoe Fluent Icons): a video camera, a picture, or a blank page while the kind is not known.
+    public string KindGlyph => _media?.Kind switch
+    {
+        MediaKind.Video => "\uE714",
+        MediaKind.Image => "\uEB9F",
+        _ => "\uE7C3",
+    };
+
     public QueueItemState State
     {
         get

@@ -11,8 +11,9 @@
     <!-- The four blocks (queue, preview, settings, footer) are created once. MainWindow.Place only moves them
          between the three layouts: rows and columns change, the controls do not. -->
     <Grid x:Name="RootGrid" Margin="16,10,16,12" SizeChanged="RootGrid_SizeChanged">
-        <!-- Header: name, detected hardware and a startup error -->
-        <Grid x:Name="HeaderBar" Margin="0,0,0,8">
+        <!-- Header: the queue buttons, the detected hardware, the language and a startup error. The window title
+             already names the program, so there is no title here. -->
+        <Grid x:Name="HeaderBar" Margin="0,0,0,6">
             <Grid.ColumnDefinitions>
                 <ColumnDefinition Width="Auto"/>
                 <ColumnDefinition Width="*"/>
@@ -22,10 +23,15 @@
                 <RowDefinition Height="Auto"/>
                 <RowDefinition Height="Auto"/>
             </Grid.RowDefinitions>
-            <TextBlock Grid.Column="0" Text="{Binding Path=[Header_AppName], Mode=OneWay, Source={x:Static loc:Loc.Source}}" Style="{StaticResource TitleTextBlockStyle}" VerticalAlignment="Center"/>
+            <StackPanel Grid.Column="0" Orientation="Horizontal" VerticalAlignment="Center">
+                <Button Content="{Binding Path=[Queue_Add], Mode=OneWay, Source={x:Static loc:Loc.Source}}" Padding="12,4" Margin="0,0,6,0" Click="Add_Click"/>
+                <Button Content="{Binding Path=[Queue_Remove], Mode=OneWay, Source={x:Static loc:Loc.Source}}" Padding="12,4" Margin="0,0,6,0" Command="{Binding RemoveSelectedCommand}"/>
+                <Button Content="{Binding Path=[Queue_RemoveFinished], Mode=OneWay, Source={x:Static loc:Loc.Source}}" Padding="12,4" Command="{Binding RemoveFinishedCommand}"
+                        ToolTip="{Binding Path=[Queue_RemoveFinishedTip], Mode=OneWay, Source={x:Static loc:Loc.Source}}"/>
+            </StackPanel>
             <!-- The detected hardware takes the space left and is trimmed in a narrow window; the full text is its tooltip. -->
             <TextBlock Grid.Column="1" VerticalAlignment="Center" HorizontalAlignment="Right" Text="{Binding GpuStatusText}"
-                       Style="{StaticResource Secondary}" Margin="16,0,12,0" TextTrimming="CharacterEllipsis"
+                       Style="{StaticResource Secondary}" Margin="16,0,12,0" TextTrimming="CharacterEllipsis" TextWrapping="NoWrap"
                        ToolTip="{Binding GpuStatusText}"/>
             <ComboBox Grid.Column="2" ItemsSource="{Binding Languages}" SelectedItem="{Binding SelectedLanguage, Mode=TwoWay}"
                       DisplayMemberPath="NativeName" MinWidth="150" VerticalAlignment="Center"

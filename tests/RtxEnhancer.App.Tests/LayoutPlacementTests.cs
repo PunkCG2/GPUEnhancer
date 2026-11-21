@@ -61,7 +61,7 @@ public sealed class LayoutPlacementTests
             Assert.Single(window.Board.ColumnDefinitions);
             Assert.Equal(5, window.Board.RowDefinitions.Count);
             // 84 px strip of file cards plus 40 px for the Add / Remove buttons above it.
-            Assert.Equal(124, window.Board.RowDefinitions[1].Height.Value);
+            Assert.Equal(84, window.Board.RowDefinitions[1].Height.Value);
             PreviewPanel preview = Panel<PreviewPanel>(window);
             int row = Grid.GetRow(preview);
             Assert.Equal(2, row);

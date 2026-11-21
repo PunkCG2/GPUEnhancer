@@ -8,7 +8,14 @@
     <UserControl.Resources>
         <!-- Landscape: name, then summary and state, then the progress bar of the row in progress. -->
         <DataTemplate x:Key="RowTwoLines" DataType="{x:Type vm:QueueItemViewModel}">
-            <StackPanel Margin="2,4">
+            <Grid Margin="2,4">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="Auto"/>
+                    <ColumnDefinition Width="*"/>
+                </Grid.ColumnDefinitions>
+                <!-- Kind of file: video or image. -->
+                <TextBlock Text="{Binding KindGlyph}" FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets" FontSize="18" VerticalAlignment="Top" Margin="0,3,8,0" Opacity="0.8"/>
+                <StackPanel Grid.Column="1">
                 <TextBlock Text="{Binding DisplayName}" FontWeight="SemiBold" TextTrimming="CharacterEllipsis"/>
                 <TextBlock Style="{StaticResource Secondary}" TextTrimming="CharacterEllipsis">
                     <Run Text="{Binding SummaryText, Mode=OneWay}"/>
@@ -24,29 +31,35 @@
                            Visibility="{Binding ErrorDetail, Converter={StaticResource TextToVisibility}}"/>
                 <TextBlock Text="{Binding Path=[Queue_AdjustedNotice], Mode=OneWay, Source={x:Static loc:Loc.Source}}" Style="{StaticResource Secondary}"
                            Visibility="{Binding AdjustedNotice, Converter={StaticResource BoolToVisibility}}"/>
-            </StackPanel>
+                </StackPanel>
+            </Grid>
         </DataTemplate>
 
         <!-- Ultrawide: name and summary on one line, state on the right. -->
         <DataTemplate x:Key="RowOneLine" DataType="{x:Type vm:QueueItemViewModel}">
             <Grid Margin="2,4">
                 <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="Auto"/>
                     <ColumnDefinition Width="*"/>
                     <ColumnDefinition Width="Auto"/>
                 </Grid.ColumnDefinitions>
-                <TextBlock TextTrimming="CharacterEllipsis">
+                <TextBlock Text="{Binding KindGlyph}" FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets" FontSize="16" VerticalAlignment="Center" Margin="0,0,8,0" Opacity="0.8"/>
+                <TextBlock Grid.Column="1" TextTrimming="CharacterEllipsis">
                     <Run Text="{Binding DisplayName, Mode=OneWay}" FontWeight="SemiBold"/>
                     <Run Text="{Binding Path=[Queue_Separator], Mode=OneWay, Source={x:Static loc:Loc.Source}}" Foreground="{DynamicResource TextFillColorSecondaryBrush}"/>
                     <Run Text="{Binding SummaryText, Mode=OneWay}" Foreground="{DynamicResource TextFillColorSecondaryBrush}"/>
                 </TextBlock>
-                <TextBlock Grid.Column="1" Text="{Binding StateText}" Margin="8,0,0,0"/>
+                <TextBlock Grid.Column="2" Text="{Binding StateText}" Margin="8,0,0,0"/>
             </Grid>
         </DataTemplate>
 
         <!-- Portrait strip: name and state, one card per row. -->
         <DataTemplate x:Key="RowStrip" DataType="{x:Type vm:QueueItemViewModel}">
             <StackPanel Width="150" Margin="2,2">
-                <TextBlock Text="{Binding DisplayName}" FontWeight="SemiBold" TextTrimming="CharacterEllipsis"/>
+                <DockPanel>
+                    <TextBlock DockPanel.Dock="Left" Text="{Binding KindGlyph}" FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets" FontSize="15" VerticalAlignment="Center" Margin="0,0,8,0" Opacity="0.8"/>
+                    <TextBlock Text="{Binding DisplayName}" FontWeight="SemiBold" TextTrimming="CharacterEllipsis"/>
+                </DockPanel>
                 <TextBlock Style="{StaticResource Secondary}" Text="{Binding StateText}"/>
                 <ProgressBar Height="3" Minimum="0" Maximum="1" Value="{Binding ProgressFraction, Mode=OneWay}"
                              Visibility="{Binding State, Converter={StaticResource EnumListToVisibility}, ConverterParameter=Processing}"/>
@@ -62,19 +75,7 @@
     </UserControl.Resources>
 
     <Grid>
-        <Grid.RowDefinitions>
-            <RowDefinition Height="Auto"/>
-            <RowDefinition Height="*"/>
-        </Grid.RowDefinitions>
-
-        <WrapPanel Grid.Row="0" Margin="0,0,0,2">
-            <Button Content="{Binding Path=[Queue_Add], Mode=OneWay, Source={x:Static loc:Loc.Source}}" Padding="12,4" Margin="0,0,6,4" Click="Add_Click"/>
-            <Button Content="{Binding Path=[Queue_Remove], Mode=OneWay, Source={x:Static loc:Loc.Source}}" Padding="12,4" Margin="0,0,6,4" Command="{Binding RemoveSelectedCommand}"/>
-            <Button Content="{Binding Path=[Queue_RemoveFinished], Mode=OneWay, Source={x:Static loc:Loc.Source}}" Padding="12,4" Margin="0,0,6,4" Command="{Binding RemoveFinishedCommand}"
-                    ToolTip="{Binding Path=[Queue_RemoveFinishedTip], Mode=OneWay, Source={x:Static loc:Loc.Source}}"/>
-        </WrapPanel>
-
-        <ListBox Grid.Row="1" x:Name="Rows" ItemsSource="{Binding Items}" SelectedItem="{Binding Selected, Mode=TwoWay}"
+        <ListBox x:Name="Rows" ItemsSource="{Binding Items}" SelectedItem="{Binding Selected, Mode=TwoWay}"
                  Background="Transparent" BorderThickness="0"
                  ScrollViewer.HorizontalScrollBarVisibility="Auto" ScrollViewer.VerticalScrollBarVisibility="Auto">
             <ListBox.Style>

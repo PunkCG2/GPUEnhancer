@@ -31,6 +31,7 @@ public sealed class QueueViewModel : ObservableObject, IAsyncDisposable
     private QueueItemViewModel? _selected;
     private string _batchFolder;
     private string? _batchFolderError;
+    private IReadOnlyList<string> _recentBatchFolders;
     private bool _openFolderWhenDone;
     private bool _isBusy;
     private CancellationTokenSource? _processCts;
@@ -70,6 +71,7 @@ public sealed class QueueViewModel : ObservableObject, IAsyncDisposable
         _batchFolder = string.IsNullOrWhiteSpace(saved.BatchFolder) ? shell.DefaultBatchFolder : saved.BatchFolder;
         _openFolderWhenDone = saved.OpenFolderWhenDone;
         _batchFolderError = planner.ValidateBatchFolder(_batchFolder);
+        _recentBatchFolders = RecentFolders.Add(saved.RecentBatchFolders, null);
 
         _processCommand = new RelayCommand(_ => _ = StartProcess(), _ => CanProcess);
         _cancelCommand = new RelayCommand(_ => Cancel(), _ => IsBusy);
@@ -332,6 +334,18 @@ public sealed class QueueViewModel : ObservableObject, IAsyncDisposable
         }
     }
 
+    // The batch folders of the latest runs, most recent first: the choices of the batch folder box.
+    public IReadOnlyList<string> RecentBatchFolders
+    {
+        get
+        {
+            lock (_host.Gate)
+            {
+                return _recentBatchFolders;
+            }
+        }
+    }
+
     public string? BatchFolderError
     {
         get
@@ -551,6 +565,11 @@ public sealed class QueueViewModel : ObservableObject, IAsyncDisposable
             {
                 return Task.CompletedTask;
             }
+            // The folder of a run that starts is remembered.
+            _recentBatchFolders = RecentFolders.Add(_recentBatchFolders, _batchFolder);
+            OnPropertyChanged(nameof(RecentBatchFolders));
+            SaveSettings();
+
             var cts = new CancellationTokenSource();
             _processCts = cts;
             token = cts.Token;
@@ -915,7 +934,7 @@ public sealed class QueueViewModel : ObservableObject, IAsyncDisposable
     // Caller holds the gate. Settings written are the batch folder, "open when done" and the language stored.
     private void SaveSettings()
     {
-        _settings.Save(new AppSettings(_batchFolder, _openFolderWhenDone, _languageCode));
+        _settings.Save(new AppSettings(_batchFolder, _openFolderWhenDone, _languageCode, _recentBatchFolders));
     }
 
     // Caller holds the gate. Every row is refreshed, because the run changes what previews may do.

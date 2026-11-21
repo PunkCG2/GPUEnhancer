@@ -13,9 +13,6 @@
 
         <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
             <StackPanel>
-                <TextBlock Text="{Binding Path=[Settings_Title], Mode=OneWay, Source={x:Static loc:Loc.Source}}" FontWeight="SemiBold" FontSize="16"/>
-                <TextBlock Text="{Binding Selected.DisplayName}" Style="{StaticResource Secondary}" TextTrimming="CharacterEllipsis"
-                           Visibility="{Binding Selected, Converter={StaticResource NotNullToVisibility}}"/>
                 <TextBlock Text="{Binding Path=[Settings_NoSelectionHint], Mode=OneWay, Source={x:Static loc:Loc.Source}}" Style="{StaticResource Secondary}"
                            Visibility="{Binding Selected, Converter={StaticResource NotNullToVisibility}, ConverterParameter=invert}"/>
 
@@ -61,21 +58,17 @@
                             </ListBox.ItemsPanel>
                         </ListBox>
 
-                        <!-- Exact size: only with "Exacto" -->
-                        <StackPanel Visibility="{Binding Selected.IsExactScale, Converter={StaticResource BoolToVisibility}}">
-                            <StackPanel Orientation="Horizontal" Margin="0,8,0,0">
-                                <TextBox Width="90" Text="{Binding Selected.ExactWidthText, UpdateSourceTrigger=PropertyChanged}"
-                                         VerticalContentAlignment="Center" ToolTip="{Binding Path=[Settings_WidthTip], Mode=OneWay, Source={x:Static loc:Loc.Source}}"/>
-                                <TextBlock Text="{Binding Path=[Settings_Times], Mode=OneWay, Source={x:Static loc:Loc.Source}}" Margin="8,0" VerticalAlignment="Center"/>
-                                <TextBox Width="90" Text="{Binding Selected.ExactHeightText, UpdateSourceTrigger=PropertyChanged}"
-                                         VerticalContentAlignment="Center" ToolTip="{Binding Path=[Settings_HeightTip], Mode=OneWay, Source={x:Static loc:Loc.Source}}"/>
-                            </StackPanel>
-                            <WrapPanel Margin="0,6,0,0">
-                                <Button Content="{Binding Path=[Settings_Preset1080p], Mode=OneWay, Source={x:Static loc:Loc.Source}}" Margin="0,0,6,6" Padding="10,2" Command="{Binding Selected.PresetCommand}" CommandParameter="1080p"/>
-                                <Button Content="{Binding Path=[Settings_Preset1440p], Mode=OneWay, Source={x:Static loc:Loc.Source}}" Margin="0,0,6,6" Padding="10,2" Command="{Binding Selected.PresetCommand}" CommandParameter="1440p"/>
-                                <Button Content="{Binding Path=[Settings_Preset4K], Mode=OneWay, Source={x:Static loc:Loc.Source}}" Margin="0,0,6,6" Padding="10,2" Command="{Binding Selected.PresetCommand}" CommandParameter="4K"/>
-                            </WrapPanel>
-                        </StackPanel>
+                        <!-- Exact size: only with "Exacto". Inputs and presets share one line. -->
+                        <WrapPanel Margin="0,6,0,0" Visibility="{Binding Selected.IsExactScale, Converter={StaticResource BoolToVisibility}}">
+                            <TextBox Width="64" MinWidth="0" Padding="6,3" Margin="0,0,0,4" Text="{Binding Selected.ExactWidthText, UpdateSourceTrigger=PropertyChanged}"
+                                     VerticalContentAlignment="Center" ToolTip="{Binding Path=[Settings_WidthTip], Mode=OneWay, Source={x:Static loc:Loc.Source}}"/>
+                            <TextBlock Text="{Binding Path=[Settings_Times], Mode=OneWay, Source={x:Static loc:Loc.Source}}" Margin="6,0,6,4" VerticalAlignment="Center"/>
+                            <TextBox Width="64" MinWidth="0" Padding="6,3" Margin="0,0,10,4" Text="{Binding Selected.ExactHeightText, UpdateSourceTrigger=PropertyChanged}"
+                                     VerticalContentAlignment="Center" ToolTip="{Binding Path=[Settings_HeightTip], Mode=OneWay, Source={x:Static loc:Loc.Source}}"/>
+                            <Button Content="{Binding Path=[Settings_Preset1080p], Mode=OneWay, Source={x:Static loc:Loc.Source}}" Margin="0,0,4,4" Padding="7,2" FontSize="12" VerticalAlignment="Center" Command="{Binding Selected.PresetCommand}" CommandParameter="1080p"/>
+                            <Button Content="{Binding Path=[Settings_Preset1440p], Mode=OneWay, Source={x:Static loc:Loc.Source}}" Margin="0,0,4,4" Padding="7,2" FontSize="12" VerticalAlignment="Center" Command="{Binding Selected.PresetCommand}" CommandParameter="1440p"/>
+                            <Button Content="{Binding Path=[Settings_Preset4K], Mode=OneWay, Source={x:Static loc:Loc.Source}}" Margin="0,0,0,4" Padding="7,2" FontSize="12" VerticalAlignment="Center" Command="{Binding Selected.PresetCommand}" CommandParameter="4K"/>
+                        </WrapPanel>
 
                         <!-- The reason is shown in the error colour when the size cannot be used. -->
                         <TextBlock Text="{Binding Selected.OutputSizeText}" Margin="0,4,0,0" TextWrapping="Wrap">
@@ -90,9 +83,14 @@
                                 </Style>
                             </TextBlock.Style>
                         </TextBlock>
+
+                        <!-- Quality sits with the scale: both describe the upscaling. -->
+                        <TextBlock Text="{Binding Path=[Settings_Quality], Mode=OneWay, Source={x:Static loc:Loc.Source}}" Style="{StaticResource SectionTitle}"/>
+                        <ComboBox ItemsSource="{Binding Selected.QualityOptions}" SelectedItem="{Binding Selected.SelectedQuality, Mode=TwoWay}"
+                                  DisplayMemberPath="Label" IsEnabled="{Binding Selected.IsQualityEnabled, FallbackValue=False}"/>
                     </StackPanel>
 
-                    <!-- Quality, and the video or image options -->
+                    <!-- The video or image options -->
                     <StackPanel Margin="0,0,0,0">
                         <StackPanel.Style>
                             <Style TargetType="StackPanel">
@@ -108,9 +106,6 @@
                                 </Style.Triggers>
                             </Style>
                         </StackPanel.Style>
-                        <TextBlock Text="{Binding Path=[Settings_Quality], Mode=OneWay, Source={x:Static loc:Loc.Source}}" Style="{StaticResource SectionTitle}"/>
-                        <ComboBox ItemsSource="{Binding Selected.QualityOptions}" SelectedItem="{Binding Selected.SelectedQuality, Mode=TwoWay}"
-                                  DisplayMemberPath="Label" IsEnabled="{Binding Selected.IsQualityEnabled, FallbackValue=False}"/>
 
                         <StackPanel Visibility="{Binding Selected.IsVideo, Converter={StaticResource BoolToVisibility}}">
                             <TextBlock Text="{Binding Path=[Settings_Fps], Mode=OneWay, Source={x:Static loc:Loc.Source}}" Style="{StaticResource SectionTitle}"/>
@@ -158,7 +153,7 @@
                         </StackPanel>
                     </StackPanel>
 
-                    <!-- Output name, the row's adaptation and notices, and "Aplicar a todos" -->
+                    <!-- Output name, the adaptation of the row and its notices -->
                     <StackPanel>
                         <StackPanel.Style>
                             <Style TargetType="StackPanel">
@@ -198,8 +193,6 @@
                                 </DataTemplate>
                             </ItemsControl.ItemTemplate>
                         </ItemsControl>
-                        <Button Content="{Binding ApplyToAllText}" Command="{Binding ApplyToAllCommand}"
-                                Margin="0,10,0,0" Padding="12,4" HorizontalAlignment="Left"/>
                     </StackPanel>
                 </Grid>
 
