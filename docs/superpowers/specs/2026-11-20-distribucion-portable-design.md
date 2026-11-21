@@ -1,6 +1,6 @@
 # Distribución portable — diseño
 
-Fecha: 2026-11-20. Estado: pendiente de aprobación.
+Fecha: 2026-11-20. Revisado: 2026-11-21, tras M11 (escalado generativo). Estado: pendiente de aprobación.
 
 ## Qué se quiere y por qué
 
@@ -24,7 +24,7 @@ Entregar RTX Enhancer como un archivo que se descomprime y se ejecuta, sin insta
 
 **Resultado:** `dist\RtxEnhancer-<versión>-win-x64.zip`. Dentro, una carpeta `RtxEnhancer\` con `RtxEnhancer.exe`.
 
-**Cómo se genera:** un script `tools\publicar.ps1` que compila el núcleo nativo, publica la app con .NET incluido, copia ffmpeg, comprueba el resultado y comprime. Un solo comando.
+**Cómo se genera:** un script `tools\publicar.ps1` que compila el núcleo nativo, publica la app con .NET incluido, copia ffmpeg y el modelo generativo, comprueba el resultado y comprime. Un solo comando. Publica en una carpeta de salida propia, nunca sobre las carpetas `bin` de los proyectos (una publicación anterior sobre ellas rompió el auxiliar de desarrollo).
 
 **Contenido de la carpeta:**
 
@@ -32,10 +32,14 @@ Entregar RTX Enhancer como un archivo que se descomprime y se ejecuta, sin insta
 |---|---|
 | `RtxEnhancer.exe` y .NET | `dotnet publish` autocontenido, win-x64 |
 | `rtxenh.dll`, `nvngx_vsr.dll`, `NvOFFRUC.dll`, `cudart64_110.dll` | Compilación nativa |
+| `onnxruntime.dll`, `onnxruntime_providers_shared.dll`, `DirectML.dll`, `Microsoft.ML.OnnxRuntime.dll` | Paquete NuGet `Microsoft.ML.OnnxRuntime.DirectML` 1.24.4 |
+| `models\real_esrgan_general_x4v3.onnx` y `.data` | `third_party\realesrgan_model\prepared\` (fuera de git) |
 | `ffmpeg\ffmpeg.exe`, `ffmpeg\ffprobe.exe` y sus bibliotecas | `third_party\ffmpeg\` (lo aporta el usuario; fuera de git) |
-| `LICENCIAS.txt` | Avisos de terceros: ffmpeg, NVIDIA, .NET |
+| `LICENCIAS.txt` | Avisos de terceros: ffmpeg, NVIDIA, .NET, ONNX Runtime, DirectML, modelo Real-ESRGAN |
 
-**El auxiliar de FRUC pasa a ser el propio `RtxEnhancer.exe`.** Hoy es `worker\rtxenh.exe`, otro programa .NET. Con .NET incluido habría que duplicar .NET para él (unos 70 MB más) o mezclar dos programas en una carpeta. En su lugar, `RtxEnhancer.exe fruc-worker` hace de auxiliar: se decide al principio del programa, antes de crear ninguna ventana. Desaparece la carpeta `worker\`. La consola `rtxenh.exe` sigue existiendo para desarrollo y pruebas, pero no va en el ZIP.
+**Modelo generativo obligatorio en el paquete.** Al compilar para desarrollo, la falta del modelo deja la app sin la opción generativa y no es un error. Al publicar sí lo es: el script falla con un mensaje claro si faltan los dos archivos del modelo. Propuesta mía; así ningún ZIP sale sin una función anunciada.
+
+**El auxiliar de FRUC pasa a ser el propio `RtxEnhancer.exe`.** Hoy es `worker\rtxenh.exe`, otro programa .NET. Con .NET incluido habría que duplicar .NET para él (unos 70 MB más) o mezclar dos programas en una carpeta. En su lugar, `RtxEnhancer.exe fruc-worker` hace de auxiliar: se decide al principio del programa, antes de crear ninguna ventana. Desaparece la carpeta `worker\`, y con ella las reglas que hoy excluyen de esa carpeta el modelo y las bibliotecas de ONNX Runtime. El modo auxiliar no crea ningún escalador generativo, así que nunca carga esas bibliotecas. La consola `rtxenh.exe` sigue existiendo para desarrollo y pruebas, pero no va en el ZIP.
 
 **Instancia única:** el modo auxiliar no participa (igual que `--selftest`).
 
@@ -45,7 +49,9 @@ Entregar RTX Enhancer como un archivo que se descomprime y se ejecuta, sin insta
 
 ## Medido
 
-- App publicada con .NET incluido, sin ffmpeg: 160 MB, 412 archivos; comprimida, 77 MB.
+- App publicada con .NET incluido, sin ffmpeg: 160 MB, 412 archivos; comprimida, 77 MB. Medido el 2026-11-20, antes de M11.
+- M11 añade 39 MB sin comprimir: `DirectML.dll` 17,7 MB, `onnxruntime.dll` 16,5 MB, modelo 4,7 MB, `Microsoft.ML.OnnxRuntime.dll` 0,2 MB. Medido en la carpeta de compilación el 2026-11-21.
+- Estimación con M11, sin ffmpeg: unos 200 MB sin comprimir. El tamaño comprimido no se ha vuelto a medir.
 - El `dotnet publish` de hoy no copia el auxiliar a la carpeta publicada: la app publicada no podría interpolar a 120 fps. El cambio del auxiliar lo resuelve.
 
 ## ffmpeg: qué compilación
@@ -55,6 +61,21 @@ El ffmpeg instalado en este equipo es la compilación completa de gyan.dev: est�
 Propuesta: una compilación LGPL compartida (`ffmpeg.exe` y `ffprobe.exe` pequeños más bibliotecas comunes). La app solo usa decodificadores, `h264_nvenc`, `hevc_nvenc`, AAC, PNG, JPG, WebP y el filtro de escala; no necesita las partes GPL (x264, x265). Tamaño estimado, sin medir: 100 a 150 MB sin comprimir.
 
 El script comprobará que la compilación aportada tiene lo que la app usa y fallará con un mensaje claro si falta algo.
+
+Tamaño total estimado del paquete: 300 a 350 MB sin comprimir (200 de la app más ffmpeg).
+
+## Licencias de lo añadido en M11
+
+Ninguna se ha leído; `LICENCIAS.txt` las lista y enlaza, igual que el resto.
+
+| Componente | Licencia según las fuentes consultadas |
+|---|---|
+| ONNX Runtime | MIT |
+| DirectML (biblioteca redistribuible del paquete NuGet) | Términos propios de Microsoft; sin revisar |
+| Modelo `realesr-general-x4v3` (Real-ESRGAN) | BSD de 3 cláusulas |
+| Conversión a ONNX de Qualcomm AI Hub | Remite a la licencia del modelo original |
+
+El script copia al paquete los archivos de licencia que traen los paquetes NuGet de ONNX Runtime y DirectML.
 
 ## Fuera de alcance
 
@@ -67,4 +88,6 @@ El script comprobará que la compilación aportada tiene lo que la app usa y fal
 
 - Pruebas existentes en verde, con el auxiliar nuevo.
 - La carpeta del ZIP, copiada a otra ruta, arranca, escala una imagen, procesa un video a 2x y otro a 120 fps (usa el auxiliar), con el `PATH` sin ffmpeg.
+- En esa misma carpeta: una imagen y un video corto con el método generativo, y un video generativo a 60 fps (generativo y auxiliar a la vez).
+- La carpeta de compilación de desarrollo sigue funcionando después de publicar (auxiliar incluido).
 - No comprobable aquí: un Windows sin .NET instalado. Este equipo lo tiene.
