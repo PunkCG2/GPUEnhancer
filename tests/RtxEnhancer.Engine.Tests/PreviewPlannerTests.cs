@@ -78,4 +78,20 @@ public sealed class PreviewPlannerTests
             Assert.True(start >= TimeSpan.Zero, $"inicio {start}");
         }
     }
+
+    // The Windows player cannot loop a clip under one second: a short preview is repeated inside its clip.
+    [Theory]
+    [InlineData(5.0, 0)]
+    [InlineData(1.5, 0)]
+    [InlineData(1.0, 1)]
+    [InlineData(0.75, 1)]
+    [InlineData(0.3, 4)]
+    [InlineData(0.23, 6)]
+    public void Short_previews_are_repeated_up_to_the_playable_minimum(double seconds, int expected)
+    {
+        int repeats = PreviewPlanner.ExtraRepeats(S(seconds));
+
+        Assert.Equal(expected, repeats);
+        Assert.True(seconds * (repeats + 1) >= PreviewPlanner.MinPlayableSeconds);
+    }
 }

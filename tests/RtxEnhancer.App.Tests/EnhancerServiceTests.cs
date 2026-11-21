@@ -222,6 +222,24 @@ public sealed class EnhancerServiceTests
         Assert.Equal(processed.Height, sideBySide.Height);
     }
 
+    // A 2 s video gives a 0.3 s preview. The Windows player cannot loop a clip that short (it plays once and
+    // stops), so the side-by-side clip repeats the preview until it lasts long enough.
+    [Fact]
+    public async Task Preview_of_a_very_short_video_gives_a_clip_the_player_can_loop()
+    {
+        using var media = new AppMedia();
+        var service = await SharedService.GetAsync();
+        MediaInfo basic = await service.ProbeAsync(media.Basic, CancellationToken.None);
+
+        PreviewResult preview = await service.PreviewAsync(Request(basic, string.Empty, TwoX), TimeSpan.Zero,
+            CancellationToken.None);
+
+        Assert.InRange(preview.Length.TotalSeconds, 0.25, 0.35);
+        Assert.NotNull(preview.SideBySidePath);
+        MediaInfo sideBySide = await service.ProbeAsync(preview.SideBySidePath, CancellationToken.None);
+        Assert.InRange(sideBySide.Duration.TotalSeconds, 1.4, 1.7);
+    }
+
     [Fact]
     public async Task Preview_image_generative()
     {

@@ -9,6 +9,20 @@ public static class PreviewPlanner
     /// Preferred preview length in seconds.
     public const double DefaultSeconds = 5.0;
 
+    /// Shortest clip the preview player is given. The Windows player does not report the duration of a clip
+    /// shorter than one second and then cannot go back to its start: the clip plays once and stops. Measured:
+    /// 0.23 s, 0.51 s and 0.75 s stall, 1.0 s and 1.5 s loop. The margin covers a frame of rounding.
+    public const double MinPlayableSeconds = 1.5;
+
+    /// How many extra times a preview of this length is repeated inside its clip so that the clip lasts at least
+    /// MinPlayableSeconds. 0 when it is long enough already.
+    public static int ExtraRepeats(TimeSpan length)
+    {
+        if (length <= TimeSpan.Zero)
+            throw new ArgumentOutOfRangeException(nameof(length), EngineText.Get("Err_DurationPositive"));
+        return Math.Max(0, (int)Math.Ceiling(MinPlayableSeconds / length.TotalSeconds) - 1);
+    }
+
     private static readonly long DefaultTicks = TimeSpan.FromSeconds(DefaultSeconds).Ticks;
 
     /// Start is clamped so the segment ends inside the video. Length = min(DefaultSeconds, MaxFraction * total),

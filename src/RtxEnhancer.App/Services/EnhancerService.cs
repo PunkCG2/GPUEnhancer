@@ -477,7 +477,9 @@ public sealed class EnhancerService : IEnhancerService
 
             // One clip with both halves, so that one player shows both and the two cannot drift apart.
             // The original is the left half, the result the right half.
-            Engine.FfmpegTool.Run(["-i", original, "-i", processed,
+            // A very short preview is repeated inside the clip: the player cannot loop a clip under one second.
+            string repeats = Engine.PreviewPlanner.ExtraRepeats(length).ToString(CultureInfo.InvariantCulture);
+            Engine.FfmpegTool.Run(["-stream_loop", repeats, "-i", original, "-stream_loop", repeats, "-i", processed,
                 "-filter_complex", "[0:v][1:v]hstack=inputs=2[v]", "-map", "[v]", "-an",
                 "-c:v", "h264_nvenc", "-preset", "p5", "-rc", "vbr", "-cq", "18", "-b:v", "0",
                 "-pix_fmt", "yuv420p", "-movflags", "+faststart", sideBySide], token);
