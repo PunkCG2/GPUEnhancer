@@ -1,6 +1,6 @@
 # Componentes del sistema y descarga en la primera ejecución — diseño
 
-Fecha: 2026-11-21. Estado: pendiente de aprobación.
+Fecha: 2026-11-21. Estado: aprobado el 2026-11-21, con el cambio de DirectML de más abajo.
 Modifica la distribución portable (M12, `2026-11-20-distribucion-portable-design.md`).
 
 ## Qué se quiere y por qué
@@ -20,7 +20,7 @@ El paquete no debe llevar lo que el equipo ya tiene. La app detecta cada compone
 |---|---|---|
 | ffmpeg y ffprobe | Sí, a menudo | Sistema, o descarga con panel |
 | .NET 10 Desktop Runtime | Sí | Sistema, o descarga con ventana de progreso del lanzador |
-| `DirectML.dll` | Sí, viene con Windows | Windows si es 1.15.4 o posterior; si no, descarga con panel |
+| `DirectML.dll` | Sí, viene con Windows | Sigue en el paquete (ver "DirectML") |
 | `onnxruntime.dll` y compañía (16,7 MB) | No | Siguen en el paquete |
 | Modelo generativo (4,7 MB) | No | Sigue en el paquete. El archivo público tiene tamaño fijo y hay que convertirlo con `tools\make_onnx_dynamic.py`; la app no puede hacerlo sola |
 | `nvngx_vsr.dll`, `NvOFFRUC.dll`, `cudart64_110.dll` | No de forma fiable | Siguen en el paquete. Son de los SDK de NVIDIA; el controlador no garantiza tenerlos |
@@ -56,12 +56,9 @@ El orden cambia respecto a hoy (hoy gana la copia junto a la app): lo pide el us
 
 **En disco:** unos 190 MB (dos ejecutables estáticos). Estimado; se medirá.
 
-### DirectML
+### DirectML (cambiado tras la aprobación)
 
-- Sin copia propia, ONNX Runtime carga el `DirectML.dll` de Windows. La app mira la versión del archivo de `System32`: si es 1.15.4 o posterior (la versión con la que se probó), "Generativo" funciona sin más.
-- Si es anterior o falta: la primera vez que se elige "Generativo", la app descarga el paquete `Microsoft.AI.DirectML` 1.15.4 de nuget.org (Microsoft), comprueba su SHA-256 y extrae solo `DirectML.dll` a la carpeta de la app, o a `%LOCALAPPDATA%\RtxEnhancer\` si no admite escritura. Mismo panel que ffmpeg.
-- Una copia propia, si existe, gana siempre a la de Windows.
-- La detección de componentes de M12 cambia: `DirectML.dll` deja de ser un archivo obligatorio junto a la app y pasa a tener tres estados: disponible, descargable, no disponible.
+`DirectML.dll` **sigue incluido en el paquete**, como en M12. Al preparar el plan se vio que el paquete de Microsoft del que habría que extraerlo pesa 192,9 MB para un archivo de 17,7 MB. El usuario decidió volver a incluirlo. No hay detección del DirectML de Windows ni descarga. Los párrafos de este documento que hablan de descargar DirectML quedan sin efecto.
 
 ### .NET y el lanzador nativo
 
