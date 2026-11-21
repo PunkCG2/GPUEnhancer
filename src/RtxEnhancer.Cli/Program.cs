@@ -27,7 +27,8 @@ internal static class Program
           rtxenh probe <entrada>
 
         Valores por defecto: image --scale 2, --quality 4, --format same, --compression 92, --method vsr;
-                             video --scale 2, --quality 4, --codec hevc, --order interp-first, --method vsr.
+                             video --scale 2, --quality 4, --codec hevc, --method vsr,
+                           --order interp-first (upscale-first con --method generative).
         """;
 
     private static int Main(string[] args)

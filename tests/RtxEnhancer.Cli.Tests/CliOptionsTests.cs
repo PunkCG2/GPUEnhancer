@@ -215,6 +215,17 @@ public class CliOptionsTests
     }
 
     [Fact]
+    public void Order_default_follows_the_method_and_an_explicit_order_wins()
+    {
+        CliOptions generative = CliOptions.Parse(new[] { "video", "a.mp4", "--fps", "60", "--method", "generative" });
+        CliOptions forced = CliOptions.Parse(
+            new[] { "video", "a.mp4", "--fps", "60", "--method", "generative", "--order", "interp-first" });
+
+        Assert.Equal(FrameOrder.UpscaleFirst, generative.Order);
+        Assert.Equal(FrameOrder.InterpolateFirst, forced.Order);
+    }
+
+    [Fact]
     public void Order_needs_fps()
     {
         Assert.Throws<UsageException>(() =>

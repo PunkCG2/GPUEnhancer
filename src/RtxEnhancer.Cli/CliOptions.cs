@@ -222,6 +222,10 @@ public sealed record CliOptions(string Command, string? Input, string? Output, S
                 throw new UsageException("La opción '--no-upscale' no se combina con '--scale', '--size' ni '--quality'.");
         }
 
+        // Without '--order', each method takes the order that suits it.
+        if (!seen.Contains("--order"))
+            order = UpscaleMethods.DefaultOrder(method);
+
         ScaleRequest? effectiveScale = noUpscale ? null : size ?? scale ?? new ScaleRequest.Factor(2);
         return new CliOptions(command, input, output, effectiveScale,
             quality, format, compression, overwrite, codec, start, duration, fps, order, noUpscale, method);

@@ -360,7 +360,7 @@ public sealed class EnhancerService : IEnhancerService
         var job = new Engine.VideoJob(request.Media.Path, Path.GetFullPath(request.OutputPath),
             request.Scale.Kind == ScaleKind.None ? null : ToEngineScale(request.Scale), request.Quality,
             ToEngineCodec(request.Codec), Start: null, Duration: null, Overwrite: request.Overwrite,
-            TargetFps: request.TargetFps, Order: Engine.FrameOrder.InterpolateFirst,
+            TargetFps: request.TargetFps, Order: Engine.UpscaleMethods.DefaultOrder(ToEngineMethod(request.Method)),
             Worker: request.TargetFps is null ? null : worker, EncodeMaxSide: null,
             Method: ToEngineMethod(request.Method), ModelDirectory: ModelDirectory);
 
@@ -450,7 +450,7 @@ public sealed class EnhancerService : IEnhancerService
         var job = new Engine.VideoJob(media.Path, processed,
             request.Scale.Kind == ScaleKind.None ? null : ToEngineScale(request.Scale), request.Quality,
             Engine.VideoCodec.H264, Start: start, Duration: length, Overwrite: true,
-            TargetFps: request.TargetFps, Order: Engine.FrameOrder.InterpolateFirst,
+            TargetFps: request.TargetFps, Order: Engine.UpscaleMethods.DefaultOrder(ToEngineMethod(request.Method)),
             Worker: request.TargetFps is null ? null : worker, EncodeMaxSide: PreviewMaxSide, IncludeAudio: false,
             Method: ToEngineMethod(request.Method), ModelDirectory: ModelDirectory);
 
