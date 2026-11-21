@@ -13,16 +13,24 @@
     <Grid x:Name="RootGrid" Margin="16,10,16,12" SizeChanged="RootGrid_SizeChanged">
         <!-- Header: name, detected hardware and a startup error -->
         <Grid x:Name="HeaderBar" Margin="0,0,0,8">
-            <TextBlock Text="{Binding Path=[Header_AppName], Mode=OneWay, Source={x:Static loc:Loc.Source}}" Style="{StaticResource TitleTextBlockStyle}" VerticalAlignment="Center"/>
-            <!-- At the right: the detected hardware, then the language selector. -->
-            <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" VerticalAlignment="Center">
-                <TextBlock VerticalAlignment="Center" Text="{Binding GpuStatusText}" Style="{StaticResource Secondary}"
-                           Margin="0,0,12,0"/>
-                <ComboBox ItemsSource="{Binding Languages}" SelectedItem="{Binding SelectedLanguage, Mode=TwoWay}"
-                          DisplayMemberPath="NativeName" MinWidth="150"
-                          AutomationProperties.Name="{Binding Path=[Header_LanguageName], Mode=OneWay, Source={x:Static loc:Loc.Source}}"/>
-            </StackPanel>
-            <TextBlock HorizontalAlignment="Left" VerticalAlignment="Center" Margin="0,30,0,0" TextWrapping="Wrap"
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="Auto"/>
+                <ColumnDefinition Width="*"/>
+                <ColumnDefinition Width="Auto"/>
+            </Grid.ColumnDefinitions>
+            <Grid.RowDefinitions>
+                <RowDefinition Height="Auto"/>
+                <RowDefinition Height="Auto"/>
+            </Grid.RowDefinitions>
+            <TextBlock Grid.Column="0" Text="{Binding Path=[Header_AppName], Mode=OneWay, Source={x:Static loc:Loc.Source}}" Style="{StaticResource TitleTextBlockStyle}" VerticalAlignment="Center"/>
+            <!-- The detected hardware takes the space left and is trimmed in a narrow window; the full text is its tooltip. -->
+            <TextBlock Grid.Column="1" VerticalAlignment="Center" HorizontalAlignment="Right" Text="{Binding GpuStatusText}"
+                       Style="{StaticResource Secondary}" Margin="16,0,12,0" TextTrimming="CharacterEllipsis"
+                       ToolTip="{Binding GpuStatusText}"/>
+            <ComboBox Grid.Column="2" ItemsSource="{Binding Languages}" SelectedItem="{Binding SelectedLanguage, Mode=TwoWay}"
+                      DisplayMemberPath="NativeName" MinWidth="150" VerticalAlignment="Center"
+                      AutomationProperties.Name="{Binding Path=[Header_LanguageName], Mode=OneWay, Source={x:Static loc:Loc.Source}}"/>
+            <TextBlock Grid.Row="1" Grid.ColumnSpan="3" HorizontalAlignment="Left" Margin="0,4,0,0" TextWrapping="Wrap"
                        Text="{Binding StartupError}" Foreground="{DynamicResource SystemFillColorCriticalBrush}"
                        Visibility="{Binding StartupError, Converter={StaticResource TextToVisibility}}"/>
         </Grid>

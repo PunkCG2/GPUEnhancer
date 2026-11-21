@@ -21,7 +21,7 @@ public partial class MainWindow : Window
     private const double PortraitQueueButtonsHeight = 40;   // the Add / Remove buttons above the strip
     private const double PortraitQueueRowHeight = PortraitQueueHeight + PortraitQueueButtonsHeight;
     private const double PortraitPreviewMinHeight = 220;    // the picture itself
-    private const double PortraitPreviewControlsHeight = 124; // timeline, preview button and file line under it
+    private const double PortraitPreviewControlsHeight = 140; // timeline, preview button and file line under it
     private const double PortraitPreviewRowMinHeight = PortraitPreviewMinHeight + PortraitPreviewControlsHeight;
 
     private readonly QueueViewModel _queue;

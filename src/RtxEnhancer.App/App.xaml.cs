@@ -32,7 +32,7 @@ public partial class App : Application
         // Created on the UI thread: the view models capture its synchronization context.
         var localizer = new Localizer(AppLanguage.Es);
         var engine = new EnhancerService(localizer);
-        var queue = new QueueViewModel(engine, new OutputPlannerAdapter(), new SettingsStoreAdapter(),
+        var queue = new QueueViewModel(engine, new OutputPlannerAdapter(localizer), new SettingsStoreAdapter(),
             new WindowsShell(localizer), PreviewDebounce, localizer, CultureInfo.CurrentUICulture, forced);
         var window = new MainWindow(queue, (path, time) => engine.ExtractFrameAsync(path, time, CancellationToken.None));
         MainWindow = window;

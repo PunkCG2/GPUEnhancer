@@ -146,5 +146,13 @@ internal static partial class Strings
         ["Msg_SelfReady"] = "Done: {0}",
         ["Msg_SelfRowError"] = "Error: {0}: {1}",
         ["Msg_SelfError"] = "Error: {0}",
+
+        // Batch folder checks
+        ["Err_BatchFolderEmpty"] = "Choose a folder for the batch.",
+        ["Err_BatchFolderInvalidPath"] = "The batch folder must be an absolute path with valid characters.",
+        ["Err_BatchFolderNoWrite"] = "Cannot write to the batch folder.",
+        ["Err_BatchFolderIsFile"] = "A file with the batch folder's name already exists.",
+        ["Err_BatchFolderParentNoWrite"] = "The batch folder cannot be created: there is no write permission in the parent folder.",
+        ["Err_BatchFolderCannotCreate"] = "The batch folder does not exist and cannot be created at that location.",
     };
 }

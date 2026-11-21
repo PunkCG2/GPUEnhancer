@@ -6,7 +6,11 @@ namespace RtxEnhancer.App.Services;
 // IOutputPlanner over the pure BatchOutputPlanner, with the real file system.
 public sealed class OutputPlannerAdapter : IOutputPlanner
 {
-    private readonly BatchOutputPlanner _planner = new(File.Exists, Directory.Exists, CanWrite);
+    private readonly BatchOutputPlanner _planner;
+
+    // With a localizer the reasons of ValidateBatchFolder follow the selected language.
+    public OutputPlannerAdapter(Localizer? localizer = null) =>
+        _planner = new BatchOutputPlanner(File.Exists, Directory.Exists, CanWrite, localizer);
 
     public string SubfolderFor(MediaKind kind) => BatchOutputPlanner.SubfolderFor(ToOutputKind(kind));
 

@@ -146,5 +146,13 @@ internal static partial class Strings
         ["Msg_SelfReady"] = "Pronto: {0}",
         ["Msg_SelfRowError"] = "Erro: {0}: {1}",
         ["Msg_SelfError"] = "Erro: {0}",
+
+        // Batch folder checks
+        ["Err_BatchFolderEmpty"] = "Escolha uma pasta para o lote.",
+        ["Err_BatchFolderInvalidPath"] = "A pasta do lote deve ser um caminho absoluto com caracteres válidos.",
+        ["Err_BatchFolderNoWrite"] = "Não é possível gravar na pasta do lote.",
+        ["Err_BatchFolderIsFile"] = "Já existe um arquivo com o nome da pasta do lote.",
+        ["Err_BatchFolderParentNoWrite"] = "Não é possível criar a pasta do lote: não há permissão de gravação na pasta superior.",
+        ["Err_BatchFolderCannotCreate"] = "A pasta do lote não existe e não pode ser criada nesse local.",
     };
 }

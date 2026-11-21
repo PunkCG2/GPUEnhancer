@@ -146,5 +146,13 @@ internal static partial class Strings
         ["Msg_SelfReady"] = "Listo: {0}",
         ["Msg_SelfRowError"] = "Error: {0}: {1}",
         ["Msg_SelfError"] = "Error: {0}",
+
+        // Batch folder checks
+        ["Err_BatchFolderEmpty"] = "Elige una carpeta para el lote.",
+        ["Err_BatchFolderInvalidPath"] = "La carpeta del lote debe ser una ruta absoluta con caracteres válidos.",
+        ["Err_BatchFolderNoWrite"] = "No se puede escribir en la carpeta del lote.",
+        ["Err_BatchFolderIsFile"] = "Ya existe un archivo con el nombre de la carpeta del lote.",
+        ["Err_BatchFolderParentNoWrite"] = "No se puede crear la carpeta del lote: no hay permiso de escritura en la carpeta superior.",
+        ["Err_BatchFolderCannotCreate"] = "La carpeta del lote no existe y no se puede crear en esa ubicación.",
     };
 }

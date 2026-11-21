@@ -18,14 +18,19 @@ public sealed class BatchOutputPlanner
     private readonly Func<string, bool> _fileExists;
     private readonly Func<string, bool> _directoryExists;
     private readonly Func<string, bool> _canWrite;
+    private readonly Localizer? _localizer;
 
+    // The reasons returned by ValidateBatchFolder follow the localizer's language; without one they are Spanish.
     public BatchOutputPlanner(Func<string, bool> fileExists, Func<string, bool> directoryExists,
-        Func<string, bool> canWrite)
+        Func<string, bool> canWrite, Localizer? localizer = null)
     {
+        _localizer = localizer;
         _fileExists = fileExists ?? throw new ArgumentNullException(nameof(fileExists));
         _directoryExists = directoryExists ?? throw new ArgumentNullException(nameof(directoryExists));
         _canWrite = canWrite ?? throw new ArgumentNullException(nameof(canWrite));
     }
+
+    private string T(string key) => _localizer is null ? Localizer.GetFor(AppLanguage.Es, key) : _localizer[key];
 
     public static string SubfolderFor(OutputKind kind) => kind switch
     {
@@ -39,14 +44,14 @@ public sealed class BatchOutputPlanner
     {
         if (string.IsNullOrWhiteSpace(folder))
         {
-            return "Elige una carpeta para el lote.";
+            return T("Err_BatchFolderEmpty");
         }
 
         if (folder.IndexOfAny(Path.GetInvalidPathChars()) >= 0
             || folder.IndexOfAny(['?', '*']) >= 0
             || !Path.IsPathRooted(folder))
         {
-            return "La carpeta del lote debe ser una ruta absoluta con caracteres válidos.";
+            return T("Err_BatchFolderInvalidPath");
         }
 
         string full;
@@ -56,17 +61,17 @@ public sealed class BatchOutputPlanner
         }
         catch (Exception ex) when (ex is ArgumentException or NotSupportedException or PathTooLongException)
         {
-            return "La carpeta del lote debe ser una ruta absoluta con caracteres válidos.";
+            return T("Err_BatchFolderInvalidPath");
         }
 
         if (_directoryExists(full))
         {
-            return _canWrite(full) ? null : "No se puede escribir en la carpeta del lote.";
+            return _canWrite(full) ? null : T("Err_BatchFolderNoWrite");
         }
 
         if (_fileExists(full))
         {
-            return "Ya existe un archivo con el nombre de la carpeta del lote.";
+            return T("Err_BatchFolderIsFile");
         }
 
         // Missing folder: it will be created when processing, so the nearest existing ancestor must be writable.
@@ -76,11 +81,11 @@ public sealed class BatchOutputPlanner
             {
                 return _canWrite(parent)
                     ? null
-                    : "No se puede crear la carpeta del lote: no hay permiso de escritura en la carpeta superior.";
+                    : T("Err_BatchFolderParentNoWrite");
             }
         }
 
-        return "La carpeta del lote no existe y no se puede crear en esa ubicación.";
+        return T("Err_BatchFolderCannotCreate");
     }
 
     /// <summary>

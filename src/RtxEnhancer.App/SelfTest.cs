@@ -47,7 +47,7 @@ internal static class SelfTest
         var localizer = new Localizer(options.Language);
 
         // Created on a thread without a synchronization context, as the view model is used without a window.
-        await using var queue = new QueueViewModel(new EnhancerService(localizer), new OutputPlannerAdapter(),
+        await using var queue = new QueueViewModel(new EnhancerService(localizer), new OutputPlannerAdapter(localizer),
             new MemorySettingsStore(), new SilentShell(localizer), PreviewDebounce, localizer,
             CultureInfo.InvariantCulture, options.Language);
 

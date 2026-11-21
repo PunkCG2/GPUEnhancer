@@ -66,10 +66,10 @@ public sealed class LayoutPlacementTests
             int row = Grid.GetRow(preview);
             Assert.Equal(2, row);
             Assert.True(window.Board.RowDefinitions[row].Height.IsStar);
-            // 220 px for the picture plus 124 px for the controls under it; the minimum is on the star row,
+            // 220 px for the picture plus 140 px for the controls under it; the minimum is on the star row,
             // because a star row does not grow for its child's MinHeight.
-            Assert.Equal(344, window.Board.RowDefinitions[2].MinHeight);
-            Assert.Equal(344, preview.MinHeight);
+            Assert.Equal(360, window.Board.RowDefinitions[2].MinHeight);
+            Assert.Equal(360, preview.MinHeight);
         });
     }
 
