@@ -37,7 +37,13 @@ Entregar RTX Enhancer como un archivo que se descomprime y se ejecuta, sin insta
 | `ffmpeg\ffmpeg.exe`, `ffmpeg\ffprobe.exe` y sus bibliotecas | `third_party\ffmpeg\` (lo aporta el usuario; fuera de git) |
 | `LICENCIAS.txt` | Avisos de terceros: ffmpeg, NVIDIA, .NET, ONNX Runtime, DirectML, modelo Real-ESRGAN |
 
-**Modelo generativo obligatorio en el paquete.** Al compilar para desarrollo, la falta del modelo deja la app sin la opción generativa y no es un error. Al publicar sí lo es: el script falla con un mensaje claro si faltan los dos archivos del modelo. Propuesta mía; así ningún ZIP sale sin una función anunciada.
+**Detección de componentes del método generativo** (pedido por el usuario el 2026-11-21). Hoy el motor solo comprueba los dos archivos del modelo. Pasa a comprobar todo lo que el método necesita, y si falta algo la opción "Generativo" aparece deshabilitada con el motivo; el resto de la app funciona igual.
+
+- Al arrancar se comprueba que existen: `models\real_esrgan_general_x4v3.onnx`, `models\real_esrgan_general_x4v3.data`, `onnxruntime.dll`, `onnxruntime_providers_shared.dll`, `DirectML.dll` y `Microsoft.ML.OnnxRuntime.dll`. Solo existencia de archivos: no cuesta tiempo de arranque.
+- El motivo nombra el archivo que falta (tooltip de la opción, y `rtxenh info`).
+- La comprobación vive en código que no toca ningún tipo de ONNX Runtime. Si no, la falta de `Microsoft.ML.OnnxRuntime.dll` daría una excepción al comprobar en vez de un "no disponible".
+- No se abre el modelo al arrancar (cuesta unos 0,4 s). Si los archivos están pero DirectML no puede abrirlo (archivo dañado, tarjeta o controlador sin soporte), el primer trabajo falla con su mensaje y la opción queda deshabilitada con ese motivo hasta cerrar la app. Las filas que la tenían elegida vuelven a VSR, como ya hace "Aplicar a todos" con un archivo que no puede usarla. Propuesta mía.
+- El script de publicación no falla si falta el modelo: avisa y deja escrito en su resumen "Generativo: no incluido". Sustituye a mi propuesta anterior de tratarlo como error.
 
 **El auxiliar de FRUC pasa a ser el propio `RtxEnhancer.exe`.** Hoy es `worker\rtxenh.exe`, otro programa .NET. Con .NET incluido habría que duplicar .NET para él (unos 70 MB más) o mezclar dos programas en una carpeta. En su lugar, `RtxEnhancer.exe fruc-worker` hace de auxiliar: se decide al principio del programa, antes de crear ninguna ventana. Desaparece la carpeta `worker\`, y con ella las reglas que hoy excluyen de esa carpeta el modelo y las bibliotecas de ONNX Runtime. El modo auxiliar no crea ningún escalador generativo, así que nunca carga esas bibliotecas. La consola `rtxenh.exe` sigue existiendo para desarrollo y pruebas, pero no va en el ZIP.
 
@@ -89,5 +95,7 @@ El script copia al paquete los archivos de licencia que traen los paquetes NuGet
 - Pruebas existentes en verde, con el auxiliar nuevo.
 - La carpeta del ZIP, copiada a otra ruta, arranca, escala una imagen, procesa un video a 2x y otro a 120 fps (usa el auxiliar), con el `PATH` sin ffmpeg.
 - En esa misma carpeta: una imagen y un video corto con el método generativo, y un video generativo a 60 fps (generativo y auxiliar a la vez).
+- Detección: pruebas del motor con una carpeta a la que falta cada uno de los seis archivos, una por archivo; el motivo nombra el que falta. En la carpeta del ZIP, quitando `DirectML.dll`: la app arranca, "Generativo" sale deshabilitado con su motivo y VSR funciona.
+- Fallo al abrir el modelo: prueba con un `.onnx` dañado; el trabajo da error claro y la opción queda deshabilitada.
 - La carpeta de compilación de desarrollo sigue funcionando después de publicar (auxiliar incluido).
 - No comprobable aquí: un Windows sin .NET instalado. Este equipo lo tiene.
