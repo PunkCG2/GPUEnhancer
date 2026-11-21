@@ -950,6 +950,73 @@ public sealed class QueueViewModelTests
     }
 
     [Fact]
+    public async Task Remove_all_empties_the_queue_but_keeps_the_row_in_progress()
+    {
+        var fake = Samples.NewFake();
+        await using var queue = await Harness.ReadyAsync(fake);
+        Assert.False(queue.RemoveAllCommand.CanExecute(null));
+
+        await queue.AddAsync(new[] { Samples.Photo, Samples.Clip, Samples.Photo });
+        Assert.True(queue.RemoveAllCommand.CanExecute(null));
+        queue.ProcessCommand.Execute(null);
+        await Wait.UntilAsync(() => fake.ProcessCalls.Count == 1, "proceso");
+
+        queue.RemoveAllCommand.Execute(null);
+
+        QueueItemViewModel left = Assert.Single(queue.Items);
+        Assert.Equal(QueueItemState.Processing, left.State);
+        Assert.False(queue.RemoveAllCommand.CanExecute(null));
+
+        fake.ProcessCalls[0].Complete(new ProcessResult(@"C:\x\out\Img\foto_2x.png", 3840, 2160, TimeSpan.Zero, 0, 0, []));
+        await Wait.UntilAsync(() => !queue.IsBusy, "fin del lote");
+        queue.RemoveAllCommand.Execute(null);
+        Assert.Empty(queue.Items);
+    }
+
+    [Fact]
+    public async Task Header_names_the_card_without_the_maker()
+    {
+        var fake = Samples.NewFake();
+        await using var queue = await Harness.ReadyAsync(fake);
+
+        Assert.DoesNotContain("NVIDIA", queue.GpuStatusText, StringComparison.OrdinalIgnoreCase);
+        Assert.Contains("VSR", queue.GpuStatusText);
+    }
+
+    [Fact]
+    public async Task Languages_have_two_letter_names_and_options_explain_themselves()
+    {
+        var fake = Samples.NewFake();
+        await using var queue = await Harness.ReadyAsync(fake);
+        Assert.Equal(new[] { "ES", "EN", "PT" }, queue.Languages.Select(l => l.ShortName));
+
+        QueueItemViewModel item = await Harness.AddAsync(queue, Samples.Clip);
+
+        Assert.All(item.QualityOptions, option => Assert.False(string.IsNullOrWhiteSpace(option.Tip)));
+        Assert.Equal(4, item.QualityOptions.Select(option => option.Tip).Distinct().Count());
+        Assert.All(item.CodecOptions, option => Assert.False(string.IsNullOrWhiteSpace(option.Tip)));
+        Assert.Contains("8192", Pick.Codec(item, CodecChoice.Hevc).Tip);
+        Assert.Contains("4096", Pick.Codec(item, CodecChoice.H264).Tip);
+    }
+
+    [Fact]
+    public async Task State_icon_follows_the_state()
+    {
+        var fake = Samples.NewFake();
+        await using var queue = await Harness.ReadyAsync(fake);
+        QueueItemViewModel item = await Harness.AddAsync(queue, Samples.Photo);
+        string queued = item.StateGlyph;
+
+        queue.ProcessCommand.Execute(null);
+        await Wait.UntilAsync(() => fake.ProcessCalls.Count == 1, "proceso");
+        string processing = item.StateGlyph;
+        fake.ProcessCalls[0].Complete(new ProcessResult(@"C:\x\out\Img\foto_2x.png", 3840, 2160, TimeSpan.Zero, 0, 0, []));
+        await Wait.UntilAsync(() => !queue.IsBusy, "fin del lote");
+
+        Assert.Equal(3, new[] { queued, processing, item.StateGlyph }.Distinct().Count());
+    }
+
+    [Fact]
     public async Task Dispose_cancels()
     {
         var fake = Samples.NewFake();

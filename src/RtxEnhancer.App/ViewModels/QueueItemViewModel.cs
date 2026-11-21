@@ -26,6 +26,9 @@ public sealed partial class QueueItemViewModel : ObservableObject
     private static readonly string[] QualityKeys =
         ["Option_QualityLow", "Option_QualityMedium", "Option_QualityHigh", "Option_QualityMax"];
 
+    private static readonly string[] QualityTipKeys =
+        ["Option_QualityLowTip", "Option_QualityMediumTip", "Option_QualityHighTip", "Option_QualityMaxTip"];
+
     private readonly QueueHost _host;
     private readonly string _inputPath;
 
@@ -108,7 +111,7 @@ public sealed partial class QueueItemViewModel : ObservableObject
         for (int level = 1; level <= 4; level++)
         {
             int index = level - 1;
-            quality.Add(new OptionViewModel<int>(level, () => L[QualityKeys[index]]));
+            quality.Add(new OptionViewModel<int>(level, () => L[QualityKeys[index]], () => L[QualityTipKeys[index]]));
         }
         QualityOptions = quality;
         _qualityDefault = quality.Single(o => o.Value == DefaultQuality);
@@ -121,8 +124,8 @@ public sealed partial class QueueItemViewModel : ObservableObject
             new(120, "120"),
         };
 
-        _codecHevc = new OptionViewModel<CodecChoice>(CodecChoice.Hevc, () => L["Option_Hevc"]);
-        _codecH264 = new OptionViewModel<CodecChoice>(CodecChoice.H264, () => L["Option_H264"]);
+        _codecHevc = new OptionViewModel<CodecChoice>(CodecChoice.Hevc, () => L["Option_Hevc"], () => L["Option_HevcTip"]);
+        _codecH264 = new OptionViewModel<CodecChoice>(CodecChoice.H264, () => L["Option_H264"], () => L["Option_H264Tip"]);
         CodecOptions = new List<OptionViewModel<CodecChoice>> { _codecHevc, _codecH264 };
 
         _formatSame = new OptionViewModel<ImageFormatChoice>(ImageFormatChoice.Same, () => L["Option_SameFormat"]);
@@ -217,6 +220,27 @@ public sealed partial class QueueItemViewModel : ObservableObject
                     QueueItemState.Failed => L["State_Failed"],
                     QueueItemState.Cancelled => L["State_Cancelled"],
                     _ => L["State_Unsupported"],
+                };
+            }
+        }
+    }
+
+    // Icon of the state (Segoe Fluent Icons), shown beside its text.
+    public string StateGlyph
+    {
+        get
+        {
+            lock (_host.Gate)
+            {
+                return _state switch
+                {
+                    QueueItemState.Probing => "\uE721",      // search
+                    QueueItemState.Queued => "\uE823",       // clock
+                    QueueItemState.Processing => "\uE768",   // play
+                    QueueItemState.Done => "\uE73E",         // check mark
+                    QueueItemState.Failed => "\uEA39",       // error badge
+                    QueueItemState.Cancelled => "\uE711",    // cancel
+                    _ => "\uE7BA",                           // warning
                 };
             }
         }

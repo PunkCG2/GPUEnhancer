@@ -1,0 +1,73 @@
+using RtxEnhancer.App.Controls;
+using RtxEnhancer.App.Localization;
+using RtxEnhancer.App.Logic;
+using RtxEnhancer.App.Services;
+using Xunit;
+
+namespace RtxEnhancer.App.Tests;
+
+// The before-and-after view, on the STA thread. No GPU and no real media: the files named here do not exist, which
+// is also what the view meets when a preview file has been removed.
+public sealed class CompareViewTests
+{
+    private static readonly MediaInfo Video = new(MediaKind.Video, @"C:\no-existe\clip.mp4", 640, 360, 1000, "H.264",
+        false, 30, false, TimeSpan.FromSeconds(10), 300, "aac");
+
+    private static readonly MediaInfo Image = new(MediaKind.Image, @"C:\no-existe\foto.png", 800, 600, 1000, "PNG",
+        false, 0, false, TimeSpan.Zero, 0, null);
+
+    private static readonly PreviewResult VideoPreview = new(@"C:\no-existe\original.mp4", @"C:\no-existe\procesado.mp4",
+        true, TimeSpan.Zero, TimeSpan.FromSeconds(5));
+
+    private static readonly PreviewResult ImagePreview = new(@"C:\no-existe\foto.png", @"C:\no-existe\foto-2x.png",
+        false, TimeSpan.Zero, TimeSpan.Zero);
+
+    // The view reads its texts from the window localizer.
+    private static CompareView NewView()
+    {
+        Loc.Use(new Localizer(AppLanguage.Es));
+        return new CompareView();
+    }
+
+    // Selecting another row changes Media first and Preview after it. With a video preview still set, the view tried
+    // to open the .mp4 as a picture and the exception closed the program.
+    [Fact]
+    public void Image_selected_while_a_video_preview_is_still_set_does_not_throw()
+    {
+        StaHost.Run(() =>
+        {
+            CompareView view = NewView();
+            view.Media = Video;
+            view.Preview = VideoPreview;
+
+            view.Media = Image;
+            view.Preview = null;
+        });
+    }
+
+    [Fact]
+    public void Video_selected_while_an_image_preview_is_still_set_does_not_throw()
+    {
+        StaHost.Run(() =>
+        {
+            CompareView view = NewView();
+            view.Media = Image;
+            view.Preview = ImagePreview;
+
+            view.Media = Video;
+            view.Preview = null;
+        });
+    }
+
+    [Fact]
+    public void Picture_that_cannot_be_read_does_not_throw()
+    {
+        StaHost.Run(() =>
+        {
+            CompareView view = NewView();
+            view.Media = Image;
+            view.Preview = ImagePreview;
+            view.Media = null;
+        });
+    }
+}

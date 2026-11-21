@@ -58,7 +58,6 @@
                 <ColumnDefinition Width="Auto"/>
                 <ColumnDefinition Width="*"/>
                 <ColumnDefinition Width="Auto"/>
-                <ColumnDefinition Width="Auto"/>
             </Grid.ColumnDefinitions>
             <TextBlock Grid.Column="0" Text="{Binding Path=[Footer_BatchFolder], Mode=OneWay, Source={x:Static loc:Loc.Source}}" VerticalAlignment="Center" Margin="0,0,8,0"/>
             <!-- Typed text is applied when the box loses the focus; a folder picked from the list, at once. -->
@@ -69,8 +68,6 @@
                       AutomationProperties.Name="{Binding Path=[Footer_BatchFolder], Mode=OneWay, Source={x:Static loc:Loc.Source}}"/>
             <Button Grid.Column="2" Content="{Binding Path=[Footer_BrowseLabel], Mode=OneWay, Source={x:Static loc:Loc.Source}}" Width="32" Margin="6,0,0,0" ToolTip="{Binding Path=[Footer_BrowseTip], Mode=OneWay, Source={x:Static loc:Loc.Source}}"
                     Click="Browse_Click"/>
-            <Button Grid.Column="3" Content="{Binding Path=[Footer_OpenFolder], Mode=OneWay, Source={x:Static loc:Loc.Source}}" Padding="10,4" Margin="6,0,0,0"
-                    Command="{Binding OpenFolderCommand}"/>
         </Grid>
         <CheckBox Grid.Row="2" Content="{Binding Path=[Footer_OpenWhenDone], Mode=OneWay, Source={x:Static loc:Loc.Source}}" Margin="0,6,0,0"
                   IsChecked="{Binding OpenFolderWhenDone, Mode=TwoWay}"/>

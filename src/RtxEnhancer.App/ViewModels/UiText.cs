@@ -15,4 +15,4 @@ public static class UiText
 }
 
 // The language choice shown in the selector: the language and its own name.
-public sealed record LanguageOption(AppLanguage Language, string NativeName);
+public sealed record LanguageOption(AppLanguage Language, string NativeName, string ShortName);

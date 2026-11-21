@@ -20,6 +20,7 @@
                 <TextBlock Style="{StaticResource Secondary}" TextTrimming="CharacterEllipsis">
                     <Run Text="{Binding SummaryText, Mode=OneWay}"/>
                     <Run Text="{Binding Path=[Queue_Separator], Mode=OneWay, Source={x:Static loc:Loc.Source}}"/>
+                    <Run Text="{Binding StateGlyph, Mode=OneWay}" FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets" FontSize="11"/>
                     <Run Text="{Binding StateText, Mode=OneWay}"/>
                 </TextBlock>
                 <ProgressBar Height="3" Margin="0,4,0,0" Minimum="0" Maximum="1" Value="{Binding ProgressFraction, Mode=OneWay}"
@@ -49,7 +50,10 @@
                     <Run Text="{Binding Path=[Queue_Separator], Mode=OneWay, Source={x:Static loc:Loc.Source}}" Foreground="{DynamicResource TextFillColorSecondaryBrush}"/>
                     <Run Text="{Binding SummaryText, Mode=OneWay}" Foreground="{DynamicResource TextFillColorSecondaryBrush}"/>
                 </TextBlock>
-                <TextBlock Grid.Column="2" Text="{Binding StateText}" Margin="8,0,0,0"/>
+                <TextBlock Grid.Column="2" Margin="8,0,0,0">
+                    <Run Text="{Binding StateGlyph, Mode=OneWay}" FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets" FontSize="11"/>
+                    <Run Text="{Binding StateText, Mode=OneWay}"/>
+                </TextBlock>
             </Grid>
         </DataTemplate>
 
@@ -60,7 +64,10 @@
                     <TextBlock DockPanel.Dock="Left" Text="{Binding KindGlyph}" FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets" FontSize="15" VerticalAlignment="Center" Margin="0,0,8,0" Opacity="0.8"/>
                     <TextBlock Text="{Binding DisplayName}" FontWeight="SemiBold" TextTrimming="CharacterEllipsis"/>
                 </DockPanel>
-                <TextBlock Style="{StaticResource Secondary}" Text="{Binding StateText}"/>
+                <TextBlock Style="{StaticResource Secondary}" TextWrapping="NoWrap" TextTrimming="CharacterEllipsis">
+                    <Run Text="{Binding StateGlyph, Mode=OneWay}" FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets" FontSize="11"/>
+                    <Run Text="{Binding StateText, Mode=OneWay}"/>
+                </TextBlock>
                 <ProgressBar Height="3" Minimum="0" Maximum="1" Value="{Binding ProgressFraction, Mode=OneWay}"
                              Visibility="{Binding State, Converter={StaticResource EnumListToVisibility}, ConverterParameter=Processing}"/>
             </StackPanel>

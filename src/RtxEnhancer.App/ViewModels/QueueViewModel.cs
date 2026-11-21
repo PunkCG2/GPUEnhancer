@@ -17,7 +17,7 @@ public sealed class QueueViewModel : ObservableObject, IAsyncDisposable
     private readonly Localizer _localizer;
     private readonly ObservedList<QueueItemViewModel> _items;
     private readonly IReadOnlyList<LanguageOption> _languages = Localizer.All
-        .Select(language => new LanguageOption(language, Localizer.NativeName(language)))
+        .Select(language => new LanguageOption(language, Localizer.NativeName(language), ShortLanguageName(language)))
         .ToArray();
     private string? _languageCode;     // the code stored in the settings (null: none chosen yet)
 
@@ -25,6 +25,7 @@ public sealed class QueueViewModel : ObservableObject, IAsyncDisposable
     private readonly RelayCommand _cancelCommand;
     private readonly RelayCommand _removeSelectedCommand;
     private readonly RelayCommand _removeFinishedCommand;
+    private readonly RelayCommand _removeAllCommand;
     private readonly RelayCommand _applyToAllCommand;
     private readonly RelayCommand _openFolderCommand;
 
@@ -77,6 +78,7 @@ public sealed class QueueViewModel : ObservableObject, IAsyncDisposable
         _cancelCommand = new RelayCommand(_ => Cancel(), _ => IsBusy);
         _removeSelectedCommand = new RelayCommand(_ => RemoveSelected(), _ => CanRemoveSelected);
         _removeFinishedCommand = new RelayCommand(_ => RemoveFinished(), _ => HasFinishedRows);
+        _removeAllCommand = new RelayCommand(_ => RemoveAll(), _ => CanRemoveAll);
         _applyToAllCommand = new RelayCommand(_ => ApplyToAll(), _ => CanApplyToAll);
         _openFolderCommand = new RelayCommand(_ => _shell.OpenFolder(BatchFolder), _ => true);
 
@@ -84,6 +86,7 @@ public sealed class QueueViewModel : ObservableObject, IAsyncDisposable
         CancelCommand = _cancelCommand;
         RemoveSelectedCommand = _removeSelectedCommand;
         RemoveFinishedCommand = _removeFinishedCommand;
+        RemoveAllCommand = _removeAllCommand;
         ApplyToAllCommand = _applyToAllCommand;
         OpenFolderCommand = _openFolderCommand;
     }
@@ -188,7 +191,7 @@ public sealed class QueueViewModel : ObservableObject, IAsyncDisposable
                 }
                 var parts = new List<string>
                 {
-                    _host.Startup.GpuName,
+                    ShortGpuName(_host.Startup.GpuName),
                     _host.Startup.VsrAvailable ? "VSR" : _localizer["Option_NoVsr"],
                     _host.Startup.FrucAvailable ? "FRUC" : _localizer["Option_NoFruc"],
                 };
@@ -196,6 +199,20 @@ public sealed class QueueViewModel : ObservableObject, IAsyncDisposable
             }
         }
     }
+
+    // The card name without the maker: every supported card is from NVIDIA, so the word only takes room.
+    internal static string ShortGpuName(string name)
+    {
+        const string maker = "NVIDIA";
+        string trimmed = name.Trim();
+        return trimmed.StartsWith(maker, StringComparison.OrdinalIgnoreCase) && trimmed.Length > maker.Length
+            ? trimmed[maker.Length..].TrimStart()
+            : trimmed;
+    }
+
+    // Two letters for the closed language selector: ES, EN, PT.
+    private static string ShortLanguageName(AppLanguage language) =>
+        LanguageDetector.Code(language)[..2].ToUpperInvariant();
 
     public string? StartupError
     {
@@ -288,6 +305,9 @@ public sealed class QueueViewModel : ObservableObject, IAsyncDisposable
     public ICommand RemoveSelectedCommand { get; }
 
     public ICommand RemoveFinishedCommand { get; }
+
+    // Removes every row, finished or not, except the one being processed.
+    public ICommand RemoveAllCommand { get; }
 
     public ICommand ApplyToAllCommand { get; }
 
@@ -533,6 +553,26 @@ public sealed class QueueViewModel : ObservableObject, IAsyncDisposable
         {
             RemoveWhere(IsFinished);
             Refresh();
+        }
+    }
+
+    private void RemoveAll()
+    {
+        lock (_host.Gate)
+        {
+            RemoveWhere(_ => true);
+            Refresh();
+        }
+    }
+
+    private bool CanRemoveAll
+    {
+        get
+        {
+            lock (_host.Gate)
+            {
+                return _items.Any(row => row.State != QueueItemState.Processing);
+            }
         }
     }
 
@@ -964,6 +1004,7 @@ public sealed class QueueViewModel : ObservableObject, IAsyncDisposable
             _cancelCommand.RaiseCanExecuteChanged();
             _removeSelectedCommand.RaiseCanExecuteChanged();
             _removeFinishedCommand.RaiseCanExecuteChanged();
+            _removeAllCommand.RaiseCanExecuteChanged();
             _applyToAllCommand.RaiseCanExecuteChanged();
         });
     }

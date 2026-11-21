@@ -23,19 +23,46 @@
                 <RowDefinition Height="Auto"/>
                 <RowDefinition Height="Auto"/>
             </Grid.RowDefinitions>
+            <!-- Queue buttons: an icon each; the name is the tooltip and the accessible name. -->
             <StackPanel Grid.Column="0" Orientation="Horizontal" VerticalAlignment="Center">
-                <Button Content="{Binding Path=[Queue_Add], Mode=OneWay, Source={x:Static loc:Loc.Source}}" Padding="12,4" Margin="0,0,6,0" Click="Add_Click"/>
-                <Button Content="{Binding Path=[Queue_Remove], Mode=OneWay, Source={x:Static loc:Loc.Source}}" Padding="12,4" Margin="0,0,6,0" Command="{Binding RemoveSelectedCommand}"/>
-                <Button Content="{Binding Path=[Queue_RemoveFinished], Mode=OneWay, Source={x:Static loc:Loc.Source}}" Padding="12,4" Command="{Binding RemoveFinishedCommand}"
-                        ToolTip="{Binding Path=[Queue_RemoveFinishedTip], Mode=OneWay, Source={x:Static loc:Loc.Source}}"/>
+                <Button Width="36" Height="32" Padding="0" Margin="0,0,6,0" Click="Add_Click"
+                        ToolTip="{Binding Path=[Queue_AddTip], Mode=OneWay, Source={x:Static loc:Loc.Source}}" AutomationProperties.Name="{Binding Path=[Queue_Add], Mode=OneWay, Source={x:Static loc:Loc.Source}}">
+                    <TextBlock Text="{x:Static controls:Glyphs.Add}" FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets" FontSize="16"/>
+                </Button>
+                <Button Width="36" Height="32" Padding="0" Margin="0,0,6,0" Command="{Binding RemoveSelectedCommand}"
+                        ToolTip="{Binding Path=[Queue_RemoveTip], Mode=OneWay, Source={x:Static loc:Loc.Source}}" AutomationProperties.Name="{Binding Path=[Queue_Remove], Mode=OneWay, Source={x:Static loc:Loc.Source}}">
+                    <TextBlock Text="{x:Static controls:Glyphs.Remove}" FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets" FontSize="16"/>
+                </Button>
+                <Button Width="36" Height="32" Padding="0" Margin="0,0,6,0" Command="{Binding RemoveFinishedCommand}"
+                        ToolTip="{Binding Path=[Queue_RemoveFinishedTip], Mode=OneWay, Source={x:Static loc:Loc.Source}}" AutomationProperties.Name="{Binding Path=[Queue_RemoveFinished], Mode=OneWay, Source={x:Static loc:Loc.Source}}">
+                    <TextBlock Text="{x:Static controls:Glyphs.RemoveFinished}" FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets" FontSize="16"/>
+                </Button>
+                <Button Width="36" Height="32" Padding="0" Margin="0,0,0,0" Command="{Binding RemoveAllCommand}"
+                        ToolTip="{Binding Path=[Queue_RemoveAllTip], Mode=OneWay, Source={x:Static loc:Loc.Source}}" AutomationProperties.Name="{Binding Path=[Queue_RemoveAll], Mode=OneWay, Source={x:Static loc:Loc.Source}}">
+                    <TextBlock Text="{x:Static controls:Glyphs.RemoveAll}" FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets" FontSize="16"/>
+                </Button>
             </StackPanel>
             <!-- The detected hardware takes the space left and is trimmed in a narrow window; the full text is its tooltip. -->
             <TextBlock Grid.Column="1" VerticalAlignment="Center" HorizontalAlignment="Right" Text="{Binding GpuStatusText}"
                        Style="{StaticResource Secondary}" Margin="16,0,12,0" TextTrimming="CharacterEllipsis" TextWrapping="NoWrap"
                        ToolTip="{Binding GpuStatusText}"/>
+            <!-- Closed, the selector shows two letters (ES); the list shows the full names. A ComboBoxItem exists only
+                 around the entries of the list, so its absence tells the template it is the closed box. -->
             <ComboBox Grid.Column="2" ItemsSource="{Binding Languages}" SelectedItem="{Binding SelectedLanguage, Mode=TwoWay}"
-                      DisplayMemberPath="NativeName" MinWidth="150" VerticalAlignment="Center"
-                      AutomationProperties.Name="{Binding Path=[Header_LanguageName], Mode=OneWay, Source={x:Static loc:Loc.Source}}"/>
+                      VerticalAlignment="Center" TextSearch.TextPath="NativeName"
+                      ToolTip="{Binding SelectedLanguage.NativeName}"
+                      AutomationProperties.Name="{Binding Path=[Header_LanguageName], Mode=OneWay, Source={x:Static loc:Loc.Source}}">
+                <ComboBox.ItemTemplate>
+                    <DataTemplate>
+                        <TextBlock x:Name="Name" Text="{Binding NativeName}"/>
+                        <DataTemplate.Triggers>
+                            <DataTrigger Binding="{Binding RelativeSource={RelativeSource AncestorType=ComboBoxItem}}" Value="{x:Null}">
+                                <Setter TargetName="Name" Property="Text" Value="{Binding ShortName}"/>
+                            </DataTrigger>
+                        </DataTemplate.Triggers>
+                    </DataTemplate>
+                </ComboBox.ItemTemplate>
+            </ComboBox>
             <TextBlock Grid.Row="1" Grid.ColumnSpan="3" HorizontalAlignment="Left" Margin="0,4,0,0" TextWrapping="Wrap"
                        Text="{Binding StartupError}" Foreground="{DynamicResource SystemFillColorCriticalBrush}"
                        Visibility="{Binding StartupError, Converter={StaticResource TextToVisibility}}"/>

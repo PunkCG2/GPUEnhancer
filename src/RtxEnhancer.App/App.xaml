@@ -12,7 +12,7 @@
         <!-- One choice of a group (scale, FPS, format): a toggle button. Disabled ones show their reason. -->
         <Style x:Key="ChoiceItem" TargetType="ListBoxItem">
             <Setter Property="IsEnabled" Value="{Binding IsEnabled}"/>
-            <Setter Property="ToolTip" Value="{Binding DisabledReason}"/>
+            <Setter Property="ToolTip" Value="{Binding ToolTipText}"/>
             <Setter Property="ToolTipService.ShowOnDisabled" Value="True"/>
             <Setter Property="Visibility" Value="{Binding IsVisible, Converter={StaticResource BoolToVisibility}}"/>
             <Setter Property="AutomationProperties.Name" Value="{Binding Label}"/>

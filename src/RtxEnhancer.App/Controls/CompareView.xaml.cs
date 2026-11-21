@@ -35,9 +35,16 @@ public partial class CompareView : UserControl
     private bool _processedOpened;
     private bool _originalOpened;
 
+    // More than two frames at 30 fps is visible in a side-by-side comparison.
+    private static readonly TimeSpan SyncTolerance = TimeSpan.FromMilliseconds(70);
+    private readonly System.Windows.Threading.DispatcherTimer _syncTimer;
+
     public CompareView()
     {
         InitializeComponent();
+        _syncTimer = new System.Windows.Threading.DispatcherTimer { Interval = TimeSpan.FromMilliseconds(250) };
+        _syncTimer.Tick += Sync_Tick;
+        Unloaded += (_, _) => _syncTimer.Stop();
     }
 
     public MediaInfo? Media
@@ -98,9 +105,17 @@ public partial class CompareView : UserControl
             return;
         }
 
+        // Media and Preview change one after the other when another row is selected: for a moment the preview may
+        // still be the one of the previous row, of the other kind. A preview of the other kind is ignored.
+        if (preview is not null && preview.IsVideo != (media.Kind == MediaKind.Video))
+        {
+            preview = null;
+        }
+
         if (media.Kind == MediaKind.Image)
         {
             ShowVideos(false);
+            StopVideos();
             ProcessedImage.Source = Load(preview?.ProcessedPath ?? media.Path);
             OriginalImage.Source = Load(preview?.OriginalPath ?? media.Path);
         }
@@ -133,12 +148,14 @@ public partial class CompareView : UserControl
         _originalOpened = false;
         ProcessedVideo.Source = new Uri(preview.ProcessedPath);
         OriginalVideo.Source = new Uri(preview.OriginalPath);
-        ProcessedVideo.Play();
-        OriginalVideo.Play();
+        // Paused, not playing: each clip opens at its own pace, and neither may run before the other is ready.
+        ProcessedVideo.Pause();
+        OriginalVideo.Pause();
     }
 
     private void StopVideos()
     {
+        _syncTimer.Stop();
         ProcessedVideo.Stop();
         OriginalVideo.Stop();
         ProcessedVideo.Source = null;
@@ -152,19 +169,37 @@ public partial class CompareView : UserControl
         if (ReferenceEquals(sender, OriginalVideo)) _originalOpened = true;
         if (_processedOpened && _originalOpened)
         {
-            ProcessedVideo.Position = TimeSpan.Zero;
-            OriginalVideo.Position = TimeSpan.Zero;
-            ProcessedVideo.Play();
-            OriginalVideo.Play();
+            StartTogether();
         }
     }
 
-    private void Video_MediaEnded(object sender, RoutedEventArgs e)
+    private void Video_MediaEnded(object sender, RoutedEventArgs e) => StartTogether();
+
+    // Both clips go to the start and are told to play one right after the other.
+    private void StartTogether()
     {
+        ProcessedVideo.Pause();
+        OriginalVideo.Pause();
         ProcessedVideo.Position = TimeSpan.Zero;
         OriginalVideo.Position = TimeSpan.Zero;
         ProcessedVideo.Play();
         OriginalVideo.Play();
+        _syncTimer.Start();
+    }
+
+    // While the clips play, the original follows the processed one: when they drift apart by more than the
+    // tolerance, the original jumps to the position of the processed clip.
+    private void Sync_Tick(object? sender, EventArgs e)
+    {
+        if (!_processedOpened || !_originalOpened)
+        {
+            return;
+        }
+        TimeSpan target = ProcessedVideo.Position;
+        if ((OriginalVideo.Position - target).Duration() > SyncTolerance)
+        {
+            OriginalVideo.Position = target;
+        }
     }
 
     private async void RequestFrame()
@@ -186,7 +221,7 @@ public partial class CompareView : UserControl
             {
                 return;
             }
-            BitmapImage frame = Load(png);
+            BitmapImage? frame = Load(png);
             ProcessedImage.Source = frame;
             OriginalImage.Source = frame;
             Layout();
@@ -197,15 +232,26 @@ public partial class CompareView : UserControl
         }
     }
 
-    private static BitmapImage Load(string path)
+    // The picture of a file, or null when Windows cannot read it (a missing file, or a format without a decoder
+    // installed). A picture that cannot be shown must not close the program.
+    private static BitmapImage? Load(string path)
     {
-        var image = new BitmapImage();
-        image.BeginInit();
-        image.CacheOption = BitmapCacheOption.OnLoad;
-        image.UriSource = new Uri(path);
-        image.EndInit();
-        image.Freeze();
-        return image;
+        try
+        {
+            var image = new BitmapImage();
+            image.BeginInit();
+            image.CacheOption = BitmapCacheOption.OnLoad;
+            image.UriSource = new Uri(path);
+            image.EndInit();
+            image.Freeze();
+            return image;
+        }
+        catch (Exception ex) when (ex is NotSupportedException or System.IO.IOException or UnauthorizedAccessException
+                                       or ArgumentException or UriFormatException
+                                       or System.Runtime.InteropServices.COMException or InvalidOperationException)
+        {
+            return null;
+        }
     }
 
     // ---------- Layout ----------
