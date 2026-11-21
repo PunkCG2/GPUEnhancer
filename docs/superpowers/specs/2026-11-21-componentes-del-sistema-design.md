@@ -68,7 +68,8 @@ El orden cambia respecto a hoy (hoy gana la copia junto a la app): lo pide el us
 La app es un programa .NET: sin .NET no arranca y no puede mostrar nada. Por eso el `RtxEnhancer.exe` de la carpeta pasa a ser un **lanzador nativo** (C++, sin dependencias), y la app queda en una subcarpeta.
 
 ```
-RtxEnhancer  RtxEnhancer.exe      lanzador nativo
+RtxEnhancer\
+  RtxEnhancer.exe      lanzador nativo
   LICENCIAS.txt
   app\                 la app .NET y sus bibliotecas (su ejecutable sigue llamándose RtxEnhancer.exe)
   dotnet\              solo si se descargó .NET
