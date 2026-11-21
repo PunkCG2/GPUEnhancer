@@ -40,15 +40,42 @@ Confirma lo observado por el usuario: a 4x, en este material, VSR Máxima apenas
 - Cargar el modelo: 0,5 s (1,65 s la primera vez).
 - Unos 10 ms por mosaico de 128×128.
 - **Imágenes:** más rápido que VSR en el total, porque VSR paga 2,5 s de arranque de NGX.
-- **Video:** unos 3 fotogramas por segundo a 640×360 con esta implementación. VSR va por encima de 100. Un video de 3 minutos a 30 fps tardaría del orden de media hora, frente a segundos con VSR.
+- **Video:** unos 3 fotogramas por segundo a 640×360 por mosaicos. Ese dato quedó superado: ver la segunda ronda.
 
-Los tiempos de video son pesimistas: los mosaicos se procesan de uno en uno y los píxeles se copian con código lento. Una integración con el fotograma entero en una sola pasada iría más rápido. No se midió cuánto.
+## Segunda ronda: fotograma entero (2026-11-21)
+
+El dato de "unos 3 fotogramas por segundo" de la primera ronda medía la prueba, no el modelo: procesaba mosaicos de 128×128 de uno en uno. Se reescribió el modelo a tamaño libre (`spikes/sr_onnx/make_dynamic.py`, sin dependencias: cambia las dimensiones fijas de entrada y salida del archivo ONNX) y se midió con el fotograma entero en una sola pasada.
+
+La imagen es la misma que por mosaicos: PSNR de 54,9 dB entre ambas salidas del mismo fotograma.
+
+Inferencia sola, mediana de 30 fotogramas, DirectML:
+
+| Entrada | Salida 4x | Por fotograma | Fotogramas por segundo |
+|---|---|---|---|
+| 320×240 | 1280×960 | 10,2 ms | 98 |
+| 640×360 | 2560×1440 | 28,7 ms | 35 |
+| 960×540 | 3840×2160 | 66,6 ms | 15 |
+| 1280×720 | 5120×2880 | 116,7 ms | 8,6 |
+| 1920×1080 | 7680×4320 | 261,9 ms | 3,8 |
+
+Clip real de 5 s (640×360, 150 fotogramas) de punta a punta, con decodificación y codificación HEVC: 7,78 s, 19,3 fps. VSR Máxima sobre el mismo segmento: 1,11 s, 135 fps. De los 52 ms por fotograma del modelo, 31 son inferencia; el resto es conversión de píxeles en código sin optimizar y las tuberías.
+
+Lectura:
+- **Video de baja resolución (hasta 640×360 de entrada): viable.** Unas 7 veces más lento que VSR, no cientos.
+- **Entrada de 720p o más: lento.** 1080p a 4x son 3,8 fps solo de inferencia.
+- El coste crece con los píxeles de entrada. Como el modelo siempre hace 4x, para pedir 2x se calcula 4x y se reduce: se paga lo mismo.
+
+Sin medir: media precisión (FP16), mantener los datos en la GPU entre pasos, y los proveedores CUDA o TensorRT. Cualquiera de los tres puede mejorar estas cifras.
+
+Parpadeo entre fotogramas: se generaron dos clips comparativos (`spikes/out/sr/cmp_clip.mp4` y `cmp_clip_crop.mp4`) para juzgarlo a ojo. No se evaluó de forma automática.
+
+Nota de proceso: no se instaló el paquete `onnx` de PyPI que se había previsto. Arrastraba cuatro dependencias más (numpy, protobuf, ml_dtypes, typing_extensions) y el cambio de dimensiones se pudo hacer con un script propio.
 
 ## Límites de la prueba
 
 - Cinco muestras, todas pequeñas. No se probó con 1080p ni 4K de entrada.
 - Dos comparaciones revisadas con detalle; las otras tres generadas y no examinadas.
-- Sin prueba de estabilidad temporal en video: un modelo que trabaja fotograma a fotograma puede parpadear. No se comprobó.
+- Estabilidad temporal en video: pendiente de juicio a ojo sobre los clips de la segunda ronda.
 - Solo 4x. Para 2x o 3x habría que reducir después.
 - DirectML en una sola GPU. No se probó la variante CUDA ni TensorRT.
 
