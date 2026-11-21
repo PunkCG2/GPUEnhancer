@@ -2,6 +2,7 @@ using System.ComponentModel;
 using System.Windows;
 using System.Windows.Controls;
 using RtxEnhancer.App.Controls;
+using RtxEnhancer.App.Localization;
 using RtxEnhancer.App.Logic;
 using RtxEnhancer.App.ViewModels;
 
@@ -31,7 +32,15 @@ public partial class MainWindow : Window
 
     public MainWindow(QueueViewModel queue, Func<string, TimeSpan, Task<string>> frameProvider)
     {
+        // The bindings of {loc:T} read the localizer of the queue: it is set before the XAML is loaded.
+        Loc.Use(queue.Localizer);
         InitializeComponent();
+        // The window title is bound in code: a markup extension cannot give a Binding to Window.Title.
+        SetBinding(TitleProperty, new System.Windows.Data.Binding("[Header_AppName]")
+        {
+            Source = Loc.Source,
+            Mode = System.Windows.Data.BindingMode.OneWay,
+        });
         _queue = queue;
         DataContext = queue;
         PreviewPanel.FrameProvider = frameProvider;

@@ -1,6 +1,7 @@
 using System.Diagnostics;
 using System.IO;
 using System.Globalization;
+using RtxEnhancer.App.Logic;
 using Engine = RtxEnhancer.Engine;
 
 namespace RtxEnhancer.App.Services;
@@ -16,9 +17,7 @@ public sealed class EnhancerService : IEnhancerService
     private const int PreviewMaxSide = 1920;
     private const int ThumbnailMaxSide = 1280;
     private const int PreviewPngCompression = 92;
-    private const string NoVsrReason = "El superescalado VSR no está disponible en esta GPU o con este controlador.";
-    private static readonly CultureInfo Spanish = CultureInfo.GetCultureInfo("es-ES");
-
+    private readonly Localizer _localizer;
     private readonly string _appDirectory;
     private readonly string _previewRoot;
     private readonly SemaphoreSlim _coreGate = new(1, 1);
@@ -31,17 +30,35 @@ public sealed class EnhancerService : IEnhancerService
     private CancellationTokenSource? _processCts;
     private bool _disposed;
 
-    public EnhancerService()
-        : this(AppContext.BaseDirectory, Path.Combine(Path.GetTempPath(), "RtxEnhancer", "preview"))
+    public EnhancerService(Localizer localizer)
+        : this(AppContext.BaseDirectory, Path.Combine(Path.GetTempPath(), "RtxEnhancer", "preview"), localizer)
     {
     }
 
     // appDirectory holds rtxenh.dll, nvngx_vsr.dll and the worker folder. previewRoot is emptied on start and removed on dispose.
-    public EnhancerService(string appDirectory, string previewRoot)
+    // The engine messages follow the language of the localizer (EngineText.Language, process-wide), now and on each change.
+    public EnhancerService(string appDirectory, string previewRoot, Localizer? localizer = null)
     {
         _appDirectory = Path.GetFullPath(appDirectory);
         _previewRoot = Path.GetFullPath(previewRoot);
+        _localizer = localizer ?? new Localizer(AppLanguage.Es);
+        Engine.EngineText.Language = ToEngineLanguage(_localizer.Language);
+        _localizer.Changed += OnLanguageChanged;
     }
+
+    private void OnLanguageChanged(object? sender, EventArgs e) =>
+        Engine.EngineText.Language = ToEngineLanguage(_localizer.Language);
+
+    private static Engine.EngineLanguage ToEngineLanguage(AppLanguage language) => language switch
+    {
+        AppLanguage.En => Engine.EngineLanguage.En,
+        AppLanguage.PtBr => Engine.EngineLanguage.PtBr,
+        _ => Engine.EngineLanguage.Es,
+    };
+
+    // A failure of the core (or of a helper process) as a message for the user, with its raw text kept apart.
+    private static ServiceException Failure(Exception ex) =>
+        new(ex.Message, (ex as Engine.EngineException)?.TechnicalDetail);
 
     // Folder of the temporary preview files (for tests and diagnostics).
     public string PreviewRoot => _previewRoot;
@@ -86,7 +103,7 @@ public sealed class EnhancerService : IEnhancerService
                 caps.GpuName,
                 $"{caps.DriverMajor.ToString(CultureInfo.InvariantCulture)}.{caps.DriverMinor.ToString("00", CultureInfo.InvariantCulture)}",
                 caps.VsrAvailable,
-                caps.VsrAvailable ? null : NoVsrReason,
+                caps.VsrAvailable ? null : _localizer["Err_NoVsrReason"],
                 fruc,
                 fruc ? null : frucReason,
                 caps.VsrMaxScale,
@@ -102,7 +119,7 @@ public sealed class EnhancerService : IEnhancerService
         }
         catch (Engine.EngineException ex)
         {
-            throw new ServiceException(ex.Message);
+            throw Failure(ex);
         }
     }
 
@@ -111,7 +128,7 @@ public sealed class EnhancerService : IEnhancerService
     public Task<MediaInfo> ProbeAsync(string path, CancellationToken cancel) =>
         Task.Run(() => Probe(path, cancel), cancel);
 
-    private static MediaInfo Probe(string path, CancellationToken cancel)
+    private MediaInfo Probe(string path, CancellationToken cancel)
     {
         try
         {
@@ -134,7 +151,7 @@ public sealed class EnhancerService : IEnhancerService
         }
         catch (Engine.EngineException ex)
         {
-            throw new ServiceException(ex.Message);
+            throw Failure(ex);
         }
     }
 
@@ -155,7 +172,7 @@ public sealed class EnhancerService : IEnhancerService
             height -= height % 2;
             if (width < 2 || height < 2)
             {
-                throw new ServiceException("El video es demasiado pequeño para superescalarlo.");
+                throw new ServiceException(_localizer["Err_VideoTooSmall"]);
             }
         }
 
@@ -171,7 +188,7 @@ public sealed class EnhancerService : IEnhancerService
         }
         catch (Engine.EngineException ex)
         {
-            throw new ServiceException(ex.Message);
+            throw Failure(ex);
         }
     }
 
@@ -180,7 +197,7 @@ public sealed class EnhancerService : IEnhancerService
         ArgumentNullException.ThrowIfNull(media);
         if (media.Kind != MediaKind.Video)
         {
-            throw new ServiceException("Las imágenes no tienen fotogramas.");
+            throw new ServiceException(_localizer["Err_ImagesNoFrames"]);
         }
         Engine.FrameSchedule schedule = Schedule(media, targetFps);
         double output = schedule.OutNum / (double)schedule.OutDen;
@@ -224,15 +241,15 @@ public sealed class EnhancerService : IEnhancerService
         }
         catch (Engine.EngineException ex)
         {
-            throw new ServiceException(ex.Message);
+            throw Failure(ex);
         }
         catch (ArgumentException ex)
         {
-            throw new ServiceException(ex.Message);
+            throw Failure(ex);
         }
         catch (InvalidOperationException ex)
         {
-            throw new ServiceException(ex.Message);
+            throw Failure(ex);
         }
     }
 
@@ -286,7 +303,7 @@ public sealed class EnhancerService : IEnhancerService
         }
     }
 
-    private static ProcessResult ProcessImage(Engine.ICore core, JobRequest request, CancellationToken token)
+    private ProcessResult ProcessImage(Engine.ICore core, JobRequest request, CancellationToken token)
     {
         var job = new Engine.ImageJob(request.Media.Path, Path.GetFullPath(request.OutputPath),
             ToEngineScale(request.Scale), request.Quality, ToEngineImageFormat(request.ImageFormat),
@@ -295,7 +312,7 @@ public sealed class EnhancerService : IEnhancerService
         return new ProcessResult(result.OutputPath, result.Width, result.Height, result.Elapsed, 0, 0, []);
     }
 
-    private static ProcessResult ProcessVideo(Engine.ICore core, Engine.WorkerCommand? worker, JobRequest request,
+    private ProcessResult ProcessVideo(Engine.ICore core, Engine.WorkerCommand? worker, JobRequest request,
         IProgress<ProgressInfo> progress, CancellationToken token)
     {
         var job = new Engine.VideoJob(request.Media.Path, Path.GetFullPath(request.OutputPath),
@@ -311,12 +328,11 @@ public sealed class EnhancerService : IEnhancerService
         var notices = new List<string>();
         if (result.FrameRateNormalized)
         {
-            notices.Add("Aviso: fotogramas por segundo variables; se normalizaron a "
-                        + request.Media.Fps.ToString("0.###", Spanish) + " fps.");
+            notices.Add(_localizer.Format("Msg_FrameRateNormalized", request.Media.Fps));
         }
         if (result.AudioReencoded)
         {
-            notices.Add("Aviso: el audio se recodificó a AAC.");
+            notices.Add(_localizer["Msg_AudioReencoded"]);
         }
         return new ProcessResult(result.OutputPath, result.Width, result.Height, result.Elapsed,
             result.InterpolatedFrames, result.RepeatedFrames, notices);
@@ -335,7 +351,7 @@ public sealed class EnhancerService : IEnhancerService
             if (_processCts is not null)
             {
                 cts.Dispose();
-                throw new OperationCanceledException("Hay un proceso en curso.");
+                throw new OperationCanceledException(_localizer["Msg_Busy"]);
             }
             superseded = _previewCts;
             _previewCts = cts;
@@ -409,7 +425,7 @@ public sealed class EnhancerService : IEnhancerService
         catch (Engine.EngineException ex)
         {
             DeleteQuietly(original, processed);
-            throw new ServiceException(ex.Message);
+            throw Failure(ex);
         }
         catch
         {
@@ -435,7 +451,7 @@ public sealed class EnhancerService : IEnhancerService
         }
         catch (Engine.EngineException ex)
         {
-            throw new ServiceException(ex.Message);
+            throw Failure(ex);
         }
     }
 
@@ -452,6 +468,7 @@ public sealed class EnhancerService : IEnhancerService
                 return;
             }
             _disposed = true;
+            _localizer.Changed -= OnLanguageChanged;
             preview = _previewCts;
             process = _processCts;
         }
@@ -494,9 +511,9 @@ public sealed class EnhancerService : IEnhancerService
             {
                 if (_disposed)
                 {
-                    throw new OperationCanceledException("La aplicación se está cerrando.");
+                    throw new OperationCanceledException(_localizer["Err_Closing"]);
                 }
-                core = _core ?? throw new ServiceException("La aplicación todavía no ha detectado la GPU.");
+                core = _core ?? throw new ServiceException(_localizer["Err_NoStartup"]);
                 worker = _worker;
             }
             cancel.ThrowIfCancellationRequested();
@@ -504,7 +521,7 @@ public sealed class EnhancerService : IEnhancerService
         }
         catch (Engine.EngineException ex)
         {
-            throw new ServiceException(ex.Message);
+            throw Failure(ex);
         }
         finally
         {
@@ -513,7 +530,7 @@ public sealed class EnhancerService : IEnhancerService
     }
 
     private StartupInfo RequireStartup() =>
-        _startup ?? throw new ServiceException("La aplicación todavía no ha detectado la GPU.");
+        _startup ?? throw new ServiceException(_localizer["Err_NoStartup"]);
 
     private Engine.FrameSchedule Schedule(MediaInfo media, int targetFps)
     {
@@ -524,7 +541,7 @@ public sealed class EnhancerService : IEnhancerService
         }
         catch (Engine.EngineException ex)
         {
-            throw new ServiceException(ex.Message);
+            throw Failure(ex);
         }
     }
 
@@ -542,11 +559,11 @@ public sealed class EnhancerService : IEnhancerService
         return ((int)Math.Round(fps * 1000), 1000);
     }
 
-    private static Engine.ScaleRequest ToEngineScale(ScaleChoice scale) => scale.Kind switch
+    private Engine.ScaleRequest ToEngineScale(ScaleChoice scale) => scale.Kind switch
     {
         ScaleKind.Factor => new Engine.ScaleRequest.Factor(scale.Factor),
         ScaleKind.Exact => new Engine.ScaleRequest.Exact(scale.Width, scale.Height),
-        _ => throw new ServiceException("Esta escala no se puede aplicar a una imagen."),
+        _ => throw new ServiceException(_localizer["Err_ScaleNotForImage"]),
     };
 
     private static Engine.ImageFormat? ToEngineImageFormat(ImageFormatChoice choice) => choice switch
@@ -574,13 +591,13 @@ public sealed class EnhancerService : IEnhancerService
         _ => "PNG",
     };
 
-    private static string VideoCodecName(string codec) => codec.ToLowerInvariant() switch
+    private string VideoCodecName(string codec) => codec.ToLowerInvariant() switch
     {
         "h264" => "H.264",
         "hevc" => "HEVC",
         "av1" => "AV1",
         "vp9" => "VP9",
-        "" => "desconocido",
+        "" => _localizer["Option_UnknownCodec"],
         _ => codec.ToUpperInvariant(),
     };
 
@@ -643,12 +660,12 @@ public sealed class EnhancerService : IEnhancerService
     {
         if (_disposed)
         {
-            throw new OperationCanceledException("La aplicación se está cerrando.");
+            throw new OperationCanceledException(_localizer["Err_Closing"]);
         }
     }
 
     // Runs ffmpeg with the given arguments. Killed when cancelled; a non-zero exit is a ServiceException with the last stderr line.
-    private static void RunFfmpeg(IReadOnlyList<string> arguments, CancellationToken cancel)
+    private void RunFfmpeg(IReadOnlyList<string> arguments, CancellationToken cancel)
     {
         cancel.ThrowIfCancellationRequested();
         var psi = new ProcessStartInfo(Engine.FfmpegLocator.Find("ffmpeg.exe"))
@@ -666,7 +683,7 @@ public sealed class EnhancerService : IEnhancerService
             psi.ArgumentList.Add(argument);
         }
 
-        using var process = Process.Start(psi) ?? throw new ServiceException("No se pudo iniciar ffmpeg.");
+        using var process = Process.Start(psi) ?? throw new ServiceException(_localizer["Err_FfmpegNotStarted"]);
         Task<string> stderr = process.StandardError.ReadToEndAsync();
         Task drain = process.StandardOutput.BaseStream.CopyToAsync(Stream.Null);
 
@@ -692,8 +709,8 @@ public sealed class EnhancerService : IEnhancerService
         if (process.ExitCode != 0)
         {
             string last = errors.Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries).LastOrDefault()
-                          ?? "sin detalles";
-            throw new ServiceException("ffmpeg falló: " + last);
+                          ?? _localizer["Err_NoDetails"];
+            throw new ServiceException(_localizer.Format("Err_FfmpegFailed", last));
         }
     }
 

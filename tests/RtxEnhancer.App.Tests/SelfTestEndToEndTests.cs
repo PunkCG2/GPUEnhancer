@@ -81,6 +81,36 @@ public sealed class SelfTestEndToEndTests
         Assert.Contains("Listo: " + image, r.Stdout);
     }
 
+    // --lang en: the lines and the summary are English; the file name and the paths are the same.
+    [Fact]
+    public async Task Selftest_english()
+    {
+        using var media = new AppMedia();
+        string batch = Path.Combine(media.Dir, "lote-en");
+
+        RunResult r = await RunAsync("--out", batch, media.Photo, "--scale", "2", "--lang", "en");
+
+        Assert.Equal(0, r.ExitCode);
+        string image = Path.Combine(batch, "Img", "foto_2x.png");
+        Assert.Contains("Done: " + image, r.Stdout);
+        Assert.DoesNotContain("Listo:", r.Stdout);
+        Assert.Contains("Batch finished: 1 done, 0 failed", r.Stdout);
+    }
+
+    // Without --lang the lines are the Spanish ones, as before.
+    [Fact]
+    public async Task Selftest_default_spanish()
+    {
+        using var media = new AppMedia();
+        string batch = Path.Combine(media.Dir, "lote-es");
+
+        RunResult r = await RunAsync("--out", batch, media.Photo, "--scale", "2");
+
+        Assert.Equal(0, r.ExitCode);
+        Assert.Contains("Listo: " + Path.Combine(batch, "Img", "foto_2x.png"), r.Stdout);
+        Assert.Contains("Lote terminado: 1 listos, 0 con error", r.Stdout);
+    }
+
     [Fact]
     public async Task Batch_same_names_from_two_folders()
     {

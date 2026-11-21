@@ -11,9 +11,9 @@ internal sealed class MemorySettingsStore : ISettingsStore
 }
 
 // A shell that never opens a folder: the self-test must not start Explorer.
-internal sealed class SilentShell : IShell
+internal sealed class SilentShell(RtxEnhancer.App.Logic.Localizer localizer) : IShell
 {
-    private readonly WindowsShell _files = new();
+    private readonly WindowsShell _files = new(localizer);
 
     public string DefaultBatchFolder => _files.DefaultBatchFolder;
 

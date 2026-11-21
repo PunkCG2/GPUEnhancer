@@ -29,4 +29,9 @@ public sealed record ProcessResult(string OutputPath, int Width, int Height, Tim
 public sealed record PreviewResult(string OriginalPath, string ProcessedPath, bool IsVideo,
     TimeSpan Start, TimeSpan Length);
 
-public sealed class ServiceException(string message) : Exception(message);
+// A message for the user, in the language of the window when it was raised. TechnicalDetail is the raw text of the
+// core or of ffmpeg, shown apart when present.
+public sealed class ServiceException(string message, string? technicalDetail = null) : Exception(message)
+{
+    public string? TechnicalDetail { get; } = technicalDetail;
+}

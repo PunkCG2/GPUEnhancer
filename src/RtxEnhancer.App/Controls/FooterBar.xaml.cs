@@ -1,6 +1,7 @@
 using System.Windows;
 using System.Windows.Controls;
 using Microsoft.Win32;
+using RtxEnhancer.App.Localization;
 using RtxEnhancer.App.ViewModels;
 
 namespace RtxEnhancer.App.Controls;
@@ -21,7 +22,7 @@ public partial class FooterBar : UserControl
         }
         var dialog = new OpenFolderDialog
         {
-            Title = UiText.BatchFolderDialogTitle,
+            Title = Loc.Localizer["Footer_BatchFolderDialogTitle"],
             InitialDirectory = queue.BatchFolder,
         };
         if (dialog.ShowDialog(Window.GetWindow(this)) == true)

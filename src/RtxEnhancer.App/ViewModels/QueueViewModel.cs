@@ -1,4 +1,6 @@
+using System.Globalization;
 using System.Windows.Input;
+using RtxEnhancer.App.Logic;
 using RtxEnhancer.App.Services;
 
 namespace RtxEnhancer.App.ViewModels;
@@ -12,7 +14,12 @@ public sealed class QueueViewModel : ObservableObject, IAsyncDisposable
     private readonly IOutputPlanner _planner;
     private readonly ISettingsStore _settings;
     private readonly IShell _shell;
+    private readonly Localizer _localizer;
     private readonly ObservedList<QueueItemViewModel> _items;
+    private readonly IReadOnlyList<LanguageOption> _languages = Localizer.All
+        .Select(language => new LanguageOption(language, Localizer.NativeName(language)))
+        .ToArray();
+    private string? _languageCode;     // the code stored in the settings (null: none chosen yet)
 
     private readonly RelayCommand _processCommand;
     private readonly RelayCommand _cancelCommand;
@@ -32,19 +39,34 @@ public sealed class QueueViewModel : ObservableObject, IAsyncDisposable
     private int _runDone;
     private int _runFailed;
     private int _runCancelled;
-    private string? _messageText;
+
+    // The message of the queue is kept as a key and its arguments (read again in each language), or as the raw text
+    // of the service, which stays as it was written.
+    private string? _messageKey;
+    private object?[] _messageArgs = Array.Empty<object?>();
+    private string? _messageRaw;
     private bool _messageIsError;
 
+    // The queue, its language and its settings. The initial language: the one forced by the caller (--lang), else
+    // the one stored in the settings when it is valid, else the one of the given UI culture (never the machine's).
     public QueueViewModel(IEnhancerService service, IOutputPlanner planner, ISettingsStore settings,
-        IShell shell, TimeSpan previewDebounce)
+        IShell shell, TimeSpan previewDebounce, Localizer localizer, CultureInfo uiCulture, AppLanguage? forcedLanguage = null)
     {
+        ArgumentNullException.ThrowIfNull(localizer);
+        ArgumentNullException.ThrowIfNull(uiCulture);
         _planner = planner;
         _settings = settings;
         _shell = shell;
-        _host = new QueueHost(service, CapturedContext, previewDebounce);
+        _localizer = localizer;
+        _host = new QueueHost(service, CapturedContext, previewDebounce, localizer);
         _items = new ObservedList<QueueItemViewModel>(Dispatch);
 
         AppSettings saved = settings.Load();
+        AppLanguage? storedLanguage = LanguageDetector.Parse(saved.Language);
+        _languageCode = storedLanguage is { } stored ? LanguageDetector.Code(stored) : null;
+        localizer.Language = forcedLanguage ?? storedLanguage ?? LanguageDetector.FromCulture(uiCulture);
+        localizer.Changed += OnLanguageChanged;
+
         _batchFolder = string.IsNullOrWhiteSpace(saved.BatchFolder) ? shell.DefaultBatchFolder : saved.BatchFolder;
         _openFolderWhenDone = saved.OpenFolderWhenDone;
         _batchFolderError = planner.ValidateBatchFolder(_batchFolder);
@@ -62,6 +84,63 @@ public sealed class QueueViewModel : ObservableObject, IAsyncDisposable
         RemoveFinishedCommand = _removeFinishedCommand;
         ApplyToAllCommand = _applyToAllCommand;
         OpenFolderCommand = _openFolderCommand;
+    }
+
+    // Queue created with the Spanish texts (no forced language, nothing stored): for callers that do not show a window.
+    public QueueViewModel(IEnhancerService service, IOutputPlanner planner, ISettingsStore settings,
+        IShell shell, TimeSpan previewDebounce)
+        : this(service, planner, settings, shell, previewDebounce, new Localizer(AppLanguage.Es),
+            CultureInfo.GetCultureInfo("es-ES"), AppLanguage.Es)
+    {
+    }
+
+    // The localizer of the texts; shared with the rows.
+    public Localizer Localizer => _localizer;
+
+    // ---------- Language ----------
+
+    // The three languages, each with its own name. Read-only.
+    public IReadOnlyList<LanguageOption> Languages => _languages;
+
+    // Changing the language changes only the texts: no setting, selection, state, run or preview changes. The choice
+    // is saved once, unless it is the language already in use.
+    public LanguageOption SelectedLanguage
+    {
+        get
+        {
+            lock (_host.Gate)
+            {
+                return _languages.Single(option => option.Language == _localizer.Language);
+            }
+        }
+        set
+        {
+            ArgumentNullException.ThrowIfNull(value);
+            if (value.Language == _localizer.Language)
+            {
+                return;
+            }
+            _localizer.Language = value.Language;
+            lock (_host.Gate)
+            {
+                _languageCode = LanguageDetector.Code(value.Language);
+                SaveSettings();
+            }
+        }
+    }
+
+    // Localizer.Changed: every text is read again, in the queue and in all the rows.
+    private void OnLanguageChanged(object? sender, EventArgs e)
+    {
+        lock (_host.Gate)
+        {
+            foreach (QueueItemViewModel item in _items)
+            {
+                item.RefreshLanguage();
+            }
+            RefreshAll();
+            RaiseBatchProgress();
+        }
     }
 
     // ---------- Startup ----------
@@ -99,15 +178,15 @@ public sealed class QueueViewModel : ObservableObject, IAsyncDisposable
                 }
                 if (_host.Startup is null)
                 {
-                    return UiText.Starting;
+                    return _localizer["Header_Starting"];
                 }
                 var parts = new List<string>
                 {
                     _host.Startup.GpuName,
-                    _host.Startup.VsrAvailable ? "VSR" : UiText.NoVsrShort,
-                    _host.Startup.FrucAvailable ? "FRUC" : UiText.NoFrucShort,
+                    _host.Startup.VsrAvailable ? "VSR" : _localizer["Option_NoVsr"],
+                    _host.Startup.FrucAvailable ? "FRUC" : _localizer["Option_NoFruc"],
                 };
-                return string.Join(" · ", parts);
+                return string.Join(_localizer["Queue_Separator"], parts);
             }
         }
     }
@@ -214,9 +293,9 @@ public sealed class QueueViewModel : ObservableObject, IAsyncDisposable
             {
                 return _selected?.Media?.Kind switch
                 {
-                    MediaKind.Video => UiText.ApplyToAllVideos,
-                    MediaKind.Image => UiText.ApplyToAllImages,
-                    _ => UiText.ApplyToAllGeneric,
+                    MediaKind.Video => _localizer["Settings_ApplyToAllVideos"],
+                    MediaKind.Image => _localizer["Settings_ApplyToAllImages"],
+                    _ => _localizer["Settings_ApplyToAll"],
                 };
             }
         }
@@ -356,7 +435,8 @@ public sealed class QueueViewModel : ObservableObject, IAsyncDisposable
                     return string.Empty;
                 }
                 int index = RunFinishedCount() + (_current is null ? 0 : 1);
-                return UiText.BatchProgress(index, RunCount(), _remainingText ?? UiText.UnknownClock);
+                return _localizer.Format("Msg_BatchProgress", index, RunCount(),
+                    _remainingText ?? _localizer["Preview_UnknownClock"]);
             }
         }
     }
@@ -367,7 +447,7 @@ public sealed class QueueViewModel : ObservableObject, IAsyncDisposable
         {
             lock (_host.Gate)
             {
-                return _messageText;
+                return _messageKey is null ? _messageRaw : _localizer.Format(_messageKey, _messageArgs);
             }
         }
     }
@@ -393,6 +473,7 @@ public sealed class QueueViewModel : ObservableObject, IAsyncDisposable
                 return;
             }
             _host.Disposed = true;
+            _localizer.Changed -= OnLanguageChanged;
             _processCts?.Cancel();
             foreach (QueueItemViewModel item in _items)
             {
@@ -476,7 +557,7 @@ public sealed class QueueViewModel : ObservableObject, IAsyncDisposable
             _runDone = 0;
             _runFailed = 0;
             _runCancelled = 0;
-            SetMessage(null, false);
+            ClearMessage();
             foreach (QueueItemViewModel item in _items)
             {
                 item.CancelPreviewForRun();
@@ -553,6 +634,7 @@ public sealed class QueueViewModel : ObservableObject, IAsyncDisposable
         ProcessResult? result = null;
         string? failure = null;
         bool cancelled = false;
+        string? detail = null;
         try
         {
             result = await _host.Service.ProcessAsync(
@@ -567,6 +649,7 @@ public sealed class QueueViewModel : ObservableObject, IAsyncDisposable
         catch (Exception ex)
         {
             failure = ex.Message;
+            detail = (ex as ServiceException)?.TechnicalDetail;
         }
 
         lock (_host.Gate)
@@ -585,7 +668,8 @@ public sealed class QueueViewModel : ObservableObject, IAsyncDisposable
             }
             else
             {
-                row.FailProcessing(failure ?? UiText.UnknownError);
+                // failure is null only when the row has no text of its own: the row then shows the unknown error.
+                row.FailProcessing(failure, detail);
                 _runFailed++;
             }
             RaiseBatchProgress();
@@ -625,7 +709,7 @@ public sealed class QueueViewModel : ObservableObject, IAsyncDisposable
                 return;
             }
             row.ReportProgress(info);
-            _remainingText = QueueItemViewModel.RemainingClock(info);
+            _remainingText = row.RemainingClock(info);
             RaiseBatchProgress();
         }
     }
@@ -641,7 +725,8 @@ public sealed class QueueViewModel : ObservableObject, IAsyncDisposable
             _processCts = null;
             _current = null;
             _remainingText = null;
-            SetMessage(UiText.RunFinished(_runDone, _runFailed, _runCancelled), _runFailed > 0);
+            SetMessageKey(_runCancelled > 0 ? "Msg_RunFinishedCancelled" : "Msg_RunFinished", _runFailed > 0,
+                _runDone, _runFailed, _runCancelled);
             openFolder = !token.IsCancellationRequested && _runDone > 0 && _openFolderWhenDone && !_host.Disposed;
             folder = _batchFolder;
             RefreshAll();
@@ -657,7 +742,7 @@ public sealed class QueueViewModel : ObservableObject, IAsyncDisposable
             {
                 lock (_host.Gate)
                 {
-                    SetMessage(ex.Message, true);
+                    SetRawMessage(ex.Message, true);
                 }
             }
         }
@@ -669,19 +754,19 @@ public sealed class QueueViewModel : ObservableObject, IAsyncDisposable
     {
         if (_host.StartupError is not null)
         {
-            return UiText.NotReady(_host.StartupError);
+            return _localizer.Format("Msg_NotReady", _host.StartupError);
         }
         if (_host.Startup is null)
         {
-            return UiText.Starting;
+            return _localizer["Header_Starting"];
         }
         if (_items.Count == 0)
         {
-            return UiText.QueueEmpty;
+            return _localizer["Msg_QueueEmpty"];
         }
         if (_isBusy)
         {
-            return UiText.Busy;
+            return _localizer["Msg_Busy"];
         }
         if (_batchFolderError is not null)
         {
@@ -690,13 +775,13 @@ public sealed class QueueViewModel : ObservableObject, IAsyncDisposable
         var queued = _items.Where(i => i.State == QueueItemState.Queued).ToArray();
         if (queued.Length == 0)
         {
-            return UiText.QueueNoneQueued;
+            return _localizer["Msg_QueueNoneQueued"];
         }
         foreach (QueueItemViewModel row in queued)
         {
             if (row.InvalidReason is { } reason)
             {
-                return UiText.RowNotValid(row.DisplayName, reason);
+                return _localizer.Format("Msg_RowNotValid", row.DisplayName, reason);
             }
         }
         return null;
@@ -800,15 +885,33 @@ public sealed class QueueViewModel : ObservableObject, IAsyncDisposable
     private int RunCount() => RunFinishedCount() + (_current is null ? 0 : 1) +
         _items.Count(i => i.State == QueueItemState.Queued);
 
-    private void SetMessage(string? text, bool isError)
+    // Caller holds the gate. A message of the app: its key and arguments are read again when the language changes.
+    private void SetMessageKey(string key, bool isError, params object?[] args)
     {
-        SetProperty(ref _messageText, text, nameof(MessageText));
+        _messageKey = key;
+        _messageArgs = args;
+        _messageRaw = null;
         SetProperty(ref _messageIsError, isError, nameof(MessageIsError));
+        OnPropertyChanged(nameof(MessageText));
     }
 
+    // Caller holds the gate. A text of the service (or a message of the shell): kept as it was written.
+    private void SetRawMessage(string? text, bool isError)
+    {
+        _messageKey = null;
+        _messageArgs = Array.Empty<object?>();
+        _messageRaw = text;
+        SetProperty(ref _messageIsError, isError, nameof(MessageIsError));
+        OnPropertyChanged(nameof(MessageText));
+    }
+
+    // Caller holds the gate.
+    private void ClearMessage() => SetRawMessage(null, false);
+
+    // Caller holds the gate. Settings written are the batch folder, "open when done" and the language stored.
     private void SaveSettings()
     {
-        _settings.Save(new AppSettings(_batchFolder, _openFolderWhenDone));
+        _settings.Save(new AppSettings(_batchFolder, _openFolderWhenDone, _languageCode));
     }
 
     // Caller holds the gate. Every row is refreshed, because the run changes what previews may do.

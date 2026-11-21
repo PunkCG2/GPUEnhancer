@@ -1,6 +1,7 @@
 using System.Windows;
 using System.Windows.Controls;
 using Microsoft.Win32;
+using RtxEnhancer.App.Localization;
 using RtxEnhancer.App.Logic;
 using RtxEnhancer.App.ViewModels;
 
@@ -33,8 +34,8 @@ public partial class QueueList : System.Windows.Controls.UserControl
         }
         var dialog = new OpenFileDialog
         {
-            Title = UiText.AddDialogTitle,
-            Filter = UiText.MediaFileFilter,
+            Title = Loc.Localizer["Queue_AddDialogTitle"],
+            Filter = Loc.Localizer["Queue_MediaFileFilter"],
             Multiselect = true,
             CheckFileExists = true,
         };

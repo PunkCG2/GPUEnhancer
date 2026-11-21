@@ -1,32 +1,33 @@
 using System.IO;
 using System.Globalization;
+using RtxEnhancer.App.Logic;
 using RtxEnhancer.App.Services;
 using RtxEnhancer.App.ViewModels;
 
 namespace RtxEnhancer.App;
 
 // Command-line check of the batch below the window: no window, no Explorer, no saved settings.
-//   RtxEnhancer.exe --selftest --out <carpeta> <entrada> [<entrada>...] [--fps 60|120] [--scale 1|1.5|2|3|4|none]
+//   RtxEnhancer.exe --selftest --out <carpeta> <entrada> [<entrada>...] [--fps 60|120] [--scale 1|1.5|2|3|4|none] [--lang es|en|pt-BR]
 // The options are set on the first row of each kind (image, video) and copied with "Aplicar a todos".
-// One line per file on stdout: "Listo: <salida>" or "Error: <archivo>: <motivo>".
+// One line per file on stdout: "Listo: <salida>" or "Error: <archivo>: <motivo>" (in the language of --lang; Spanish by default).
 // Exit code 0 when every file is ready; 1 when any failed; 2 for a usage error.
 internal static class SelfTest
 {
     private const int ExitOk = 0;
     private const int ExitFailure = 1;
     private const int ExitUsage = 2;
-    private const string Usage =
-        "Uso: RtxEnhancer.exe --selftest --out <carpeta> <entrada> [<entrada>...] [--fps 60|120] [--scale 1|1.5|2|3|4|none]";
     private static readonly TimeSpan Poll = TimeSpan.FromMilliseconds(100);
     private static readonly TimeSpan PreviewDebounce = TimeSpan.FromMilliseconds(300);
 
-    private sealed record Options(string Out, IReadOnlyList<string> Inputs, int? Fps, string Scale);
+    private sealed record Options(string Out, IReadOnlyList<string> Inputs, int? Fps, string Scale, AppLanguage Language);
 
     public static async Task<int> RunAsync(IReadOnlyList<string> args)
     {
+        // The language of the usage message is the one of --lang when it is valid, else Spanish.
+        var usageLocalizer = new Localizer(LanguageArgument(args) ?? AppLanguage.Es);
         if (!TryParse(args, out Options? options))
         {
-            Console.Error.WriteLine(Usage);
+            Console.Error.WriteLine(usageLocalizer["Msg_SelfUsage"]);
             return ExitUsage;
         }
 
@@ -36,50 +37,54 @@ internal static class SelfTest
         }
         catch (Exception ex)
         {
-            return Fail(ex.Message);
+            return Fail(usageLocalizer, ex.Message);
         }
     }
 
     private static async Task<int> RunBatchAsync(Options options)
     {
+        // The window's texts are not shown here: the localizer is forced to the language of --lang (never saved).
+        var localizer = new Localizer(options.Language);
+
         // Created on a thread without a synchronization context, as the view model is used without a window.
-        await using var queue = new QueueViewModel(new EnhancerService(), new OutputPlannerAdapter(),
-            new MemorySettingsStore(), new SilentShell(), PreviewDebounce);
+        await using var queue = new QueueViewModel(new EnhancerService(localizer), new OutputPlannerAdapter(),
+            new MemorySettingsStore(), new SilentShell(localizer), PreviewDebounce, localizer,
+            CultureInfo.InvariantCulture, options.Language);
 
         queue.BatchFolder = options.Out;
         if (queue.BatchFolderError is { } folderError)
         {
-            return Fail(folderError);
+            return Fail(localizer, folderError);
         }
 
         await queue.InitializeAsync().ConfigureAwait(false);
         if (queue.StartupError is { } startupError)
         {
-            return Fail(startupError);
+            return Fail(localizer, startupError);
         }
 
         string[] missing = options.Inputs.Where(path => !File.Exists(path) && !Directory.Exists(path)).ToArray();
         foreach (string path in missing)
         {
-            Console.WriteLine($"Error: {path}: no existe el archivo.");
+            Console.WriteLine(localizer.Format("Msg_SelfMissing", path));
         }
         await queue.AddAsync(options.Inputs.Except(missing).ToArray()).ConfigureAwait(false);
 
-        if (!ApplyOptions(queue, options, out string? optionError))
+        if (!ApplyOptions(queue, options, localizer, out string? optionError))
         {
-            return Fail(optionError ?? "No se pudieron aplicar las opciones.");
+            return Fail(localizer, optionError ?? localizer["Msg_SelfOptionsFailed"]);
         }
 
         if (queue.CannotProcessReason is { } reason)
         {
-            PrintRows(queue);
-            return Fail(reason);
+            PrintRows(queue, localizer);
+            return Fail(localizer, reason);
         }
 
         queue.ProcessCommand.Execute(null);
         await WaitUntilAsync(() => !queue.IsBusy).ConfigureAwait(false);
 
-        bool allReady = PrintRows(queue) && missing.Length == 0;
+        bool allReady = PrintRows(queue, localizer) && missing.Length == 0;
         if (queue.MessageText is { Length: > 0 } message)
         {
             Console.WriteLine(message);
@@ -88,7 +93,7 @@ internal static class SelfTest
     }
 
     // Sets the options on the first row of each kind and copies them to the rows of that kind.
-    private static bool ApplyOptions(QueueViewModel queue, Options options, out string? error)
+    private static bool ApplyOptions(QueueViewModel queue, Options options, Localizer localizer, out string? error)
     {
         error = null;
         foreach (MediaKind kind in new[] { MediaKind.Image, MediaKind.Video })
@@ -108,13 +113,13 @@ internal static class SelfTest
                 OptionViewModel<int?> fpsOption = source.FpsOptions.Single(o => o.Value == fps);
                 if (!fpsOption.IsEnabled)
                 {
-                    error = fpsOption.DisabledReason ?? "Esos fotogramas por segundo no están disponibles.";
+                    error = fpsOption.DisabledReason ?? localizer["Msg_SelfFpsUnavailable"];
                     return false;
                 }
                 source.SelectedFps = fpsOption;
             }
 
-            OptionViewModel<ScaleChoice>? scale = ScaleOption(source, options.Scale, out error);
+            OptionViewModel<ScaleChoice>? scale = ScaleOption(source, options.Scale, localizer, out error);
             if (scale is null)
             {
                 return false;
@@ -129,7 +134,8 @@ internal static class SelfTest
         return true;
     }
 
-    private static OptionViewModel<ScaleChoice>? ScaleOption(QueueItemViewModel row, string scale, out string? error)
+    private static OptionViewModel<ScaleChoice>? ScaleOption(QueueItemViewModel row, string scale, Localizer localizer,
+        out string? error)
     {
         error = null;
         OptionViewModel<ScaleChoice> option = scale == "none"
@@ -138,29 +144,40 @@ internal static class SelfTest
                                            && o.Value.Factor == double.Parse(scale, CultureInfo.InvariantCulture));
         if (!option.IsEnabled)
         {
-            error = option.DisabledReason ?? "Esa escala no está disponible.";
+            error = option.DisabledReason ?? localizer["Msg_SelfScaleUnavailable"];
             return null;
         }
         return option;
     }
 
     // One line per row. Returns true when every row is Done.
-    private static bool PrintRows(QueueViewModel queue)
+    private static bool PrintRows(QueueViewModel queue, Localizer localizer)
     {
         bool allReady = true;
         foreach (QueueItemViewModel row in queue.Items)
         {
             if (row.State == QueueItemState.Done && row.ResultPath is { } output)
             {
-                Console.WriteLine("Listo: " + output);
+                Console.WriteLine(localizer.Format("Msg_SelfReady", output));
             }
             else
             {
                 allReady = false;
-                Console.WriteLine($"Error: {row.DisplayName}: {row.ErrorText ?? row.StateText}");
+                Console.WriteLine(localizer.Format("Msg_SelfRowError", row.DisplayName, row.ErrorText ?? row.StateText));
+                if (row.ErrorDetail is { Length: > 0 } detail)
+                {
+                    Console.WriteLine(detail);
+                }
             }
         }
         return allReady;
+    }
+
+    // The value of --lang when it is valid ("es", "en", "pt-BR"); null otherwise.
+    private static AppLanguage? LanguageArgument(IReadOnlyList<string> args)
+    {
+        int index = args.ToList().IndexOf("--lang");
+        return index >= 0 && index + 1 < args.Count ? LanguageDetector.Parse(args[index + 1]) : null;
     }
 
     private static bool TryParse(IReadOnlyList<string> args, out Options? options)
@@ -170,6 +187,7 @@ internal static class SelfTest
         var inputs = new List<string>();
         int? fps = null;
         string scale = "2";
+        AppLanguage language = AppLanguage.Es;
 
         for (int i = 0; i < args.Count; i++)
         {
@@ -204,6 +222,14 @@ internal static class SelfTest
                         return false;
                     }
                     break;
+                case "--lang":
+                    if (i + 1 >= args.Count || LanguageDetector.Parse(args[i + 1]) is not { } parsedLanguage)
+                    {
+                        return false;
+                    }
+                    language = parsedLanguage;
+                    i++;
+                    break;
                 default:
                     if (a.StartsWith("--", StringComparison.Ordinal))
                     {
@@ -218,7 +244,7 @@ internal static class SelfTest
         {
             return false;
         }
-        options = new Options(Path.GetFullPath(outFolder), inputs.Select(Path.GetFullPath).ToArray(), fps, scale);
+        options = new Options(Path.GetFullPath(outFolder), inputs.Select(Path.GetFullPath).ToArray(), fps, scale, language);
         return true;
     }
 
@@ -230,9 +256,9 @@ internal static class SelfTest
         }
     }
 
-    private static int Fail(string message)
+    private static int Fail(Localizer localizer, string message)
     {
-        Console.Error.WriteLine("Error: " + message);
+        Console.Error.WriteLine(localizer.Format("Msg_SelfError", message));
         return ExitFailure;
     }
 }

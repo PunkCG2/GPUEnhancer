@@ -1,6 +1,7 @@
 using System.Globalization;
 using System.IO;
 using System.Windows.Input;
+using RtxEnhancer.App.Logic;
 using RtxEnhancer.App.Services;
 
 namespace RtxEnhancer.App.ViewModels;
@@ -22,8 +23,14 @@ public sealed class QueueItemViewModel : ObservableObject
     private static readonly char[] ForbiddenNameChars =
         Path.GetInvalidFileNameChars().Concat(new[] { '/', '\\' }).ToArray();
 
+    private static readonly string[] QualityKeys =
+        ["Option_QualityLow", "Option_QualityMedium", "Option_QualityHigh", "Option_QualityMax"];
+
     private readonly QueueHost _host;
     private readonly string _inputPath;
+
+    // Every text of the row comes from the queue's localizer, read when it is needed.
+    private Localizer L => _host.Localizer;
 
     private readonly OptionViewModel<ScaleChoice> _scale2x;
     private readonly OptionViewModel<ScaleChoice> _scaleExact;
@@ -41,9 +48,12 @@ public sealed class QueueItemViewModel : ObservableObject
 
     private MediaInfo? _media;
     private QueueItemState _state = QueueItemState.Probing;
-    private string? _errorText;
+    private string? _errorText;        // raw text written by the service: kept as it was
+    private string? _errorKey;         // text of the app: read in the current language
+    private string? _errorDetail;      // technical detail of the service
     private string? _resultPath;
-    private IReadOnlyList<string> _notices = Array.Empty<string>();
+    private IReadOnlyList<string> _serviceNotices = Array.Empty<string>();
+    private bool _repeatWarning;
     private double _progressFraction;
     private bool _progressKnown;
     private bool _adjustedNotice;
@@ -84,10 +94,11 @@ public sealed class QueueItemViewModel : ObservableObject
         var scale = new List<OptionViewModel<ScaleChoice>>();
         foreach (double factor in new[] { 1.0, 1.5, 2.0, 3.0, 4.0 })
         {
-            scale.Add(new OptionViewModel<ScaleChoice>(new ScaleChoice(ScaleKind.Factor, factor), UiText.FactorLabel(factor)));
+            scale.Add(new OptionViewModel<ScaleChoice>(new ScaleChoice(ScaleKind.Factor, factor),
+                () => L.Format("Option_Factor", factor)));
         }
-        _scaleExact = new OptionViewModel<ScaleChoice>(new ScaleChoice(ScaleKind.Exact), UiText.ExactLabel);
-        _scaleNone = new OptionViewModel<ScaleChoice>(new ScaleChoice(ScaleKind.None), UiText.NoScaleLabel);
+        _scaleExact = new OptionViewModel<ScaleChoice>(new ScaleChoice(ScaleKind.Exact), () => L["Option_Exact"]);
+        _scaleNone = new OptionViewModel<ScaleChoice>(new ScaleChoice(ScaleKind.None), () => L["Option_NoScale"]);
         scale.Add(_scaleExact);
         scale.Add(_scaleNone);
         ScaleOptions = scale;
@@ -96,12 +107,13 @@ public sealed class QueueItemViewModel : ObservableObject
         var quality = new List<OptionViewModel<int>>();
         for (int level = 1; level <= 4; level++)
         {
-            quality.Add(new OptionViewModel<int>(level, UiText.QualityLabels[level - 1]));
+            int index = level - 1;
+            quality.Add(new OptionViewModel<int>(level, () => L[QualityKeys[index]]));
         }
         QualityOptions = quality;
         _qualityDefault = quality.Single(o => o.Value == DefaultQuality);
 
-        _fpsOriginal = new OptionViewModel<int?>(null, UiText.OriginalFpsLabel);
+        _fpsOriginal = new OptionViewModel<int?>(null, () => L["Option_OriginalFps"]);
         FpsOptions = new List<OptionViewModel<int?>>
         {
             _fpsOriginal,
@@ -109,11 +121,11 @@ public sealed class QueueItemViewModel : ObservableObject
             new(120, "120"),
         };
 
-        _codecHevc = new OptionViewModel<CodecChoice>(CodecChoice.Hevc, UiText.HevcLabel);
-        _codecH264 = new OptionViewModel<CodecChoice>(CodecChoice.H264, UiText.H264Label);
+        _codecHevc = new OptionViewModel<CodecChoice>(CodecChoice.Hevc, () => L["Option_Hevc"]);
+        _codecH264 = new OptionViewModel<CodecChoice>(CodecChoice.H264, () => L["Option_H264"]);
         CodecOptions = new List<OptionViewModel<CodecChoice>> { _codecHevc, _codecH264 };
 
-        _formatSame = new OptionViewModel<ImageFormatChoice>(ImageFormatChoice.Same, UiText.SameFormatLabel);
+        _formatSame = new OptionViewModel<ImageFormatChoice>(ImageFormatChoice.Same, () => L["Option_SameFormat"]);
         FormatOptions = new List<OptionViewModel<ImageFormatChoice>>
         {
             _formatSame,
@@ -188,15 +200,15 @@ public sealed class QueueItemViewModel : ObservableObject
             {
                 return _state switch
                 {
-                    QueueItemState.Probing => UiText.Analyzing,
-                    QueueItemState.Queued => UiText.StateQueued,
+                    QueueItemState.Probing => L["Msg_Analyzing"],
+                    QueueItemState.Queued => L["State_Queued"],
                     QueueItemState.Processing => _progressKnown
-                        ? UiText.ProcessingPercent((int)Math.Floor(_progressFraction * 100))
-                        : UiText.Processing,
-                    QueueItemState.Done => UiText.StateDone,
-                    QueueItemState.Failed => UiText.StateFailed,
-                    QueueItemState.Cancelled => UiText.StateCancelled,
-                    _ => UiText.StateUnsupported,
+                        ? L.Format("State_ProcessingPercent", (int)Math.Floor(_progressFraction * 100))
+                        : L["State_Processing"],
+                    QueueItemState.Done => L["State_Done"],
+                    QueueItemState.Failed => L["State_Failed"],
+                    QueueItemState.Cancelled => L["State_Cancelled"],
+                    _ => L["State_Unsupported"],
                 };
             }
         }
@@ -208,7 +220,19 @@ public sealed class QueueItemViewModel : ObservableObject
         {
             lock (_host.Gate)
             {
-                return _errorText;
+                return CurrentErrorText();
+            }
+        }
+    }
+
+    // Technical detail of the last failure, when the service gave one: shown on a line of its own.
+    public string? ErrorDetail
+    {
+        get
+        {
+            lock (_host.Gate)
+            {
+                return _errorDetail;
             }
         }
     }
@@ -234,8 +258,20 @@ public sealed class QueueItemViewModel : ObservableObject
 
     public string? ResultPath => _resultPath;
 
-    // Notices of the last successful run (audio re-encoded, fluidity warning...).
-    public IReadOnlyList<string> Notices => _notices;
+    // Notices of the last successful run (audio re-encoded, fluidity warning...). The service's notices stay as the
+    // service wrote them; the fluidity warning is the app's own and is read in the current language.
+    public IReadOnlyList<string> Notices
+    {
+        get
+        {
+            lock (_host.Gate)
+            {
+                return _repeatWarning
+                    ? _serviceNotices.Append(L["Msg_FluidityWarning"]).ToArray()
+                    : _serviceNotices;
+            }
+        }
+    }
 
     public string? InvalidReason
     {
@@ -464,7 +500,7 @@ public sealed class QueueItemViewModel : ObservableObject
 
     public string? AlphaWarning =>
         _media is { Kind: MediaKind.Image, HasAlpha: true } && EffectiveImageFormat() == ImageFormatChoice.Jpg
-            ? UiText.AlphaWarning
+            ? L["Msg_AlphaWarning"]
             : null;
 
     public string FileInfoText
@@ -477,20 +513,23 @@ public sealed class QueueItemViewModel : ObservableObject
                 return string.Empty;
             }
             string name = Path.GetFileName(media.Path);
-            string size = $"{media.Width}×{media.Height}";
+            string size = L.Format("Option_Size", media.Width, media.Height);
+            string separator = L["Queue_Separator"];
             if (media.Kind == MediaKind.Image)
             {
                 var parts = new List<string> { name, size, media.FormatName };
                 if (media.HasAlpha)
                 {
-                    parts.Add(UiText.WithAlpha);
+                    parts.Add(L["Option_WithAlpha"]);
                 }
-                return string.Join(" · ", parts);
+                return string.Join(separator, parts);
             }
 
-            string fps = FormatFps(media.Fps) + (media.IsVariableFps ? " " + UiText.VariableFps : string.Empty);
-            string audio = media.AudioCodec is { } codec ? "audio " + codec : UiText.NoAudio;
-            return string.Join(" · ", name, size, fps + " fps", media.FormatName, audio);
+            string fps = media.IsVariableFps
+                ? L.Format("Option_FpsVariable", media.Fps)
+                : L.Format("Option_FpsValue", media.Fps);
+            string audio = media.AudioCodec is { } codec ? L.Format("Option_Audio", codec) : L["Option_NoAudio"];
+            return string.Join(separator, name, size, fps, media.FormatName, audio);
         }
     }
 
@@ -542,7 +581,7 @@ public sealed class QueueItemViewModel : ObservableObject
                 return string.Empty;
             }
             double seconds = Math.Min(DefaultPreviewSeconds, MaxPreviewFraction * DurationSeconds);
-            return UiText.PreviewLimit(seconds, (int)Math.Round(MaxPreviewFraction * 100));
+            return L.Format("Preview_Limit", seconds, (int)Math.Round(MaxPreviewFraction * 100));
         }
     }
 
@@ -579,6 +618,7 @@ public sealed class QueueItemViewModel : ObservableObject
     {
         MediaInfo? info = null;
         string? error = null;
+        string? detail = null;
         try
         {
             info = await _host.Service.ProbeAsync(_inputPath, CancellationToken.None).ConfigureAwait(false);
@@ -586,6 +626,7 @@ public sealed class QueueItemViewModel : ObservableObject
         catch (Exception ex)
         {
             error = ex.Message;
+            detail = (ex as ServiceException)?.TechnicalDetail;
         }
 
         lock (_host.Gate)
@@ -597,14 +638,59 @@ public sealed class QueueItemViewModel : ObservableObject
             else
             {
                 _state = QueueItemState.Unsupported;
-                _errorText = error ?? UiText.NotSupported;
+                SetError(error, detail, "Msg_NotSupported");
                 Refresh();
             }
         }
     }
 
+    // Caller holds the gate. The error is either the service's raw text, or the app's text under a key.
+    private void SetError(string? raw, string? detail, string fallbackKey)
+    {
+        _errorText = raw;
+        _errorKey = raw is null ? fallbackKey : null;
+        _errorDetail = raw is null ? null : detail;
+    }
+
+    // Caller holds the gate.
+    private void ClearError()
+    {
+        _errorText = null;
+        _errorKey = null;
+        _errorDetail = null;
+    }
+
+    // Caller holds the gate.
+    private string? CurrentErrorText() => _errorKey is not null ? L[_errorKey] : _errorText;
+
     // Caller holds the gate.
     internal void RefreshState() => Refresh();
+
+    // Caller holds the gate. The language changed: every text of the row is read again, and the options are relabelled.
+    internal void RefreshLanguage()
+    {
+        foreach (var option in ScaleOptions)
+        {
+            option.RelabelAll();
+        }
+        foreach (var option in FpsOptions)
+        {
+            option.RelabelAll();
+        }
+        foreach (var option in QualityOptions)
+        {
+            option.RelabelAll();
+        }
+        foreach (var option in CodecOptions)
+        {
+            option.RelabelAll();
+        }
+        foreach (var option in FormatOptions)
+        {
+            option.RelabelAll();
+        }
+        Refresh();
+    }
 
     // Caller holds the gate. Selection drives the automatic image preview and clears the adaptation notice.
     internal void SetSelected(bool selected)
@@ -710,17 +796,18 @@ public sealed class QueueItemViewModel : ObservableObject
     {
         if (_state != QueueItemState.Queued || _media is null)
         {
-            throw new InvalidOperationException("La fila no está en cola.");
+            throw new InvalidOperationException(L["Err_RowNotQueued"]);
         }
         if (CurrentScaleChoice() is not { } scale)
         {
-            throw new InvalidOperationException(UiText.ExactInvalid);
+            throw new InvalidOperationException(L["Msg_ExactInvalid"]);
         }
         _state = QueueItemState.Processing;
         _progressFraction = 0;
         _progressKnown = false;
-        _errorText = null;
-        _notices = Array.Empty<string>();
+        ClearError();
+        _serviceNotices = Array.Empty<string>();
+        _repeatWarning = false;
         var request = BuildRequest(scale, outputPath);
         Refresh();
         return request;
@@ -744,17 +831,18 @@ public sealed class QueueItemViewModel : ObservableObject
     {
         _state = QueueItemState.Done;
         _resultPath = result.OutputPath;
-        _notices = result.Notices.Concat(RepeatWarning(result)).ToArray();
+        _serviceNotices = result.Notices.ToArray();
+        _repeatWarning = RepeatWarning(result);
         _progressFraction = 0;
         _progressKnown = false;
         Refresh();
     }
 
     // Caller holds the gate.
-    internal void FailProcessing(string message)
+    internal void FailProcessing(string? message, string? detail = null)
     {
         _state = QueueItemState.Failed;
-        _errorText = message;
+        SetError(message, detail, "Err_Unknown");
         _progressFraction = 0;
         _progressKnown = false;
         Refresh();
@@ -783,12 +871,12 @@ public sealed class QueueItemViewModel : ObservableObject
     internal bool OptionsValid => OptionsBlockReason() is null;
 
     // Caller holds the gate.
-    internal static string RemainingClock(ProgressInfo info)
+    internal string RemainingClock(ProgressInfo info)
     {
         double fps = info.FramesPerSecond;
         if (double.IsNaN(fps) || double.IsInfinity(fps) || fps <= 0)
         {
-            return UiText.UnknownClock;
+            return L["Preview_UnknownClock"];
         }
         double seconds = Math.Max(0, info.Total - info.Done) / fps;
         return FormatClock(TimeSpan.FromSeconds(Math.Floor(seconds)));
@@ -800,7 +888,7 @@ public sealed class QueueItemViewModel : ObservableObject
     {
         _media = info;
         _state = QueueItemState.Queued;
-        _errorText = null;
+        ClearError();
         _selectedScale = _scale2x;
         _selectedQuality = _qualityDefault;
         _selectedFps = _fpsOriginal;
@@ -885,9 +973,9 @@ public sealed class QueueItemViewModel : ObservableObject
         }
         if (_host.Startup is null)
         {
-            return UiText.Starting;
+            return L["Header_Starting"];
         }
-        return _host.Startup.VsrAvailable ? null : _host.Startup.VsrReason ?? UiText.VsrUnavailable;
+        return _host.Startup.VsrAvailable ? null : _host.Startup.VsrReason ?? L["Msg_VsrUnavailable"];
     }
 
     private string? FrucBlock()
@@ -898,9 +986,9 @@ public sealed class QueueItemViewModel : ObservableObject
         }
         if (_host.Startup is null)
         {
-            return UiText.Starting;
+            return L["Header_Starting"];
         }
-        return _host.Startup.FrucAvailable ? null : _host.Startup.FrucReason ?? UiText.FrucUnavailable;
+        return _host.Startup.FrucAvailable ? null : _host.Startup.FrucReason ?? L["Msg_FrucUnavailable"];
     }
 
     private void RefreshScaleOptions()
@@ -936,7 +1024,7 @@ public sealed class QueueItemViewModel : ObservableObject
 
                 case ScaleKind.None:
                     bool needsFps = _selectedFps.Value is null;
-                    option.Update(!needsFps, needsFps ? UiText.NoUpscaleNeedsFps : null, visible: video);
+                    option.Update(!needsFps, needsFps ? L["Msg_NoUpscaleNeedsFps"] : null, visible: video);
                     break;
             }
         }
@@ -988,7 +1076,7 @@ public sealed class QueueItemViewModel : ObservableObject
 
         if (!_selectedScale.IsEnabled)
         {
-            _outputSizeText = _selectedScale.DisabledReason ?? UiText.ExactInvalid;
+            _outputSizeText = _selectedScale.DisabledReason ?? L["Msg_ExactInvalid"];
             _outputSizeIsError = true;
             return;
         }
@@ -996,7 +1084,7 @@ public sealed class QueueItemViewModel : ObservableObject
         var scale = CurrentScaleChoice();
         if (scale is null)
         {
-            _outputSizeText = UiText.ExactInvalid;
+            _outputSizeText = L["Msg_ExactInvalid"];
             _outputSizeIsError = true;
             return;
         }
@@ -1005,7 +1093,7 @@ public sealed class QueueItemViewModel : ObservableObject
         {
             var size = _host.Service.ComputeSize(_media, scale);
             _size = size;
-            _outputSizeText = UiText.OutputSize(size.Width, size.Height);
+            _outputSizeText = L.Format("Settings_OutputSize", size.Width, size.Height);
         }
         catch (ServiceException ex)
         {
@@ -1020,7 +1108,7 @@ public sealed class QueueItemViewModel : ObservableObject
         string? block = null;
         if (_size is { } size && (size.Width > H264MaxSide || size.Height > H264MaxSide))
         {
-            block = UiText.H264TooBig;
+            block = L["Msg_H264TooBig"];
         }
         _codecH264.Update(block is null, block, visible: video);
         _codecHevc.Update(true, null, visible: video);
@@ -1087,7 +1175,7 @@ public sealed class QueueItemViewModel : ObservableObject
     {
         if (!_selectedScale.IsEnabled)
         {
-            return _selectedScale.DisabledReason ?? UiText.ExactInvalid;
+            return _selectedScale.DisabledReason ?? L["Msg_ExactInvalid"];
         }
         if (_outputSizeIsError)
         {
@@ -1095,15 +1183,15 @@ public sealed class QueueItemViewModel : ObservableObject
         }
         if (_selectedFps.Value is null && _selectedScale.Value.Kind == ScaleKind.None)
         {
-            return UiText.NoUpscaleNeedsFps;
+            return L["Msg_NoUpscaleNeedsFps"];
         }
         if (IsVideo && !_selectedFps.IsEnabled)
         {
-            return _selectedFps.DisabledReason ?? UiText.NoUpscaleNeedsFps;
+            return _selectedFps.DisabledReason ?? L["Msg_NoUpscaleNeedsFps"];
         }
         if (!_selectedCodec.IsEnabled)
         {
-            return _selectedCodec.DisabledReason ?? UiText.H264TooBig;
+            return _selectedCodec.DisabledReason ?? L["Msg_H264TooBig"];
         }
         return null;
     }
@@ -1113,11 +1201,11 @@ public sealed class QueueItemViewModel : ObservableObject
     {
         if (_state == QueueItemState.Probing)
         {
-            return UiText.Analyzing;
+            return L["Msg_Analyzing"];
         }
         if (_media is null)
         {
-            return _errorText ?? UiText.NotSupported;
+            return CurrentErrorText() ?? L["Msg_NotSupported"];
         }
         if (OptionsBlockReason() is { } optionsReason)
         {
@@ -1126,36 +1214,36 @@ public sealed class QueueItemViewModel : ObservableObject
         return NameProblem(_outputName);
     }
 
-    private static string? NameProblem(string name)
+    private string? NameProblem(string name)
     {
         if (string.IsNullOrWhiteSpace(name))
         {
-            return UiText.OutputNameEmpty;
+            return L["Msg_OutputNameEmpty"];
         }
-        return name.IndexOfAny(ForbiddenNameChars) >= 0 ? UiText.OutputNameInvalid : null;
+        return name.IndexOfAny(ForbiddenNameChars) >= 0 ? L["Msg_OutputNameInvalid"] : null;
     }
 
     private string? PreviewBlockReasonNow()
     {
         if (_stopped || _host.Disposed)
         {
-            return UiText.Busy;
+            return L["Msg_Busy"];
         }
         if (_host.StartupError is not null)
         {
-            return UiText.NotReady(_host.StartupError);
+            return L.Format("Msg_NotReady", _host.StartupError);
         }
         if (_host.Startup is null)
         {
-            return UiText.Starting;
+            return L["Header_Starting"];
         }
         if (_host.Busy)
         {
-            return UiText.PreviewBlockedByRun;
+            return L["Msg_PreviewBlockedByRun"];
         }
         if (_media is null)
         {
-            return _errorText ?? UiText.Analyzing;
+            return CurrentErrorText() ?? L["Msg_Analyzing"];
         }
         return OptionsBlockReason();
     }
@@ -1240,24 +1328,24 @@ public sealed class QueueItemViewModel : ObservableObject
         switch (_selectedScale.Value.Kind)
         {
             case ScaleKind.Factor:
-                parts.Add(UiText.FactorLabel(_selectedScale.Value.Factor));
+                parts.Add(L.Format("Option_Factor", _selectedScale.Value.Factor));
                 break;
             case ScaleKind.Exact:
                 if (CurrentScaleChoice() is { } exact)
                 {
-                    parts.Add($"{exact.Width}×{exact.Height}");
+                    parts.Add(L.Format("Option_Size", exact.Width, exact.Height));
                 }
                 break;
         }
         if (IsVideo && _selectedFps.Value is int fps)
         {
-            parts.Add(fps.ToString(CultureInfo.InvariantCulture) + " fps");
+            parts.Add(L.Format("Option_FpsValue", fps));
         }
         if (parts.Count == 0)
         {
-            parts.Add(UiText.NoScaleLabel);
+            parts.Add(L["Option_NoScale"]);
         }
-        return string.Join(" · ", parts);
+        return string.Join(L["Queue_Separator"], parts);
     }
 
     private void ApplyPreset(string? name)
@@ -1305,9 +1393,10 @@ public sealed class QueueItemViewModel : ObservableObject
                 return;
             }
             _state = QueueItemState.Queued;
-            _errorText = null;
+            ClearError();
             _resultPath = null;
-            _notices = Array.Empty<string>();
+            _serviceNotices = Array.Empty<string>();
+            _repeatWarning = false;
             _progressFraction = 0;
             _progressKnown = false;
             Refresh();
@@ -1449,16 +1538,8 @@ public sealed class QueueItemViewModel : ObservableObject
 
     // ---------- Helpers ----------
 
-    private static IEnumerable<string> RepeatWarning(ProcessResult result)
-    {
-        if (result.InterpolatedFrames > 0 &&
-            result.RepeatedFrames > result.InterpolatedFrames * RepeatWarningShare)
-        {
-            yield return UiText.FluidityWarning;
-        }
-    }
-
-    private static string FormatFps(double fps) => fps.ToString("0.##", UiText.Spanish);
+    private static bool RepeatWarning(ProcessResult result) =>
+        result.InterpolatedFrames > 0 && result.RepeatedFrames > result.InterpolatedFrames * RepeatWarningShare;
 
     private static string FormatClock(TimeSpan time) =>
         time.TotalHours >= 1

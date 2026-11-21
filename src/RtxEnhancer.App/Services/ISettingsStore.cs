@@ -1,7 +1,8 @@
 namespace RtxEnhancer.App.Services;
 
 // Settings remembered between sessions. Load returns defaults when nothing is stored.
-public sealed record AppSettings(string? BatchFolder, bool OpenFolderWhenDone);
+// Language: the code chosen in the window ("es", "en", "pt-BR"), or null when none was chosen.
+public sealed record AppSettings(string? BatchFolder, bool OpenFolderWhenDone, string? Language = null);
 
 public interface ISettingsStore
 {

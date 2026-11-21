@@ -5,8 +5,10 @@ using RtxEnhancer.App.Logic;
 namespace RtxEnhancer.App.Services;
 
 // IShell for the window: Explorer, the file system and the default batch folder.
-public sealed class WindowsShell : IShell
+public sealed class WindowsShell(Localizer localizer) : IShell
 {
+    private readonly Localizer _localizer = localizer;
+
     public string DefaultBatchFolder =>
         Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.MyVideos), "RTX Enhancer");
 
@@ -14,13 +16,13 @@ public sealed class WindowsShell : IShell
     {
         if (!Directory.Exists(folder))
         {
-            throw new DirectoryNotFoundException("La carpeta ya no existe: " + folder);
+            throw new DirectoryNotFoundException(_localizer.Format("Err_FolderGone", folder));
         }
         using Process process = Process.Start(new ProcessStartInfo("explorer.exe")
         {
             ArgumentList = { folder },
             UseShellExecute = false,
-        }) ?? throw new InvalidOperationException("No se pudo abrir el Explorador de Windows.");
+        }) ?? throw new InvalidOperationException(_localizer["Err_ExplorerFailed"]);
     }
 
     public IReadOnlyList<string> ExpandPaths(IEnumerable<string> paths) => PathExpander.Expand(paths);

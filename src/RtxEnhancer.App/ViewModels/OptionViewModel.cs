@@ -8,15 +8,26 @@ public sealed class OptionViewModel<T> : ObservableObject
     private string? _disabledReason;
     private bool _isVisible = true;
 
+    private readonly Func<string> _label;
+
     public OptionViewModel(T value, string label)
+        : this(value, () => label)
+    {
+    }
+
+    // The label is read on every use, so that it follows the language.
+    public OptionViewModel(T value, Func<string> label)
     {
         Value = value;
-        Label = label;
+        _label = label;
     }
 
     public T Value { get; }
 
-    public string Label { get; }
+    public string Label => _label();
+
+    // Caller holds the queue's gate. Called when the language changes.
+    internal void RelabelAll() => OnAllPropertiesChanged();
 
     public bool IsEnabled
     {

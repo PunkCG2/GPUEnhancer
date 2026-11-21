@@ -23,7 +23,7 @@ public sealed class SettingsStoreAdapter : ISettingsStore
     public AppSettings Load()
     {
         StoredSettings stored = _store.Load();
-        return new AppSettings(stored.BatchFolder, stored.OpenFolderWhenDone);
+        return new AppSettings(stored.BatchFolder, stored.OpenFolderWhenDone, stored.Language);
     }
 
     public void Save(AppSettings settings)
@@ -31,7 +31,7 @@ public sealed class SettingsStoreAdapter : ISettingsStore
         ArgumentNullException.ThrowIfNull(settings);
         try
         {
-            _store.Save(new StoredSettings(settings.BatchFolder, settings.OpenFolderWhenDone));
+            _store.Save(new StoredSettings(settings.BatchFolder, settings.OpenFolderWhenDone, settings.Language));
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
