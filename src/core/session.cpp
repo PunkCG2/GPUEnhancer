@@ -153,6 +153,36 @@ RTXENH_API const char* rtxenh_last_error_message(void)
     return last_error();
 }
 
+namespace {
+
+// Path of the NGX log file, read once from the environment (empty: no log).
+const std::wstring& ngx_log_path()
+{
+    static const std::wstring path = [] {
+        wchar_t buf[1024];
+        const DWORD n = GetEnvironmentVariableW(L"RTXENH_NGX_LOG", buf, 1024);
+        return (n > 0 && n < 1024) ? std::wstring(buf, n) : std::wstring();
+    }();
+    return path;
+}
+
+bool ngx_log_enabled() { return !ngx_log_path().empty(); }
+
+// Called by NGX from any thread: each line is appended with its own open/close, which is atomic enough for a log.
+void NVSDK_CONV ngx_log_callback(const char* message, NVSDK_NGX_Logging_Level, NVSDK_NGX_Feature)
+{
+    if (!message) {
+        return;
+    }
+    FILE* f = nullptr;
+    if (_wfopen_s(&f, ngx_log_path().c_str(), L"ab") == 0 && f) {
+        std::fputs(message, f);
+        std::fclose(f);
+    }
+}
+
+} // namespace
+
 RTXENH_API rtxenh_status rtxenh_session_create(const wchar_t* nvidia_dll_dir, rtxenh_session** out_session)
 {
     return rtxenh_session_create_ex(nvidia_dll_dir, 0, out_session);
@@ -243,6 +273,11 @@ RTXENH_API rtxenh_status rtxenh_session_create_ex(const wchar_t* nvidia_dll_dir,
             NVSDK_NGX_FeatureCommonInfo common = {};
             common.PathListInfo.Path = search_paths;
             common.PathListInfo.Length = 1;
+            // Diagnostics: with RTXENH_NGX_LOG set to a file path, NGX appends its verbose log there.
+            if (ngx_log_enabled()) {
+                common.LoggingInfo.LoggingCallback = ngx_log_callback;
+                common.LoggingInfo.MinimumLoggingLevel = NVSDK_NGX_LOGGING_LEVEL_VERBOSE;
+            }
             const NVSDK_NGX_Result init = NVSDK_NGX_D3D11_Init(kNgxApplicationId, s->dll_dir.c_str(), s->device,
                                                                &common, NVSDK_NGX_Version_API);
             if (NVSDK_NGX_SUCCEED(init)) {

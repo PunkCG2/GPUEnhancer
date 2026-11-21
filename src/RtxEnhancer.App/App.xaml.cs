@@ -13,9 +13,17 @@ public partial class App : Application
     private const string SelfTestSwitch = "--selftest";
     private static readonly TimeSpan PreviewDebounce = TimeSpan.FromMilliseconds(300);
 
+    // Set by a host that only wants the resources of App.xaml (the window tests): the program is then not started.
+    // WPF calls OnStartup from the message loop for any App object, including one created by loading App.xaml.
+    public static bool ResourcesOnly { get; set; }
+
     protected override async void OnStartup(StartupEventArgs e)
     {
         base.OnStartup(e);
+        if (ResourcesOnly)
+        {
+            return;
+        }
 
         // Self-test: no window is ever created. The result is the exit code.
         if (e.Args.Contains(SelfTestSwitch, StringComparer.Ordinal))

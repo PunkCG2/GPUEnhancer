@@ -123,6 +123,23 @@ public sealed class LayoutPlacementTests
         });
     }
 
+    // Loading App.xaml creates the App object, and WPF then calls App.OnStartup from the message loop. Without the
+    // guard that started the whole program inside the test process: its own window on screen, the user's settings
+    // and a second native core, whose NGX initialization broke VSR for the GPU tests (NGX 0xBAD0000B).
+    [Fact]
+    public void Hosting_the_resources_does_not_start_the_program()
+    {
+        StaHost.Run(() =>
+        {
+            Open(LandscapeWidth, LandscapeHeight, LayoutMode.Landscape);
+            DateTime until = DateTime.UtcNow.AddMilliseconds(500);
+            PumpUntil(() => DateTime.UtcNow > until, "espera");
+
+            // Every window of the tests is placed off screen; the program's own window would not be.
+            Assert.All(Application.Current.Windows.OfType<Window>(), w => Assert.Equal(-20000, w.Left));
+        });
+    }
+
     // ---------- helpers ----------
 
     private static MainWindow Open(double width, double height, LayoutMode expected)
@@ -206,6 +223,7 @@ internal static class StaHost
         {
             return;
         }
+        RtxEnhancer.App.App.ResourcesOnly = true;
         Application.LoadComponent(new Uri("/RtxEnhancer;component/App.xaml", UriKind.Relative));
     }
 }
