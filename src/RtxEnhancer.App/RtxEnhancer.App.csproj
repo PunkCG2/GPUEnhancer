@@ -7,6 +7,7 @@
     <SelfContained>false</SelfContained>
     <UseWPF>true</UseWPF>
     <AssemblyName>RtxEnhancer</AssemblyName>
+    <Version>1.0.0</Version>
     <RootNamespace>RtxEnhancer.App</RootNamespace>
     <Nullable>enable</Nullable>
     <ImplicitUsings>enable</ImplicitUsings>

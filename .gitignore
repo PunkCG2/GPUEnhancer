@@ -6,6 +6,7 @@ third_party/
 bin/
 obj/
 build/
+dist/
 x64/
 Debug/
 Release/

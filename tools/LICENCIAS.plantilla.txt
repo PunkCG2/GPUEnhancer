@@ -1,0 +1,40 @@
+LICENCIAS DE TERCEROS - RTX Enhancer
+
+Esta lista es informativa. Los textos de las licencias no han sido revisados legalmente, y cumplirlas al distribuir el programa es responsabilidad de quien lo distribuya.
+
+Componentes de terceros incluidos en este paquete:
+
+1. .NET (runtime y bibliotecas base)
+   Publicador: Microsoft.
+   Licencia: MIT.
+   Enlace: https://github.com/dotnet/runtime
+
+2. ffmpeg y ffprobe
+{{FFMPEG}}
+
+3. NVIDIA RTX Video SDK: nvngx_vsr.dll
+   Publicador: NVIDIA.
+   Licencia: términos del SDK de NVIDIA. Consultar la licencia del componente.
+   Enlace: https://developer.nvidia.com/
+
+4. NVIDIA Optical Flow FRUC: NvOFFRUC.dll y cudart64_110.dll
+   Publicador: NVIDIA.
+   Licencia: términos del SDK de NVIDIA. Consultar la licencia del componente.
+   Enlace: https://developer.nvidia.com/
+
+5. ONNX Runtime: onnxruntime.dll, onnxruntime_providers_shared.dll, Microsoft.ML.OnnxRuntime.dll
+   Publicador: Microsoft.
+   Licencia: MIT. Texto en licencias\microsoft.ml.onnxruntime.directml\LICENSE.
+   Enlace: https://github.com/microsoft/onnxruntime
+
+6. DirectML: DirectML.dll
+   Publicador: Microsoft.
+   Licencia: términos propios de Microsoft, incluidos en el paquete NuGet. Textos en licencias\microsoft.ai.directml\ y licencias\microsoft.ml.onnxruntime.directml\. Consultar la licencia del componente.
+   Enlace: https://github.com/microsoft/DirectML
+
+7. Modelo realesr-general-x4v3 (models\real_esrgan_general_x4v3.onnx y .data)
+   Proyecto original: Real-ESRGAN.
+   Licencia: BSD de 3 cláusulas.
+   Enlace: https://github.com/xinntao/Real-ESRGAN
+   Conversión a ONNX: Qualcomm AI Hub. Remite a la licencia del modelo original.
+   Enlace: https://aihub.qualcomm.com/
