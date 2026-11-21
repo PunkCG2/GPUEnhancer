@@ -179,6 +179,11 @@ RTXENH_API rtxenh_status rtxenh_vsr_create(rtxenh_session* session,
             return RTXENH_ERR_INVALID_ARG;
         }
 
+        if (session->vsr_disabled) {
+            set_error(RTXENH_ERR_VSR_UNAVAILABLE,
+                      "La sesión se creó sin VSR (RTXENH_SESSION_NO_VSR); cree otra sesión para escalar.");
+            return RTXENH_ERR_VSR_UNAVAILABLE;
+        }
         if (!session->vsr_available || !session->ngx_initialized || !session->ngx_params) {
             set_error(RTXENH_ERR_VSR_UNAVAILABLE, "VSR no está disponible en esta GPU o con este controlador.");
             return RTXENH_ERR_VSR_UNAVAILABLE;

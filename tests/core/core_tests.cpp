@@ -14,6 +14,7 @@
 #include <filesystem>
 #include <random>
 #include <string>
+#include <utility>
 #include <vector>
 
 static int g_failures = 0;
@@ -1461,6 +1462,177 @@ static void test_fruc_timing()
     rtxenh_session_destroy(s);
 }
 
+// ---------------------------------------------------------------------------
+// Sessions with and without VSR (rtxenh_session_create_ex)
+
+// Interpolated frame at 20 between patterns 0 and 40 is closer to its own truth than to either neighbour.
+static void check_fruc_midpoint(rtxenh_session* s)
+{
+    std::vector<uint8_t> a = make_pattern_rgba(0.0);
+    std::vector<uint8_t> b = make_pattern_rgba(40.0);
+    std::vector<uint8_t> out(size_t(kPw) * kPh * 4, 0);
+    rtxenh_fruc* f = nullptr;
+    CHECK(rtxenh_fruc_create(s, kPw, kPh, &f) == RTXENH_OK);
+    if (f) {
+        rtxenh_frame fa = pat_frame(a, 0.0);
+        rtxenh_frame fb = pat_frame(b, 40.0);
+        rtxenh_frame fo = pat_frame(out, 20.0);
+        CHECK(rtxenh_fruc_process(f, &fa, 0.0, nullptr, nullptr) == RTXENH_OK);
+        int32_t rep = -1;
+        CHECK(rtxenh_fruc_process(f, &fb, 20.0, &fo, &rep) == RTXENH_OK);
+        CHECK(rep == 0);
+        const double m_mid = mse_rgba(out, make_pattern_rgba(20.0));
+        const double m_prev = mse_rgba(out, a);
+        const double m_next = mse_rgba(out, b);
+        std::printf("  info: fruc on session mse vs pattern(20)=%.3f vs pattern(0)=%.3f vs pattern(40)=%.3f\n",
+                    m_mid, m_prev, m_next);
+        CHECK(m_mid < m_prev);
+        CHECK(m_mid < m_next);
+    }
+    rtxenh_fruc_destroy(f);
+}
+
+static void test_session_ex_zero_flags()
+{
+    rtxenh_session* s = nullptr;
+    CHECK(rtxenh_session_create_ex(nullptr, 0, &s) == RTXENH_OK);
+    if (!s) return;
+    rtxenh_capabilities caps = {};
+    caps.struct_size = sizeof(caps);
+    CHECK(rtxenh_query_capabilities(s, &caps) == RTXENH_OK);
+    CHECK(caps.vsr_available == 1);
+    rtxenh_session_destroy(s);
+}
+
+static void test_session_ex_bad_flags()
+{
+    rtxenh_session* s = nullptr;
+    CHECK(rtxenh_session_create_ex(nullptr, 0x80u, &s) == RTXENH_ERR_INVALID_ARG);
+    CHECK(s == nullptr);
+    CHECK(rtxenh_session_create_ex(nullptr, RTXENH_SESSION_NO_VSR | 0x2u, &s) == RTXENH_ERR_INVALID_ARG);
+    CHECK(s == nullptr);
+    CHECK(rtxenh_session_create_ex(nullptr, 1u, nullptr) == RTXENH_ERR_INVALID_ARG);
+    rtxenh_session_destroy(s);
+}
+
+static void test_session_no_vsr_caps()
+{
+    rtxenh_session* s = nullptr;
+    CHECK(rtxenh_session_create_ex(nullptr, RTXENH_SESSION_NO_VSR, &s) == RTXENH_OK);
+    if (!s) return;
+    rtxenh_capabilities caps = {};
+    caps.struct_size = sizeof(caps);
+    CHECK(rtxenh_query_capabilities(s, &caps) == RTXENH_OK);
+    CHECK(caps.vsr_available == 0);
+    CHECK(caps.fruc_available == 1);
+    CHECK(std::strlen(caps.gpu_name) > 0);
+    CHECK(caps.driver_major >= 550);
+    CHECK(caps.vsr_min_driver_major == 0);
+    CHECK(caps.vsr_min_driver_minor == 0);
+    CHECK(caps.vsr_quality_min == 1);
+    CHECK(caps.vsr_quality_max == 4);
+    rtxenh_session_destroy(s);
+}
+
+static void test_session_no_vsr_rejects_vsr()
+{
+    rtxenh_session* s = nullptr;
+    CHECK(rtxenh_session_create_ex(nullptr, RTXENH_SESSION_NO_VSR, &s) == RTXENH_OK);
+    if (!s) return;
+    rtxenh_vsr* v = nullptr;
+    CHECK(rtxenh_vsr_create(s, 640, 360, 1280, 720, 4, &v) == RTXENH_ERR_VSR_UNAVAILABLE);
+    CHECK(v == nullptr);
+    const char* msg = rtxenh_last_error_message();
+    CHECK(msg != nullptr && std::strlen(msg) > 0);
+    CHECK(msg != nullptr && std::strstr(msg, "sin VSR") != nullptr);
+    rtxenh_session_destroy(s);
+}
+
+static void test_session_no_vsr_fruc_works()
+{
+    rtxenh_session* s = nullptr;
+    CHECK(rtxenh_session_create_ex(nullptr, RTXENH_SESSION_NO_VSR, &s) == RTXENH_OK);
+    if (!s) return;
+    check_fruc_midpoint(s);
+    rtxenh_session_destroy(s);
+}
+
+// A folder with NvOFFRUC.dll and cudart64_110.dll but without nvngx_vsr.dll: a NO_VSR session is created and
+// FRUC works; a normal session in the same folder still reports the missing VSR DLL.
+static void test_session_no_vsr_without_vsr_dll()
+{
+    wchar_t exe[MAX_PATH] = {};
+    GetModuleFileNameW(nullptr, exe, MAX_PATH);
+    const std::filesystem::path bin = std::filesystem::path(exe).parent_path();
+    const std::filesystem::path dir =
+        std::filesystem::temp_directory_path() / (std::wstring(L"rtxenh_novsr_") + std::to_wstring(GetCurrentProcessId()));
+    std::error_code ec;
+    std::filesystem::create_directories(dir, ec);
+    CHECK(!ec);
+    std::filesystem::copy_file(bin / L"NvOFFRUC.dll", dir / L"NvOFFRUC.dll",
+                               std::filesystem::copy_options::overwrite_existing, ec);
+    CHECK(!ec);
+    std::filesystem::copy_file(bin / L"cudart64_110.dll", dir / L"cudart64_110.dll",
+                               std::filesystem::copy_options::overwrite_existing, ec);
+    CHECK(!ec);
+
+    rtxenh_session* s = nullptr;
+    CHECK(rtxenh_session_create_ex(dir.c_str(), RTXENH_SESSION_NO_VSR, &s) == RTXENH_OK);
+    if (s) {
+        rtxenh_capabilities caps = {};
+        caps.struct_size = sizeof(caps);
+        CHECK(rtxenh_query_capabilities(s, &caps) == RTXENH_OK);
+        CHECK(caps.vsr_available == 0);
+        CHECK(caps.fruc_available == 1);
+        check_fruc_midpoint(s);
+        rtxenh_session_destroy(s);
+    }
+
+    rtxenh_session* normal = nullptr;
+    CHECK(rtxenh_session_create_ex(dir.c_str(), 0, &normal) == RTXENH_ERR_MISSING_DLL);
+    CHECK(normal == nullptr);
+    const char* msg = rtxenh_last_error_message();
+    CHECK(msg != nullptr && std::strstr(msg, "nvngx_vsr.dll") != nullptr);
+    rtxenh_session_destroy(normal);
+
+    std::filesystem::remove_all(dir, ec);
+}
+
+static double median_of_three(double a, double b, double c)
+{
+    if (a > b) std::swap(a, b);
+    if (b > c) std::swap(b, c);
+    if (a > b) std::swap(a, b);
+    return b;
+}
+
+// Create time of a NO_VSR session against a normal one. Samples are interleaved; the median of three is compared.
+static void test_session_no_vsr_is_fast()
+{
+    double no_vsr[3] = {}, normal[3] = {};
+    for (int i = 0; i < 3; ++i) {
+        rtxenh_session* s = nullptr;
+        const auto t0 = std::chrono::steady_clock::now();
+        CHECK(rtxenh_session_create_ex(nullptr, RTXENH_SESSION_NO_VSR, &s) == RTXENH_OK);
+        const auto t1 = std::chrono::steady_clock::now();
+        no_vsr[i] = std::chrono::duration<double, std::milli>(t1 - t0).count();
+        rtxenh_session_destroy(s);
+
+        rtxenh_session* n = nullptr;
+        const auto t2 = std::chrono::steady_clock::now();
+        CHECK(rtxenh_session_create(nullptr, &n) == RTXENH_OK);
+        const auto t3 = std::chrono::steady_clock::now();
+        normal[i] = std::chrono::duration<double, std::milli>(t3 - t2).count();
+        rtxenh_session_destroy(n);
+    }
+    const double m_no = median_of_three(no_vsr[0], no_vsr[1], no_vsr[2]);
+    const double m_normal = median_of_three(normal[0], normal[1], normal[2]);
+    std::printf("  info: session NO_VSR median %.1f ms (%.1f %.1f %.1f), normal median %.1f ms (%.1f %.1f %.1f)\n",
+                m_no, no_vsr[0], no_vsr[1], no_vsr[2], m_normal, normal[0], normal[1], normal[2]);
+    CHECK(m_no < 1000.0);
+    CHECK(m_no * 2.0 < m_normal);
+}
+
 struct TestCase {
     const char* name;
     void (*fn)();
@@ -1508,6 +1680,13 @@ static const TestCase kTests[] = {
     { "fruc_with_vsr",      test_fruc_with_vsr },
     { "fruc_reuse",         test_fruc_reuse },
     { "fruc_timing",        test_fruc_timing },
+    { "session_ex_zero_flags", test_session_ex_zero_flags },
+    { "session_ex_bad_flags", test_session_ex_bad_flags },
+    { "session_no_vsr_caps", test_session_no_vsr_caps },
+    { "session_no_vsr_rejects_vsr", test_session_no_vsr_rejects_vsr },
+    { "session_no_vsr_fruc_works", test_session_no_vsr_fruc_works },
+    { "session_no_vsr_without_vsr_dll", test_session_no_vsr_without_vsr_dll },
+    { "session_no_vsr_is_fast", test_session_no_vsr_is_fast },
 };
 
 int main()

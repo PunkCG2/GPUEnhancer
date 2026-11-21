@@ -97,6 +97,12 @@ RTXENH_API rtxenh_status rtxenh_fruc_process(rtxenh_fruc* fruc, const rtxenh_fra
                                              int32_t* out_repeated);
 RTXENH_API void          rtxenh_fruc_destroy(rtxenh_fruc* fruc);
 
+#define RTXENH_SESSION_NO_VSR 0x1u   /* do not initialise NGX / VSR; the session can only do FRUC */
+
+/* Like rtxenh_session_create, with flags. flags == 0 behaves exactly like rtxenh_session_create. */
+RTXENH_API rtxenh_status rtxenh_session_create_ex(const wchar_t* nvidia_dll_dir, uint32_t flags,
+                                                  rtxenh_session** out_session);
+
 #ifdef __cplusplus
 }
 #endif

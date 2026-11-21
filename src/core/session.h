@@ -66,6 +66,7 @@ struct rtxenh_session {
     ID3D10Multithread* multithread = nullptr;   // from context; device is set multithread-protected
     ID3D11VideoDevice* video_device = nullptr;  // QueryInterface of device; nullptr if unsupported
     ID3D11VideoContext1* video_context = nullptr;  // QueryInterface of context; nullptr if unsupported
+    bool vsr_disabled = false;                  // created with RTXENH_SESSION_NO_VSR: NGX is never touched
     bool ngx_initialized = false;               // NVSDK_NGX_D3D11_Init succeeded
     NVSDK_NGX_Parameter* ngx_params = nullptr;  // capability parameters, owned by NGX
     bool vsr_available = false;

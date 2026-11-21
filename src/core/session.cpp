@@ -26,6 +26,7 @@ namespace {
 constexpr wchar_t kVsrDllName[] = L"nvngx_vsr.dll";
 constexpr unsigned long long kNgxApplicationId = 0;  // APP_ID in the NGX samples
 constexpr uint32_t kNvidiaVendorId = 0x10DE;
+constexpr uint32_t kKnownSessionFlags = RTXENH_SESSION_NO_VSR;
 
 // Folder that contains this module (rtxenh.dll), without trailing separator.
 std::wstring module_dir()
@@ -154,6 +155,12 @@ RTXENH_API const char* rtxenh_last_error_message(void)
 
 RTXENH_API rtxenh_status rtxenh_session_create(const wchar_t* nvidia_dll_dir, rtxenh_session** out_session)
 {
+    return rtxenh_session_create_ex(nvidia_dll_dir, 0, out_session);
+}
+
+RTXENH_API rtxenh_status rtxenh_session_create_ex(const wchar_t* nvidia_dll_dir, uint32_t flags,
+                                                   rtxenh_session** out_session)
+{
     return guarded([&]() -> rtxenh_status {
         if (!out_session) {
             set_error(RTXENH_ERR_INVALID_ARG, "Falta el puntero de salida de la sesión.");
@@ -161,22 +168,33 @@ RTXENH_API rtxenh_status rtxenh_session_create(const wchar_t* nvidia_dll_dir, rt
         }
         *out_session = nullptr;
 
+        if (flags & ~kKnownSessionFlags) {
+            set_error(RTXENH_ERR_INVALID_ARG, "Banderas de sesión desconocidas: 0x%08lX.",
+                      static_cast<unsigned long>(flags & ~kKnownSessionFlags));
+            return RTXENH_ERR_INVALID_ARG;
+        }
+        const bool no_vsr = (flags & RTXENH_SESSION_NO_VSR) != 0;
+
         const std::wstring dir = nvidia_dll_dir ? std::wstring(nvidia_dll_dir) : module_dir();
         if (dir.empty()) {
             set_error(RTXENH_ERR_INTERNAL, "No se pudo determinar la carpeta de rtxenh.dll.");
             return RTXENH_ERR_INTERNAL;
         }
 
-        const fs::path dll_path = fs::path(dir) / kVsrDllName;
-        std::error_code ec;
-        if (!fs::is_regular_file(dll_path, ec)) {
-            set_error(RTXENH_ERR_MISSING_DLL,
-                      "No se encuentra nvngx_vsr.dll en la carpeta: %s", to_utf8(dir.c_str()).c_str());
-            return RTXENH_ERR_MISSING_DLL;
+        // Without VSR, nvngx_vsr.dll is not needed at all: the session only serves FRUC.
+        if (!no_vsr) {
+            const fs::path dll_path = fs::path(dir) / kVsrDllName;
+            std::error_code ec;
+            if (!fs::is_regular_file(dll_path, ec)) {
+                set_error(RTXENH_ERR_MISSING_DLL,
+                          "No se encuentra nvngx_vsr.dll en la carpeta: %s", to_utf8(dir.c_str()).c_str());
+                return RTXENH_ERR_MISSING_DLL;
+            }
         }
 
         std::unique_ptr<rtxenh_session, void (*)(rtxenh_session*)> s(new rtxenh_session(), &release_session);
         s->dll_dir = dir;
+        s->vsr_disabled = no_vsr;
         s->fruc_dlls_present = rtxenh_core::missing_fruc_dll(dir) == nullptr;
 
         s->adapter = find_nvidia_adapter();
@@ -218,31 +236,34 @@ RTXENH_API rtxenh_status rtxenh_session_create(const wchar_t* nvidia_dll_dir, rt
             s->video_context = nullptr;
         }
 
-        // NGX: the DLL folder is both the application path and the feature search path.
-        const wchar_t* search_paths[] = { s->dll_dir.c_str() };
-        NVSDK_NGX_FeatureCommonInfo common = {};
-        common.PathListInfo.Path = search_paths;
-        common.PathListInfo.Length = 1;
-        const NVSDK_NGX_Result init = NVSDK_NGX_D3D11_Init(kNgxApplicationId, s->dll_dir.c_str(), s->device,
-                                                           &common, NVSDK_NGX_Version_API);
-        if (NVSDK_NGX_SUCCEED(init)) {
-            s->ngx_initialized = true;
-            if (NVSDK_NGX_SUCCEED(NVSDK_NGX_D3D11_GetCapabilityParameters(&s->ngx_params)) && s->ngx_params) {
-                int available = 0;
-                if (NVSDK_NGX_SUCCEED(s->ngx_params->Get(NVSDK_NGX_Parameter_VSR_Available, &available))) {
-                    s->vsr_available = available != 0;
-                }
-                unsigned int min_major = 0;
-                unsigned int min_minor = 0;
-                if (NVSDK_NGX_SUCCEED(s->ngx_params->Get(NVSDK_NGX_Parameter_VSR_MinDriverVersionMajor, &min_major))) {
-                    s->vsr_min_driver_major = min_major;
-                }
-                if (NVSDK_NGX_SUCCEED(s->ngx_params->Get(NVSDK_NGX_Parameter_VSR_MinDriverVersionMinor, &min_minor))) {
-                    s->vsr_min_driver_minor = min_minor;
+        // NGX is initialised only for sessions that may use VSR. A NO_VSR session makes no NGX call at all.
+        if (!no_vsr) {
+            // NGX: the DLL folder is both the application path and the feature search path.
+            const wchar_t* search_paths[] = { s->dll_dir.c_str() };
+            NVSDK_NGX_FeatureCommonInfo common = {};
+            common.PathListInfo.Path = search_paths;
+            common.PathListInfo.Length = 1;
+            const NVSDK_NGX_Result init = NVSDK_NGX_D3D11_Init(kNgxApplicationId, s->dll_dir.c_str(), s->device,
+                                                               &common, NVSDK_NGX_Version_API);
+            if (NVSDK_NGX_SUCCEED(init)) {
+                s->ngx_initialized = true;
+                if (NVSDK_NGX_SUCCEED(NVSDK_NGX_D3D11_GetCapabilityParameters(&s->ngx_params)) && s->ngx_params) {
+                    int available = 0;
+                    if (NVSDK_NGX_SUCCEED(s->ngx_params->Get(NVSDK_NGX_Parameter_VSR_Available, &available))) {
+                        s->vsr_available = available != 0;
+                    }
+                    unsigned int min_major = 0;
+                    unsigned int min_minor = 0;
+                    if (NVSDK_NGX_SUCCEED(s->ngx_params->Get(NVSDK_NGX_Parameter_VSR_MinDriverVersionMajor, &min_major))) {
+                        s->vsr_min_driver_major = min_major;
+                    }
+                    if (NVSDK_NGX_SUCCEED(s->ngx_params->Get(NVSDK_NGX_Parameter_VSR_MinDriverVersionMinor, &min_minor))) {
+                        s->vsr_min_driver_minor = min_minor;
+                    }
                 }
             }
+            // If NGX did not initialise, the session still exists and reports VSR as unavailable.
         }
-        // If NGX did not initialise, the session still exists and reports VSR as unavailable.
 
         *out_session = s.release();
         return RTXENH_OK;
