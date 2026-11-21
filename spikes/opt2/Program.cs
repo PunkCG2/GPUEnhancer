@@ -32,6 +32,27 @@ if (args[0] == "gaps")
     return Gaps(args[1], args[2], int.Parse(args[3]), int.Parse(args[4]), args.Length > 5 ? int.Parse(args[5]) : 20);
 }
 
+// par <product model folder> <width> <height> [frames]: do GPU stages overlap when run from several threads?
+if (args[0] == "par")
+{
+    return ParallelSpike.Parallelism(args[1], int.Parse(args[2]), int.Parse(args[3]), args.Length > 4 ? int.Parse(args[4]) : 120);
+}
+// vsrloop <width> <height> <frames> <start ticks>: one VSR loop, to run several processes at once.
+if (args[0] == "vsrloop")
+{
+    return ParallelSpike.VsrLoop(int.Parse(args[1]), int.Parse(args[2]), int.Parse(args[3]), long.Parse(args[4]));
+}
+// imgbatch <product model folder> <output folder> <image> <jobs> <vsr|gen>: a batch with several pictures at a time.
+if (args[0] == "imgbatch")
+{
+    return ParallelSpike.ImageBatch(args[1], args[2], args[3], int.Parse(args[4]), args[5] == "gen");
+}
+// img <product model folder> <output folder> <image>...: where the time of one picture goes.
+if (args[0] == "img")
+{
+    return ParallelSpike.Images(args[1], args[2], args[3..]);
+}
+
 string variants = args[0], productModels = args[1];
 int width = int.Parse(args[2]), height = int.Parse(args[3]);
 int frames = args.Length > 4 ? int.Parse(args[4]) : 20;
