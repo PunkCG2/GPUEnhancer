@@ -1099,6 +1099,27 @@ public sealed class QueueViewModelTests
     }
 
     [Fact]
+    public async Task Group_tooltips_explain_every_choice_not_only_the_selected_one()
+    {
+        var fake = Samples.NewFake();
+        await using var queue = await Harness.ReadyAsync(fake);
+        QueueItemViewModel item = await Harness.AddAsync(queue, Samples.Clip);
+
+        Assert.All(item.QualityOptions, option => Assert.Contains(option.Tip!, item.QualityTip));
+        Assert.All(item.CodecOptions, option => Assert.Contains(option.Tip!, item.CodecTip));
+
+        // Both methods are explained on either button, whichever is selected.
+        Assert.Contains("RTX VSR:", item.MethodTip);
+        Assert.Contains("2048", item.MethodTip);
+        Assert.All(item.MethodOptions, option => Assert.Equal(item.MethodTip, option.Tip));
+
+        // The tooltip does not depend on the selection.
+        string before = item.QualityTip;
+        item.SelectedQuality = item.QualityOptions[0];
+        Assert.Equal(before, item.QualityTip);
+    }
+
+    [Fact]
     public async Task State_icon_follows_the_state()
     {
         var fake = Samples.NewFake();

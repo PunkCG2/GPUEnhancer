@@ -136,6 +136,19 @@ public sealed partial class QueueItemViewModel
         }
     }
 
+    // The tooltip of a group of choices explains every choice of the group, not only the selected one, so the user
+    // can compare them without opening the list.
+    public string QualityTip => JoinTips(QualityOptions);
+
+    public string CodecTip => JoinTips(CodecOptions);
+
+    public string MethodTip => L["Option_MethodVsrTip"] + TipSeparator + L["Option_MethodGenerativeTip"];
+
+    private const string TipSeparator = "\n\n";
+
+    private static string JoinTips<T>(IEnumerable<OptionViewModel<T>> options) =>
+        string.Join(TipSeparator, options.Where(option => option.IsVisible).Select(option => option.Tip));
+
     // The generative method has no quality levels: its result does not depend on them.
     public bool IsQualityEnabled => EffectiveScale().Kind != ScaleKind.None && EffectiveMethod() != MethodChoice.Generative;
 

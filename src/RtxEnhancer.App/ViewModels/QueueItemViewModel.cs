@@ -140,8 +140,8 @@ public sealed partial class QueueItemViewModel : ObservableObject
         };
 
         // VSR is the default. Generative is an optional model, enabled only when the service has it.
-        _methodVsr = new OptionViewModel<MethodChoice>(MethodChoice.Vsr, () => L["Option_MethodVsr"]);
-        _methodGenerative = new OptionViewModel<MethodChoice>(MethodChoice.Generative, () => L["Option_MethodGenerative"]);
+        _methodVsr = new OptionViewModel<MethodChoice>(MethodChoice.Vsr, () => L["Option_MethodVsr"], () => MethodTip);
+        _methodGenerative = new OptionViewModel<MethodChoice>(MethodChoice.Generative, () => L["Option_MethodGenerative"], () => MethodTip);
         MethodOptions = new List<OptionViewModel<MethodChoice>> { _methodVsr, _methodGenerative };
 
         _selectedScale = _scale2x;

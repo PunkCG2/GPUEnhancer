@@ -125,7 +125,7 @@
                         <ComboBox ItemsSource="{Binding Selected.QualityOptions}" SelectedItem="{Binding Selected.SelectedQuality, Mode=TwoWay}"
                                   DisplayMemberPath="Label" IsEnabled="{Binding Selected.IsQualityEnabled, FallbackValue=False}"
                                   ItemContainerStyle="{StaticResource ComboItem}"
-                                  ToolTip="{Binding Selected.SelectedQuality.Tip}" ToolTipService.ShowOnDisabled="True"/>
+                                  ToolTip="{Binding Selected.QualityTip}" ToolTipService.ShowOnDisabled="True"/>
                     </StackPanel>
 
                     <!-- The video or image options -->
@@ -161,7 +161,7 @@
                             <TextBlock Text="{Binding Path=[Settings_Codec], Mode=OneWay, Source={x:Static loc:Loc.Source}}" Style="{StaticResource SectionTitle}"/>
                             <ComboBox ItemsSource="{Binding Selected.CodecOptions}" SelectedItem="{Binding Selected.SelectedCodec, Mode=TwoWay}"
                                       DisplayMemberPath="Label" ItemContainerStyle="{StaticResource ComboItem}"
-                                      ToolTip="{Binding Selected.SelectedCodec.Tip}"/>
+                                      ToolTip="{Binding Selected.CodecTip}"/>
                         </StackPanel>
 
                         <StackPanel Visibility="{Binding Selected.IsImage, Converter={StaticResource BoolToVisibility}}">
