@@ -22,12 +22,13 @@ La salida de hoy es correcta y está optimizada; no se corrige nada. Se añade c
 3. **WebP sin pérdida.**
 4. **Audio:** Original, AAC con tasa elegible, o sin audio.
 5. El deslizador de imagen pasa a llamarse "Calidad" y a moverse en pasos de 10.
+6. **Barra de pestañas** Mejorar / Editar, con Editar vacía, para ver la ventana como va a quedar.
 
 ## Fuera de alcance
 
 - Velocidad de codificación (preset), 10 bits, metadatos de imagen: descartados por el usuario.
 - Volumen: solo en Editar.
-- La barra de pestañas: llega con Editar; hasta entonces la ventana no cambia de disposición (decisión mía).
+- El contenido de la pestaña Editar.
 
 ## Qué no debe pasar
 
@@ -49,6 +50,15 @@ La salida de hoy es correcta y está optimizada; no se corrige nada. Se añade c
 - B. Lista de modelos de GPU. Sin coste, pero hay que mantenerla y falla con modelos nuevos.
 
 ## Diseño
+
+### Pestañas
+
+- Dos pestañas en la cabecera, a la izquierda: **Mejorar** (seleccionada al abrir) y **Editar**.
+- Mejorar muestra lo de hoy sin cambios: botones de la cola, cola, vista previa, ajustes y pie.
+- Editar oculta todo eso y muestra un panel vacío con un texto ("Aquí irá el editor"). El equipo detectado, el idioma y los avisos de arranque siguen en la cabecera en las dos.
+- Cambiar de pestaña no detiene ni altera la cola: lo que se procesa en Mejorar sigue, y al volver todo está como se dejó (decisión mía).
+- En Editar, soltar archivos sobre la ventana no hace nada por ahora.
+- La barra funciona en las tres disposiciones (apaisada, ultrapanorámica y vertical).
 
 ### Calidad de video
 
@@ -85,6 +95,8 @@ La salida de hoy es correcta y está optimizada; no se corrige nada. Se añade c
 - Textos en español, inglés y portugués.
 
 ## Comprobaciones
+
+- Pestañas: en Editar no se ve ningún panel de Mejorar; al volver, la selección, las opciones y el progreso de la cola son los mismos; una fila en proceso termina aunque se esté en Editar.
 
 - Con los valores iniciales, los argumentos de ffmpeg de un video son idénticos a los de hoy.
 - Cada paso de calidad da un archivo de calidad medida mayor que el anterior, en los tres códecs.
