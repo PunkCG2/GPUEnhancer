@@ -1,0 +1,372 @@
+using RtxEnhancer.App.Logic;
+using RtxEnhancer.App.Services;
+using RtxEnhancer.App.ViewModels;
+using Xunit;
+
+namespace RtxEnhancer.App.Tests;
+
+// Rules of the Edit tab: opening, trim and slow sections, crop, volume, export and its blocks.
+public sealed class EditorViewModelTests
+{
+    private static readonly Localizer Es = new(AppLanguage.Es);
+
+    private const string Frame = @"C:\x\frame.png";
+
+    private sealed class Harness
+    {
+        public required FakeEnhancerService Fake { get; init; }
+        public EditorViewModel Editor { get; set; } = null!;
+        public required List<string> Asked { get; init; }
+        public bool Confirm { get; set; } = true;
+        public List<(string Path, TimeSpan At)> FrameCalls { get; } = new();
+    }
+
+    // Built without a SynchronizationContext, so the view model captures none.
+    private static Harness Create(FakeEnhancerService? fake = null, GpuWorkGate? gate = null,
+        bool av1 = false, TimeSpan? frameDebounce = null)
+    {
+        fake ??= Samples.NewFake();
+        var asked = new List<string>();
+        var harness = new Harness { Fake = fake, Asked = asked, Editor = null! };
+        var previous = SynchronizationContext.Current;
+        SynchronizationContext.SetSynchronizationContext(null);
+        try
+        {
+            harness.Editor = new EditorViewModel(fake, gate ?? new GpuWorkGate(), Es,
+                () => av1,
+                (path, at) =>
+                {
+                    harness.FrameCalls.Add((path, at));
+                    return Task.FromResult(Frame);
+                },
+                message =>
+                {
+                    asked.Add(message);
+                    return harness.Confirm;
+                },
+                frameDebounce ?? TimeSpan.FromMilliseconds(10));
+        }
+        finally
+        {
+            SynchronizationContext.SetSynchronizationContext(previous);
+        }
+        return harness;
+    }
+
+    private static MediaInfo SilentVideo(string path) =>
+        new(MediaKind.Video, path, 1280, 720, 10_000_000, "H.264", false, 30, false,
+            TimeSpan.FromSeconds(60), 1800, null);
+
+    private static void SeekTo(EditorViewModel editor, double seconds) => editor.CursorSeconds = seconds;
+
+    private static void MarkRange(EditorViewModel editor, double from, double to)
+    {
+        SeekTo(editor, from);
+        editor.MarkInCommand.Execute(null);
+        SeekTo(editor, to);
+        editor.MarkOutCommand.Execute(null);
+    }
+
+    // ---------- Opening ----------
+
+    [Fact]
+    public async Task Open_image_refused()
+    {
+        var h = Create();
+
+        await h.Editor.OpenAsync([Samples.Photo]);
+
+        Assert.Null(h.Editor.Media);
+        Assert.Equal(Es["Edit_VideosOnly"], h.Editor.NoticeText);
+    }
+
+    [Fact]
+    public async Task Open_several_refused()
+    {
+        var h = Create();
+
+        await h.Editor.OpenAsync([Samples.Clip, Samples.Short]);
+
+        Assert.Null(h.Editor.Media);
+        Assert.Equal(Es["Edit_OneVideoOnly"], h.Editor.NoticeText);
+    }
+
+    [Fact]
+    public async Task Open_probe_failure_sets_error()
+    {
+        var h = Create();
+
+        await h.Editor.OpenAsync([@"C:\x\nada.mp4"]);
+
+        Assert.Null(h.Editor.Media);
+        Assert.NotNull(h.Editor.ErrorText);
+    }
+
+    [Fact]
+    public async Task Open_second_with_changes_asks()
+    {
+        var h = Create();
+        await h.Editor.OpenAsync([Samples.Clip]);
+        h.Editor.Volume = 150;
+        Assert.True(h.Editor.HasChanges);
+
+        h.Confirm = false;
+        await h.Editor.OpenAsync([Samples.Short]);
+
+        Assert.Single(h.Asked);
+        Assert.Equal(Es["Edit_ReplaceConfirm"], h.Asked[0]);
+        Assert.Equal(Samples.Clip, h.Editor.Media!.Path);
+
+        h.Confirm = true;
+        await h.Editor.OpenAsync([Samples.Short]);
+
+        Assert.Equal(Samples.Short, h.Editor.Media!.Path);
+        Assert.False(h.Editor.HasChanges);
+    }
+
+    [Fact]
+    public async Task Open_without_changes_does_not_ask()
+    {
+        var h = Create();
+        await h.Editor.OpenAsync([Samples.Clip]);
+
+        await h.Editor.OpenAsync([Samples.Short]);
+
+        Assert.Empty(h.Asked);
+        Assert.Equal(Samples.Short, h.Editor.Media!.Path);
+    }
+
+    // ---------- Frame ----------
+
+    [Fact]
+    public async Task Frame_is_refreshed_once_after_the_last_seek()
+    {
+        var h = Create(frameDebounce: TimeSpan.FromMilliseconds(30));
+        await h.Editor.OpenAsync([Samples.Clip]);
+
+        SeekTo(h.Editor, 5);
+        SeekTo(h.Editor, 7);
+        SeekTo(h.Editor, 9);
+
+        await Wait.UntilAsync(() => h.Editor.FramePath is not null, "fotograma");
+        Assert.Single(h.FrameCalls);
+        Assert.Equal(TimeSpan.FromSeconds(9), h.FrameCalls[0].At);
+        Assert.Equal(Frame, h.Editor.FramePath);
+    }
+
+    // ---------- Trim, marks and slow sections ----------
+
+    [Fact]
+    public async Task Trim_and_undo_restore_the_range()
+    {
+        var h = Create();
+        await h.Editor.OpenAsync([Samples.Clip]);
+        MarkRange(h.Editor, 10, 40);
+
+        h.Editor.TrimCommand.Execute(null);
+        Assert.Equal(TimeSpan.FromSeconds(10), h.Editor.Timeline!.Current.Start);
+        Assert.True(h.Editor.HasChanges);
+
+        h.Editor.UndoTrimCommand.Execute(null);
+        Assert.Equal(TimeSpan.Zero, h.Editor.Timeline!.Current.Start);
+        Assert.False(h.Editor.HasChanges);
+    }
+
+    [Fact]
+    public async Task Slow_items_follow_the_timeline()
+    {
+        var h = Create();
+        await h.Editor.OpenAsync([Samples.Clip]);
+        MarkRange(h.Editor, 15, 25);
+
+        h.Editor.AddSlowCommand.Execute("2");
+
+        Assert.Single(h.Editor.SlowItems);
+        Assert.Equal(2, h.Editor.SlowItems[0].Factor);
+        Assert.True(h.Editor.SlowItems[0].CpuFrames);
+
+        h.Editor.ToggleCpuFramesCommand.Execute(0);
+        Assert.False(h.Editor.SlowItems[0].CpuFrames);
+
+        h.Editor.RemoveSlowCommand.Execute(0);
+        Assert.Empty(h.Editor.SlowItems);
+    }
+
+    // ---------- Export ----------
+
+    [Fact]
+    public async Task Export_builds_request()
+    {
+        var h = Create();
+        await h.Editor.OpenAsync([Samples.Clip]);
+        MarkRange(h.Editor, 15, 25);
+        h.Editor.AddSlowCommand.Execute("2");
+        MarkRange(h.Editor, 10, 40);
+        h.Editor.TrimCommand.Execute(null);
+        MarkRange(h.Editor, 35, 50);
+        h.Editor.AddSlowCommand.Execute(4);
+
+        h.Editor.CropPreset = CropPreset.R4x3;
+        h.Editor.Volume = 50;
+
+        h.Editor.ExportCommand.Execute(null);
+
+        Assert.Single(h.Fake.EditCalls);
+        EditRequest request = h.Fake.EditCalls[0].Request;
+        Assert.Equal(TimeSpan.FromSeconds(10), request.Start);
+        Assert.Equal(TimeSpan.FromSeconds(30), request.Duration);
+        Assert.Equal(
+            new[]
+            {
+                (TimeSpan.FromSeconds(15), TimeSpan.FromSeconds(25), 2, true),
+                (TimeSpan.FromSeconds(35), TimeSpan.FromSeconds(40), 4, true),
+            },
+            request.Slow.ToArray());
+        Assert.NotNull(request.Crop);
+        Assert.Equal((160, 0, 960, 720), request.Crop.Value);
+        Assert.Equal(50, request.Volume);
+        Assert.Equal(ExpectedEditPath(Samples.Clip), request.OutputPath);
+        Assert.False(request.Overwrite);
+    }
+
+    [Fact]
+    public async Task Export_without_crop_sends_no_crop()
+    {
+        var h = Create();
+        await h.Editor.OpenAsync([Samples.Clip]);
+
+        h.Editor.ExportCommand.Execute(null);
+
+        Assert.Null(h.Fake.EditCalls[0].Request.Crop);
+        Assert.Equal(100, h.Fake.EditCalls[0].Request.Volume);
+    }
+
+    [Fact]
+    public async Task Export_disabled_while_queue_runs()
+    {
+        var gate = new GpuWorkGate();
+        var h = Create(gate: gate);
+        await h.Editor.OpenAsync([Samples.Clip]);
+
+        gate.SetQueueRunning(true);
+
+        Assert.False(h.Editor.ExportCommand.CanExecute(null));
+        Assert.Equal(Es["Edit_QueueRunning"], h.Editor.ExportBlockReason);
+
+        h.Editor.ExportCommand.Execute(null);
+        Assert.Empty(h.Fake.EditCalls);
+
+        gate.SetQueueRunning(false);
+
+        Assert.True(h.Editor.ExportCommand.CanExecute(null));
+        Assert.Null(h.Editor.ExportBlockReason);
+    }
+
+    [Fact]
+    public async Task Export_completes_and_reports_the_output()
+    {
+        var gate = new GpuWorkGate();
+        var h = Create(gate: gate);
+        await h.Editor.OpenAsync([Samples.Clip]);
+
+        h.Editor.ExportCommand.Execute(null);
+        Assert.True(h.Editor.IsExporting);
+        Assert.True(gate.EditExporting);
+        Assert.False(h.Editor.IsEditable);
+
+        h.Fake.EditCalls[0].Complete(new ProcessResult(ExpectedEditPath(Samples.Clip), 1280, 720, TimeSpan.Zero, 0, 0, []));
+
+        await Wait.UntilAsync(() => !h.Editor.IsExporting, "fin de la exportación");
+        Assert.False(gate.EditExporting);
+        Assert.Equal(Es.Format("Edit_Done", ExpectedEditPath(Samples.Clip)), h.Editor.ResultText);
+        Assert.Equal(ExpectedEditPath(Samples.Clip), h.Editor.OutputPath);
+        Assert.True(h.Editor.IsEditable);
+    }
+
+    [Fact]
+    public async Task Cancel_stops_export()
+    {
+        var gate = new GpuWorkGate();
+        var h = Create(gate: gate);
+        await h.Editor.OpenAsync([Samples.Clip]);
+        h.Editor.ExportCommand.Execute(null);
+        await Wait.UntilAsync(() => h.Fake.EditCalls.Count == 1, "exportación");
+
+        h.Editor.CancelCommand.Execute(null);
+
+        await Wait.UntilAsync(() => !h.Editor.IsExporting, "cancelación");
+        Assert.True(h.Fake.EditCalls[0].Token.IsCancellationRequested);
+        Assert.Equal(Es["Edit_Cancelled"], h.Editor.ResultText);
+        Assert.False(gate.EditExporting);
+    }
+
+    // ---------- Audio ----------
+
+    [Fact]
+    public async Task Original_audio_notice_when_slow()
+    {
+        var h = Create();
+        await h.Editor.OpenAsync([Samples.Clip]);
+        Assert.Null(h.Editor.AudioNotice);
+
+        MarkRange(h.Editor, 5, 9);
+        h.Editor.AddSlowCommand.Execute(2);
+
+        Assert.Equal(Es["Edit_AudioReencoded"], h.Editor.AudioNotice);
+        Assert.NotNull(h.Editor.CpuNotice);
+
+        h.Editor.SelectedAudio = h.Editor.AudioOptions.Single(o => o.Value == AudioChoice.Aac);
+        Assert.Null(h.Editor.AudioNotice);
+    }
+
+    [Fact]
+    public async Task Volume_disabled_without_audio()
+    {
+        var h = Create();
+        h.Fake.Files[Samples.Clip] = SilentVideo(Samples.Clip);
+        await h.Editor.OpenAsync([Samples.Clip]);
+
+        Assert.False(h.Editor.IsVolumeEnabled);
+        h.Editor.Volume = 150;
+        Assert.Equal(100, h.Editor.Volume);
+        Assert.Null(h.Editor.AudioNotice);
+    }
+
+    [Fact]
+    public async Task Volume_is_snapped_and_clamped()
+    {
+        var h = Create();
+        await h.Editor.OpenAsync([Samples.Clip]);
+
+        h.Editor.Volume = 143;
+        Assert.Equal(140, h.Editor.Volume);
+        h.Editor.Volume = 500;
+        Assert.Equal(200, h.Editor.Volume);
+        h.Editor.Volume = -20;
+        Assert.Equal(0, h.Editor.Volume);
+    }
+
+    // ---------- Crop ----------
+
+    [Fact]
+    public async Task Crop_preset_sets_the_largest_frame()
+    {
+        var h = Create();
+        await h.Editor.OpenAsync([Samples.Clip]);
+
+        h.Editor.CropPreset = CropPreset.R16x9;
+
+        Assert.Equal((0, 0, 1280, 720), h.Editor.CropRect);
+        Assert.True(h.Editor.HasChanges);
+
+        h.Editor.CropPreset = CropPreset.Original;
+        Assert.Equal((0, 0, 1280, 720), h.Editor.CropRect);
+        Assert.False(h.Editor.HasChanges);
+    }
+
+    // ---------- Helpers ----------
+
+    private static string ExpectedEditPath(string source) =>
+        Path.Combine(Path.GetDirectoryName(source) ?? string.Empty,
+            Path.GetFileNameWithoutExtension(source) + "_edit.mp4");
+}

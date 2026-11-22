@@ -14,6 +14,18 @@ internal static partial class Strings
         ["Tab_Enhance"] = "Melhorar",
         ["Tab_Edit"] = "Editar",
         ["Edit_Empty"] = "O editor ficará aqui.",
+        ["Edit_OneVideoOnly"] = "Editar abre um vídeo por vez.",
+        ["Edit_VideosOnly"] = "Editar só abre vídeos.",
+        ["Edit_ReplaceConfirm"] = "Há alterações não exportadas. Abrir o outro vídeo e descartá-las?",
+        ["Edit_AudioReencoded"] = "Com seções em câmera lenta ou volume diferente de 100, o áudio é convertido para AAC.",
+        ["Edit_CpuSlowNotice"] = "Quadros por CPU: melhor qualidade, sobretudo com texto, mas mais lento.",
+        ["Edit_QueueRunning"] = "A fila de Melhorar está processando; Exportar aguarda o fim dela.",
+        ["Edit_SlowAudioSilence"] = "Silêncio",
+        ["Edit_SlowAudioPitch"] = "Tom grave",
+        ["Edit_SlowAudioStretch"] = "Esticado",
+        ["Edit_Progress"] = "Exportando: {0}%",
+        ["Edit_Done"] = "Pronto: {0}",
+        ["Edit_Cancelled"] = "Exportação cancelada.",
 
         // Queue
         ["Queue_Add"] = "Adicionar arquivos…",
