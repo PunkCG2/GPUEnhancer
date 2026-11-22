@@ -73,7 +73,7 @@ public sealed class ImageProcessor(ICore core)
         cancel.ThrowIfCancellationRequested();
         var result = new RgbaImage(outWidth, outHeight, pixels);
         ImageIo.Encode(outputFull, result, format, job.Compression,
-            keepAlpha: info.HasAlpha && format != ImageFormat.Jpg, cancel, job.FastPng);
+            keepAlpha: info.HasAlpha && format != ImageFormat.Jpg, cancel, job.FastPng, job.Lossless);
 
         clock.Stop();
         return new ImageResult(outputFull, outWidth, outHeight, clock.Elapsed);

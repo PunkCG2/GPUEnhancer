@@ -65,8 +65,9 @@ public static class ImageIo
     /// is the format parameter, not the extension of path. keepAlpha selects the pixel format of PNG and WebP.
     /// JPG never keeps alpha: the caller composites it over white first.
     /// fastPng writes a PNG with light compression (the pixels are the same; the file is larger).
+    /// lossless writes WebP without loss (the compression is not used); PNG and JPG ignore it.
     public static void Encode(string path, RgbaImage image, ImageFormat format, int compression, bool keepAlpha,
-        CancellationToken cancel = default, bool fastPng = false)
+        CancellationToken cancel = default, bool fastPng = false, bool lossless = false)
     {
         ArgumentNullException.ThrowIfNull(image);
         if (compression < 1 || compression > 100)
@@ -84,7 +85,7 @@ public static class ImageIo
         try
         {
             string ffmpeg = FfmpegLocator.Find("ffmpeg.exe");
-            var args = EncoderArguments(image.Width, image.Height, format, compression, keepAlpha, temp, fastPng);
+            var args = EncoderArguments(image.Width, image.Height, format, compression, keepAlpha, temp, fastPng, lossless);
             FfmpegRunner.Run(ffmpeg, args, cancel,
                 writeStdin: s => s.Write(image.Pixels, 0, image.Pixels.Length));
 
@@ -100,8 +101,8 @@ public static class ImageIo
         }
     }
 
-    private static List<string> EncoderArguments(int width, int height, ImageFormat format, int compression,
-        bool keepAlpha, string outputPath, bool fastPng = false)
+    internal static List<string> EncoderArguments(int width, int height, ImageFormat format, int compression,
+        bool keepAlpha, string outputPath, bool fastPng = false, bool lossless = false)
     {
         var a = new List<string>
         {
@@ -123,6 +124,10 @@ public static class ImageIo
             case ImageFormat.Jpg:
                 a.AddRange(["-c:v", "mjpeg", "-q:v", JpegQuality(compression).ToString(CultureInfo.InvariantCulture),
                     "-pix_fmt", "yuvj420p"]);
+                break;
+            case ImageFormat.WebP when lossless:
+                // Lossless keeps every pixel: rgb24 or rgba, never yuv420p, which would lose the colour.
+                a.AddRange(["-c:v", "libwebp", "-lossless", "1", "-pix_fmt", keepAlpha ? "rgba" : "rgb24"]);
                 break;
             case ImageFormat.WebP:
                 a.AddRange(["-c:v", "libwebp", "-quality", compression.ToString(CultureInfo.InvariantCulture),

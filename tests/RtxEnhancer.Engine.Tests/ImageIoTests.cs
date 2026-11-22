@@ -142,6 +142,69 @@ public sealed class ImageIoTests : IDisposable
     }
 
     [Fact]
+    public void Lossless_webp_arguments()
+    {
+        var args = ImageIo.EncoderArguments(64, 64, ImageFormat.WebP, 92, keepAlpha: true, "out.webp", lossless: true);
+
+        int flag = args.IndexOf("-lossless");
+        Assert.True(flag >= 0);
+        Assert.Equal("1", args[flag + 1]);
+        Assert.DoesNotContain("-quality", args);
+        Assert.Equal("rgba", args[args.IndexOf("-pix_fmt", args.IndexOf("libwebp")) + 1]);
+
+        var opaque = ImageIo.EncoderArguments(64, 64, ImageFormat.WebP, 92, keepAlpha: false, "out.webp", lossless: true);
+        Assert.Equal("rgb24", opaque[opaque.IndexOf("-pix_fmt", opaque.IndexOf("libwebp")) + 1]);
+    }
+
+    [Fact]
+    public void Lossless_is_ignored_for_jpg_and_png()
+    {
+        foreach (ImageFormat format in new[] { ImageFormat.Jpg, ImageFormat.Png })
+        {
+            var plain = ImageIo.EncoderArguments(64, 64, format, 92, keepAlpha: true, "out", lossless: false);
+            var lossless = ImageIo.EncoderArguments(64, 64, format, 92, keepAlpha: true, "out", lossless: true);
+
+            Assert.Equal(plain, lossless);
+        }
+    }
+
+    [Fact]
+    public void Lossless_webp_round_trips_exactly()
+    {
+        foreach (bool withAlpha in new[] { true, false })
+        {
+            var img = GradientPicture(withAlpha);
+            string output = Path.Combine(_media.Dir, withAlpha ? "lossless-alpha.webp" : "lossless-opaque.webp");
+
+            ImageIo.Encode(output, img, ImageFormat.WebP, 92, keepAlpha: withAlpha, lossless: true);
+            var back = ImageIo.Decode(output);
+
+            Assert.Equal(img.Width, back.Width);
+            Assert.Equal(img.Height, back.Height);
+            Assert.Equal(img.Pixels, back.Pixels);
+        }
+    }
+
+    // A 64x64 picture with a colour gradient. Alpha runs from 1 to 255 (never 0, where the encoder may change the colour under it).
+    private static RgbaImage GradientPicture(bool withAlpha)
+    {
+        const int size = 64;
+        byte[] pixels = new byte[size * size * 4];
+        for (int y = 0; y < size; y++)
+        {
+            for (int x = 0; x < size; x++)
+            {
+                int i = (y * size + x) * 4;
+                pixels[i] = (byte)(x * 4);
+                pixels[i + 1] = (byte)(y * 4);
+                pixels[i + 2] = (byte)((x + y) * 2);
+                pixels[i + 3] = withAlpha ? (byte)(1 + (x * 4 + y * 3) % 255) : (byte)255;
+            }
+        }
+        return new RgbaImage(size, size, pixels);
+    }
+
+    [Fact]
     public void Decode_missing()
     {
         Assert.Throws<EngineException>(() => ImageIo.Decode(Path.Combine(_media.Dir, "no-existe.png")));
