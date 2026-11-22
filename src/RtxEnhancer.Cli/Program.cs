@@ -188,7 +188,8 @@ internal static class Program
         VideoInfo info = VideoProbe.Probe(input, cancel);
         string output = options.Output ?? DefaultVideoOutput(input, info, options, caps);
 
-        WorkerCommand? worker = options.Fps is null ? null : FrucWorker();
+        // Added frames and slow-motion sections both interpolate; the lanes run in this same executable.
+        WorkerCommand? worker = options.Fps is null && options.Slow is not { Count: > 0 } ? null : FrucWorker();
         var job = new VideoJob(input, output, options.Scale, options.Quality, options.Codec,
             options.Start, options.Duration, options.Overwrite, options.Fps, options.Order, worker,
             Method: options.Method, EncodeQuality: options.EncodeQuality, Audio: options.Audio,

@@ -80,7 +80,7 @@ public sealed class EditArgumentsTests
         const string expected =
             "[1:a:0]asplit=3[p0][p1][p2];" +
             "[p0]atrim=start=0.000000:end=1.000000,asetpts=PTS-STARTPTS[a0];" +
-            "[p1]atrim=start=1.000000:end=2.000000,asetpts=PTS-STARTPTS,atempo=0.5,volume=0[a1];" +
+            "[p1]atrim=start=1.000000:end=2.000000,asetpts=PTS-STARTPTS,atempo=0.5,apad=whole_dur=2.000000,atrim=end=2.000000,volume=0[a1];" +
             "[p2]atrim=start=2.000000,asetpts=PTS-STARTPTS[a2];" +
             "[a0][a1][a2]concat=n=3:v=0:a=1,volume=1[aout]";
 
@@ -96,7 +96,7 @@ public sealed class EditArgumentsTests
         var slow = new[] { new SlowRange(0, 30, 4) };
         const string expected =
             "[1:a:0]asplit=2[p0][p1];" +
-            "[p0]atrim=start=0.000000:end=1.000000,asetpts=PTS-STARTPTS,atempo=0.5,atempo=0.5[a0];" +
+            "[p0]atrim=start=0.000000:end=1.000000,asetpts=PTS-STARTPTS,atempo=0.5,atempo=0.5,apad=whole_dur=4.000000,atrim=end=4.000000[a0];" +
             "[p1]atrim=start=1.000000,asetpts=PTS-STARTPTS[a1];" +
             "[a0][a1]concat=n=2:v=0:a=1,volume=1[aout]";
 

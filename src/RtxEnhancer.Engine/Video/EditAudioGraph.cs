@@ -65,6 +65,10 @@ internal static class EditAudioGraph
         int steps = r.Factor == 4 ? 2 : 1;
         for (int i = 0; i < steps; i++)
             text.Append(",atempo=0.5");
+        // atempo ends a little short (measured: 39 ms at 2x, 153 ms at 4x), which would shift everything after the
+        // piece. Padding with silence and trimming to the exact stretched length keeps the audio on the video.
+        string stretched = Seconds((r.EndFrame - r.StartFrame) * r.Factor, fpsNum, fpsDen);
+        text.Append(",apad=whole_dur=").Append(stretched).Append(",atrim=end=").Append(stretched);
         if (mode == SlowAudio.Silence)
             text.Append(",volume=0");
         return text.ToString();
