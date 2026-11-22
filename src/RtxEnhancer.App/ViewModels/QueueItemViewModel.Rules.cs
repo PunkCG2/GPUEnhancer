@@ -60,6 +60,7 @@ public sealed partial class QueueItemViewModel
     // Recomputes option states, the output size, the suggested name and the commands.
     private void Refresh()
     {
+        SyncHdrAvailability();
         SyncCodecOptions();
         if (_media is null)
         {
@@ -325,8 +326,13 @@ public sealed partial class QueueItemViewModel
     private void RefreshCodecOptions()
     {
         bool video = IsVideo;
+        // HDR needs 10 bits, which H.264 does not have: with HDR ticked the choice is off, whatever the size.
         string? block = null;
-        if (_size is { } size && (size.Width > H264MaxSide || size.Height > H264MaxSide))
+        if (HdrApplies)
+        {
+            block = L["Msg_HdrNeedsTenBit"];
+        }
+        else if (_size is { } size && (size.Width > H264MaxSide || size.Height > H264MaxSide))
         {
             block = L["Msg_H264TooBig"];
         }
@@ -472,16 +478,38 @@ public sealed partial class QueueItemViewModel
         {
             return CurrentErrorText() ?? L["Msg_Analyzing"];
         }
-        // A preview is never HDR: a row whose only job is HDR has no preview to show.
+        // A preview is never HDR: a row whose only job is HDR has no preview to show, and the reason says so.
         if (HdrApplies && EffectiveScale().Kind == ScaleKind.None && _selectedFps.Value is null)
         {
-            return L["Msg_NoUpscaleNeedsFps"];
+            return L["Msg_HdrNoPreview"];
         }
         return OptionsBlockReason();
     }
 
     // HDR is the job of a video row: the request carries its settings, and the output name gets "_hdr".
     private bool HdrApplies => IsVideo && _hdr;
+
+    // Whether the service offers the conversion: the startup says so. Caller holds the gate.
+    private bool HdrOffered => _host.Startup?.HdrAvailable == true;
+
+    // Why the conversion cannot be used now, or null. The service's reason is its own text. Caller holds the gate.
+    private string? HdrBlock()
+    {
+        if (StartupBlock() is { } startupBlock)
+        {
+            return startupBlock;
+        }
+        return _host.Startup!.HdrAvailable ? null : _host.Startup.HdrReason ?? L["Msg_HdrUnavailable"];
+    }
+
+    // A row ticked when the service stops offering the conversion loses the tick. Caller holds the gate.
+    private void SyncHdrAvailability()
+    {
+        if (_hdr && !HdrOffered)
+        {
+            _hdr = false;
+        }
+    }
 
     private bool CanGeneratePreview
     {
@@ -594,6 +622,10 @@ public sealed partial class QueueItemViewModel
         if (IsVideo && _selectedFps.Value is int fps)
         {
             parts.Add(L.Format("Option_FpsValue", fps));
+        }
+        if (HdrApplies)
+        {
+            parts.Add(L["Option_Hdr"]);
         }
         if (parts.Count == 0)
         {

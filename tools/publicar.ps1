@@ -88,6 +88,14 @@ if ($faltan.Count -eq 0) {
     Aviso "Generativo: no incluido. Faltan en app\models\: $($faltan -join ', ')."
 }
 
+# 5b. HDR conversion (nvngx_truehdr.dll, next to the VSR library): optional too. Missing is a warning, not a failure.
+$hdrEstado = 'no incluido'
+if (Test-Path -LiteralPath (Join-Path $appDir 'nvngx_truehdr.dll')) {
+    $hdrEstado = 'incluido'
+} else {
+    Aviso "HDR: no incluido. Falta app\nvngx_truehdr.dll."
+}
+
 # 6. Licences: text from the template, plus the licence files of the NuGet packages.
 if (-not (Test-Path -LiteralPath $plantilla)) { Stop-Publicacion "Falta la plantilla de licencias: '$plantilla'." }
 $texto = (Get-Content -LiteralPath $plantilla -Raw -Encoding utf8) -replace "`r?`n", "`r`n"
@@ -182,6 +190,7 @@ Write-Host "Carpeta: $salida ($mbCarpeta MB, $($archivos.Count) archivos)"
 Write-Host "ZIP: $zip ($mbZip MB)"
 Write-Host '.NET y ffmpeg: no incluidos (sistema o descarga en la primera ejecución)'
 Write-Host "Generativo: $genEstado"
+Write-Host "HDR: $hdrEstado"
 if ($avisos.Count -gt 0) {
     Write-Host 'Avisos:'
     $avisos | ForEach-Object { Write-Host "  - $_" -ForegroundColor Yellow }

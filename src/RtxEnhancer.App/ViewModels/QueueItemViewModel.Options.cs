@@ -349,7 +349,8 @@ public sealed partial class QueueItemViewModel
         }
     }
 
-    // SDR to HDR10 conversion of a video, the last step of its job. Plain settings: the engine checks the ranges.
+    // SDR to HDR10 conversion of a video, the last step of its job. Only a video can take it, and only while the
+    // service offers it: a row ticked when it stops being offered is unticked (see SyncHdrAvailability).
     public bool Hdr
     {
         get => _hdr;
@@ -357,7 +358,7 @@ public sealed partial class QueueItemViewModel
         {
             lock (_host.Gate)
             {
-                if (!IsEditable)
+                if (!IsEditable || (value && !IsVideo) || (value && !HdrOffered))
                 {
                     return;
                 }
@@ -367,6 +368,7 @@ public sealed partial class QueueItemViewModel
         }
     }
 
+    // The four settings of the conversion. They do not change a preview: a preview is never HDR.
     public int HdrContrast
     {
         get => _hdrContrast;
@@ -378,7 +380,7 @@ public sealed partial class QueueItemViewModel
                 {
                     return;
                 }
-                _hdrContrast = value;
+                _hdrContrast = SnapHdr(value, 0, 200, 10);
                 OptionChanged(affectsPreview: false);
             }
         }
@@ -395,7 +397,7 @@ public sealed partial class QueueItemViewModel
                 {
                     return;
                 }
-                _hdrSaturation = value;
+                _hdrSaturation = SnapHdr(value, 0, 200, 10);
                 OptionChanged(affectsPreview: false);
             }
         }
@@ -412,7 +414,7 @@ public sealed partial class QueueItemViewModel
                 {
                     return;
                 }
-                _hdrMiddleGray = value;
+                _hdrMiddleGray = SnapHdr(value, 10, 100, 10);
                 OptionChanged(affectsPreview: false);
             }
         }
@@ -429,11 +431,52 @@ public sealed partial class QueueItemViewModel
                 {
                     return;
                 }
-                _hdrMaxNits = value;
+                _hdrMaxNits = SnapHdr(value, 400, 2000, 100);
                 OptionChanged(affectsPreview: false);
             }
         }
     }
+
+    // The conversion is for a video; the choice is shown only for one. Disabled with its reason when the service lacks it.
+    public bool IsHdrVisible => IsVideo;
+
+    public bool IsHdrEnabled
+    {
+        get
+        {
+            lock (_host.Gate)
+            {
+                return HdrOffered;
+            }
+        }
+    }
+
+    public string? HdrDisabledReason
+    {
+        get
+        {
+            lock (_host.Gate)
+            {
+                return HdrBlock();
+            }
+        }
+    }
+
+    // The four sliders and the note about the preview: only while the conversion is ticked.
+    public bool IsHdrSettingsVisible
+    {
+        get
+        {
+            lock (_host.Gate)
+            {
+                return HdrApplies;
+            }
+        }
+    }
+
+    // Snaps to the step and clamps to the range. The ranges and steps are the engine's (the same as its checks).
+    private static int SnapHdr(int value, int min, int max, int step) =>
+        Math.Clamp((int)Math.Round(value / (double)step, MidpointRounding.AwayFromZero) * step, min, max);
 
     // The intensity is only read by the mixed method: the slider is shown with it.
     public bool IsMixIntensityVisible

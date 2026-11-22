@@ -159,7 +159,8 @@ public sealed partial class QueueItemViewModel
             token = cts.Token;
             generation = _previewGeneration;
             _previewErrorText = null;
-            request = BuildRequest(CurrentScaleChoice()!, string.Empty);
+            // A preview is never HDR: the request leaves the conversion out, whatever the row is set to.
+            request = BuildRequest(CurrentScaleChoice()!, string.Empty) with { Hdr = null };
             cursor = IsVideo ? TimeSpan.FromSeconds(_cursorSeconds) : TimeSpan.Zero;
             SetProperty(ref _isPreviewBusy, true, nameof(IsPreviewBusy));
         }

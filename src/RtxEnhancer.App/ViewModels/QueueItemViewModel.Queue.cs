@@ -178,7 +178,9 @@ public sealed partial class QueueItemViewModel
         _selectedQuality = QualityOptions.Single(o => o.Value == source._selectedQuality.Value);
         _imageQuality = source._imageQuality;
         _mixIntensity = source._mixIntensity;
-        _hdr = source._hdr;
+        // HDR is copied to a video where the service offers it. Where it does not, the copy is unticked and counts as
+        // adapted (the same as the other choices the row cannot take).
+        _hdr = video && source._hdr && HdrOffered;
         _hdrContrast = source._hdrContrast;
         _hdrSaturation = source._hdrSaturation;
         _hdrMiddleGray = source._hdrMiddleGray;
@@ -200,7 +202,7 @@ public sealed partial class QueueItemViewModel
         bool wantsH264 = video && source._selectedCodec.Value == CodecChoice.H264;
         bool wantsAv1 = video && source._selectedCodec.Value == CodecChoice.Av1;
 
-        bool adapted = false;
+        bool adapted = video && source._hdr && !_hdr;
         Refresh();
 
         // 0. Generative or mixed not allowed here (input too large, or not available, or VSR blocked for mixed): VSR.

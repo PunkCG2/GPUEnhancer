@@ -205,6 +205,76 @@
                                               AutomationProperties.Name="{Binding Path=[Settings_AudioBitrate], Mode=OneWay, Source={x:Static loc:Loc.Source}}"/>
                                 </StackPanel>
                             </StackPanel>
+
+                            <!-- HDR: the SDR to HDR10 conversion of the video. It needs 10 bits, so H.264 is off while it is
+                                 ticked; the choice is disabled with the reason when the service lacks it. The preview never shows it. -->
+                            <CheckBox x:Name="HdrCheck" Margin="0,8,0,0"
+                                      Content="{Binding Path=[Settings_Hdr], Mode=OneWay, Source={x:Static loc:Loc.Source}}"
+                                      IsChecked="{Binding Selected.Hdr, Mode=TwoWay}"
+                                      IsEnabled="{Binding Selected.IsHdrEnabled, FallbackValue=False}"
+                                      ToolTip="{Binding Selected.HdrDisabledReason}" ToolTipService.ShowOnDisabled="True"
+                                      AutomationProperties.Name="{Binding Path=[Settings_Hdr], Mode=OneWay, Source={x:Static loc:Loc.Source}}"
+                                      Visibility="{Binding Selected.IsHdrVisible, Converter={StaticResource BoolToVisibility}}"/>
+                            <TextBlock x:Name="HdrPreviewNote" Text="{Binding Path=[Settings_HdrPreviewNote], Mode=OneWay, Source={x:Static loc:Loc.Source}}"
+                                       Style="{StaticResource Secondary}" Margin="0,2,0,0" TextWrapping="Wrap"
+                                       AutomationProperties.Name="{Binding Path=[Settings_HdrPreviewNote], Mode=OneWay, Source={x:Static loc:Loc.Source}}"
+                                       Visibility="{Binding Selected.IsHdrSettingsVisible, Converter={StaticResource BoolToVisibility}}"/>
+
+                            <!-- The four settings of the conversion: only while it is ticked. -->
+                            <StackPanel Visibility="{Binding Selected.IsHdrSettingsVisible, Converter={StaticResource BoolToVisibility}}">
+                                <TextBlock Text="{Binding Path=[Settings_HdrContrast], Mode=OneWay, Source={x:Static loc:Loc.Source}}" Style="{StaticResource SectionTitle}"/>
+                                <Grid>
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="*"/>
+                                        <ColumnDefinition Width="48"/>
+                                    </Grid.ColumnDefinitions>
+                                    <Slider x:Name="HdrContrastSlider" Minimum="0" Maximum="200" TickFrequency="10" IsSnapToTickEnabled="True"
+                                            SmallChange="10" LargeChange="10" VerticalAlignment="Center"
+                                            Value="{Binding Selected.HdrContrast, Mode=TwoWay}"
+                                            AutomationProperties.Name="{Binding Path=[Settings_HdrContrast], Mode=OneWay, Source={x:Static loc:Loc.Source}}"/>
+                                    <TextBlock Grid.Column="1" Text="{Binding Selected.HdrContrast}" HorizontalAlignment="Right" VerticalAlignment="Center"/>
+                                </Grid>
+
+                                <TextBlock Text="{Binding Path=[Settings_HdrSaturation], Mode=OneWay, Source={x:Static loc:Loc.Source}}" Style="{StaticResource SectionTitle}"/>
+                                <Grid>
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="*"/>
+                                        <ColumnDefinition Width="48"/>
+                                    </Grid.ColumnDefinitions>
+                                    <Slider x:Name="HdrSaturationSlider" Minimum="0" Maximum="200" TickFrequency="10" IsSnapToTickEnabled="True"
+                                            SmallChange="10" LargeChange="10" VerticalAlignment="Center"
+                                            Value="{Binding Selected.HdrSaturation, Mode=TwoWay}"
+                                            AutomationProperties.Name="{Binding Path=[Settings_HdrSaturation], Mode=OneWay, Source={x:Static loc:Loc.Source}}"/>
+                                    <TextBlock Grid.Column="1" Text="{Binding Selected.HdrSaturation}" HorizontalAlignment="Right" VerticalAlignment="Center"/>
+                                </Grid>
+
+                                <TextBlock Text="{Binding Path=[Settings_HdrMiddleGray], Mode=OneWay, Source={x:Static loc:Loc.Source}}" Style="{StaticResource SectionTitle}"/>
+                                <Grid>
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="*"/>
+                                        <ColumnDefinition Width="48"/>
+                                    </Grid.ColumnDefinitions>
+                                    <Slider x:Name="HdrMiddleGraySlider" Minimum="10" Maximum="100" TickFrequency="10" IsSnapToTickEnabled="True"
+                                            SmallChange="10" LargeChange="10" VerticalAlignment="Center"
+                                            Value="{Binding Selected.HdrMiddleGray, Mode=TwoWay}"
+                                            AutomationProperties.Name="{Binding Path=[Settings_HdrMiddleGray], Mode=OneWay, Source={x:Static loc:Loc.Source}}"/>
+                                    <TextBlock Grid.Column="1" Text="{Binding Selected.HdrMiddleGray}" HorizontalAlignment="Right" VerticalAlignment="Center"/>
+                                </Grid>
+
+                                <TextBlock Text="{Binding Path=[Settings_HdrMaxNits], Mode=OneWay, Source={x:Static loc:Loc.Source}}" Style="{StaticResource SectionTitle}"/>
+                                <Grid>
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="*"/>
+                                        <ColumnDefinition Width="48"/>
+                                    </Grid.ColumnDefinitions>
+                                    <Slider x:Name="HdrMaxNitsSlider" Minimum="400" Maximum="2000" TickFrequency="100" IsSnapToTickEnabled="True"
+                                            SmallChange="100" LargeChange="100" VerticalAlignment="Center"
+                                            Value="{Binding Selected.HdrMaxNits, Mode=TwoWay}"
+                                            ToolTip="{Binding Path=[Settings_HdrMaxNitsTip], Mode=OneWay, Source={x:Static loc:Loc.Source}}"
+                                            AutomationProperties.Name="{Binding Path=[Settings_HdrMaxNits], Mode=OneWay, Source={x:Static loc:Loc.Source}}"/>
+                                    <TextBlock Grid.Column="1" Text="{Binding Selected.HdrMaxNits}" HorizontalAlignment="Right" VerticalAlignment="Center"/>
+                                </Grid>
+                            </StackPanel>
                         </StackPanel>
 
                         <StackPanel Visibility="{Binding Selected.IsImage, Converter={StaticResource BoolToVisibility}}">

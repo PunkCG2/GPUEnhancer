@@ -1378,4 +1378,211 @@ public sealed class QueueItemViewModelTests
         Assert.NotNull(photo.Preview);
         Assert.Single(fake.PreviewCalls);
     }
+
+    // ---------- HDR conversion of a video ----------
+
+    [Fact]
+    public async Task Hdr_defaults()
+    {
+        var fake = Samples.NewFake();
+        await using var queue = await Harness.ReadyAsync(fake);
+
+        var clip = await Harness.AddAsync(queue, Samples.Clip);
+
+        Assert.False(clip.Hdr);
+        Assert.Equal(100, clip.HdrContrast);
+        Assert.Equal(100, clip.HdrSaturation);
+        Assert.Equal(50, clip.HdrMiddleGray);
+        Assert.Equal(1000, clip.HdrMaxNits);
+    }
+
+    [Fact]
+    public async Task Hdr_setters_snap_and_clamp()
+    {
+        var fake = Samples.NewFake();
+        await using var queue = await Harness.ReadyAsync(fake);
+        var clip = await Harness.AddAsync(queue, Samples.Clip);
+
+        clip.HdrContrast = 143;
+        Assert.Equal(140, clip.HdrContrast);
+        clip.HdrContrast = 250;
+        Assert.Equal(200, clip.HdrContrast);
+        clip.HdrContrast = -5;
+        Assert.Equal(0, clip.HdrContrast);
+
+        clip.HdrSaturation = 155;
+        Assert.Equal(160, clip.HdrSaturation);
+        clip.HdrSaturation = 999;
+        Assert.Equal(200, clip.HdrSaturation);
+
+        clip.HdrMiddleGray = 4;
+        Assert.Equal(10, clip.HdrMiddleGray);
+        clip.HdrMiddleGray = 55;
+        Assert.Equal(60, clip.HdrMiddleGray);
+        clip.HdrMiddleGray = 500;
+        Assert.Equal(100, clip.HdrMiddleGray);
+
+        clip.HdrMaxNits = 1234;
+        Assert.Equal(1200, clip.HdrMaxNits);
+        clip.HdrMaxNits = 100;
+        Assert.Equal(400, clip.HdrMaxNits);
+        clip.HdrMaxNits = 9000;
+        Assert.Equal(2000, clip.HdrMaxNits);
+    }
+
+    [Fact]
+    public async Task Hdr_shows_only_for_videos_and_its_sliders_only_when_ticked()
+    {
+        var fake = Samples.NewFake();
+        await using var queue = await Harness.ReadyAsync(fake);
+        var clip = await Harness.AddAsync(queue, Samples.Clip);
+        var photo = await Harness.AddAsync(queue, Samples.Photo);
+
+        Assert.True(clip.IsHdrVisible);
+        Assert.False(photo.IsHdrVisible);
+        Assert.False(clip.IsHdrSettingsVisible);
+
+        clip.Hdr = true;
+        Assert.True(clip.IsHdrSettingsVisible);
+        clip.Hdr = false;
+        Assert.False(clip.IsHdrSettingsVisible);
+
+        // A picture has no HDR: the setter does not take it.
+        photo.Hdr = true;
+        Assert.False(photo.Hdr);
+        Assert.False(photo.IsHdrSettingsVisible);
+    }
+
+    [Fact]
+    public async Task Hdr_disables_h264_and_moves_the_row_to_hevc()
+    {
+        var fake = Samples.NewFake();
+        await using var queue = await Harness.ReadyAsync(fake);
+        var clip = await Harness.AddAsync(queue, Samples.Clip);
+        clip.SelectedCodec = Pick.Codec(clip, CodecChoice.H264);
+        Assert.Equal(CodecChoice.H264, clip.SelectedCodec.Value);
+
+        clip.Hdr = true;
+
+        OptionViewModel<CodecChoice> h264 = Pick.Codec(clip, CodecChoice.H264);
+        Assert.False(h264.IsEnabled);
+        Assert.Equal("HDR necesita 10 bits: H.264 no los admite. Use HEVC o AV1.", h264.DisabledReason);
+        Assert.Equal(CodecChoice.Hevc, clip.SelectedCodec.Value);
+
+        // Without HDR the choice is offered again, but the row stays on HEVC.
+        clip.Hdr = false;
+        Assert.True(h264.IsEnabled);
+        Assert.Equal(CodecChoice.Hevc, clip.SelectedCodec.Value);
+    }
+
+    [Fact]
+    public async Task Hdr_alone_makes_a_1x_row_valid()
+    {
+        var fake = Samples.NewFake();
+        await using var queue = await Harness.ReadyAsync(fake);
+        var clip = await Harness.AddAsync(queue, Samples.Clip);
+        clip.SelectedScale = Pick.ScaleFactor(clip, 1);
+        clip.CleanImage = false;
+        Assert.False(clip.IsValid);
+        Assert.Equal("Sin limpiar la imagen hay que añadir fotogramas (60 o 120 fps).", clip.InvalidReason);
+
+        clip.Hdr = true;
+
+        Assert.True(clip.IsValid);
+        Assert.Null(clip.InvalidReason);
+        // A preview is never HDR: a row whose only job is HDR has no preview, and says so.
+        Assert.Equal("La conversión a HDR no se ve en la vista previa.", clip.PreviewBlockReason);
+        Assert.False(clip.GeneratePreviewCommand.CanExecute(null));
+    }
+
+    [Fact]
+    public async Task Hdr_is_disabled_with_the_service_reason()
+    {
+        var fake = Samples.NewFake();
+        fake.Startup = fake.Startup with { HdrAvailable = false, HdrReason = "Falta nvngx_truehdr.dll." };
+        await using var queue = await Harness.ReadyAsync(fake);
+        var clip = await Harness.AddAsync(queue, Samples.Clip);
+
+        Assert.False(clip.IsHdrEnabled);
+        Assert.Equal("Falta nvngx_truehdr.dll.", clip.HdrDisabledReason);
+        clip.Hdr = true;
+        Assert.False(clip.Hdr);
+        Assert.False(clip.IsHdrSettingsVisible);
+
+        // A row ticked while HDR was offered loses the tick when the service stops offering it.
+        fake.Startup = fake.Startup with { HdrAvailable = true, HdrReason = null };
+        await queue.InitializeAsync();
+        Assert.True(clip.IsHdrEnabled);
+        Assert.Null(clip.HdrDisabledReason);
+        clip.Hdr = true;
+        Assert.True(clip.Hdr);
+
+        fake.Startup = fake.Startup with { HdrAvailable = false, HdrReason = "Falta nvngx_truehdr.dll." };
+        await queue.InitializeAsync();
+        Assert.False(clip.Hdr);
+        Assert.False(clip.IsHdrEnabled);
+    }
+
+    [Fact]
+    public async Task Hdr_options_do_not_restart_the_preview()
+    {
+        var fake = Samples.NewFake();
+        await using var queue = await Harness.ReadyAsync(fake);
+        var clip = await Harness.AddAsync(queue, Samples.Clip);
+        clip.GeneratePreviewCommand.Execute(null);
+        await Wait.UntilAsync(() => fake.PreviewCalls.Count == 1, "vista previa");
+        fake.PreviewCalls[0].Complete(SomePreview);
+        await Wait.UntilAsync(() => clip.Preview != null, "vista previa lista");
+
+        clip.Hdr = true;
+        clip.HdrContrast = 120;
+        clip.HdrSaturation = 90;
+        clip.HdrMiddleGray = 30;
+        clip.HdrMaxNits = 1500;
+
+        Assert.NotNull(clip.Preview);
+        Assert.Single(fake.PreviewCalls);
+    }
+
+    [Fact]
+    public async Task Request_carries_hdr_and_its_settings()
+    {
+        var fake = Samples.NewFake();
+        await using var queue = await Harness.ReadyAsync(fake);
+        queue.BatchFolder = @"C:\x\salida";
+        var clip = await Harness.AddAsync(queue, Samples.Clip);
+        clip.SelectedScale = Pick.ScaleFactor(clip, 1);
+        clip.CleanImage = false;
+        clip.Hdr = true;
+        clip.HdrContrast = 120;
+        clip.HdrSaturation = 90;
+        clip.HdrMiddleGray = 30;
+        clip.HdrMaxNits = 1500;
+
+        Assert.Contains("HDR", clip.SummaryText);
+        Assert.EndsWith("_hdr.mp4", clip.OutputName);
+
+        queue.ProcessCommand.Execute(null);
+        await Wait.UntilAsync(() => fake.ProcessCalls.Count == 1, "proceso");
+
+        JobRequest request = fake.ProcessCalls[0].Request;
+        Assert.Equal(ScaleKind.None, request.Scale.Kind);
+        Assert.Equal(new HdrChoice(120, 90, 30, 1500), request.Hdr);
+        fake.ProcessCalls[0].Complete(new ProcessResult(request.OutputPath, 1280, 720, TimeSpan.Zero, 0, 0, []));
+        await Wait.UntilAsync(() => !queue.IsBusy, "fin del lote");
+    }
+
+    [Fact]
+    public async Task Preview_request_never_carries_hdr()
+    {
+        var fake = Samples.NewFake();
+        await using var queue = await Harness.ReadyAsync(fake);
+        var clip = await Harness.AddAsync(queue, Samples.Clip);
+        clip.Hdr = true;
+
+        clip.GeneratePreviewCommand.Execute(null);
+        await Wait.UntilAsync(() => fake.PreviewCalls.Count == 1, "vista previa");
+
+        Assert.Null(fake.PreviewCalls[0].Request.Hdr);
+    }
 }

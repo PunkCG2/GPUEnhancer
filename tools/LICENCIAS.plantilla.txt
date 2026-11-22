@@ -4,7 +4,7 @@ Esta lista es informativa. Los textos de las licencias no han sido revisados leg
 
 A. COMPONENTES INCLUIDOS EN ESTE PAQUETE
 
-1. NVIDIA RTX Video SDK: app\nvngx_vsr.dll
+1. NVIDIA RTX Video SDK: app\nvngx_vsr.dll, app\nvngx_truehdr.dll
    Publicador: NVIDIA.
    Licencia: términos del SDK de NVIDIA. Consultar la licencia del componente.
    Enlace: https://developer.nvidia.com/

@@ -122,6 +122,50 @@ public sealed class ExportControlsTests
         });
     }
 
+    [Fact]
+    public void Ticking_hdr_shows_the_four_sliders_and_the_note()
+    {
+        StaHost.Run(() =>
+        {
+            QueueViewModel queue = NewQueue(Samples.Clip);
+            QueueItemViewModel clip = queue.Items[0];
+            queue.Selected = clip;
+            MainWindow window = LayoutPlacementTests.Open(queue, Width, Height, LayoutMode.Landscape);
+            SettingsPanel panel = Settings(window);
+            CheckBox hdr = Find<CheckBox>(panel, "HdrCheck");
+            TextBlock note = Find<TextBlock>(panel, "HdrPreviewNote");
+            Slider contrast = Find<Slider>(panel, "HdrContrastSlider");
+            Slider saturation = Find<Slider>(panel, "HdrSaturationSlider");
+            Slider middleGray = Find<Slider>(panel, "HdrMiddleGraySlider");
+            Slider maxNits = Find<Slider>(panel, "HdrMaxNitsSlider");
+
+            Assert.True(hdr.IsEnabled);
+            Assert.False(contrast.IsVisible);
+            Assert.False(note.IsVisible);
+
+            hdr.IsChecked = true;
+            LayoutPlacementTests.PumpUntil(() => contrast.IsVisible, "deslizadores de HDR");
+            Assert.True(saturation.IsVisible);
+            Assert.True(middleGray.IsVisible);
+            Assert.True(maxNits.IsVisible);
+            Assert.True(note.IsVisible);
+            Assert.True(clip.Hdr);
+
+            Assert.Equal(0, contrast.Minimum);
+            Assert.Equal(200, contrast.Maximum);
+            Assert.Equal(10, contrast.TickFrequency);
+            Assert.Equal(10, middleGray.Minimum);
+            Assert.Equal(100, middleGray.Maximum);
+            Assert.Equal(400, maxNits.Minimum);
+            Assert.Equal(2000, maxNits.Maximum);
+            Assert.Equal(100, maxNits.TickFrequency);
+            Assert.True(maxNits.IsSnapToTickEnabled);
+
+            maxNits.Value = 1730;
+            Assert.Equal(1700, clip.HdrMaxNits);
+        });
+    }
+
     // Every text of the new controls comes from the catalogue: their captions and automation names are bindings.
     [Fact]
     public void No_literal_text_in_the_new_controls()
@@ -133,7 +177,8 @@ public sealed class ExportControlsTests
             MainWindow window = LayoutPlacementTests.Open(queue, Width, Height, LayoutMode.Landscape);
             SettingsPanel panel = Settings(window);
 
-            foreach (string name in new[] { "VideoQualitySlider", "AudioCombo", "AudioBitrateCombo", "ImageQualitySlider", "LosslessCheck", "MixIntensitySlider" })
+            foreach (string name in new[] { "VideoQualitySlider", "AudioCombo", "AudioBitrateCombo", "ImageQualitySlider", "LosslessCheck", "MixIntensitySlider",
+                                       "HdrCheck", "HdrContrastSlider", "HdrSaturationSlider", "HdrMiddleGraySlider", "HdrMaxNitsSlider" })
             {
                 FrameworkElement control = Find<FrameworkElement>(panel, name);
                 Assert.True(BindingOperations.IsDataBound(control, AutomationProperties.NameProperty), $"{name}: AutomationProperties.Name");

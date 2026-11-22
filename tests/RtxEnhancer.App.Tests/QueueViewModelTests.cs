@@ -1300,4 +1300,44 @@ public sealed class QueueViewModelTests
         Assert.Equal(30, huge.MixIntensity);
         Assert.True(huge.AdjustedNotice);
     }
+
+    [Fact]
+    public async Task Copy_settings_carries_hdr_and_adapts_where_it_is_not_offered()
+    {
+        var fake = Samples.NewFake();
+        await using var queue = await Harness.ReadyAsync(fake);
+        var clip = await Harness.AddAsync(queue, Samples.Clip);
+        clip.Hdr = true;
+        clip.HdrContrast = 120;
+        clip.HdrSaturation = 90;
+        clip.HdrMiddleGray = 30;
+        clip.HdrMaxNits = 1500;
+        var target = await Harness.AddAsync(queue, Samples.Clip60);
+        var photo = await Harness.AddAsync(queue, Samples.Photo);
+
+        queue.Selected = clip;
+        queue.ApplyToAllCommand.Execute(null);
+
+        // Offered: the copy is ticked with its settings, and nothing had to be adapted.
+        Assert.True(target.Hdr);
+        Assert.Equal(120, target.HdrContrast);
+        Assert.Equal(90, target.HdrSaturation);
+        Assert.Equal(30, target.HdrMiddleGray);
+        Assert.Equal(1500, target.HdrMaxNits);
+        Assert.False(target.AdjustedNotice);
+        // Pictures have no HDR: "Aplicar a todos" of a video does not reach them.
+        Assert.False(photo.Hdr);
+
+        // Not offered any more: the service stops offering HDR, so the rows lose the tick and nothing is copied.
+        fake.Startup = fake.Startup with { HdrAvailable = false, HdrReason = "Falta nvngx_truehdr.dll." };
+        await queue.InitializeAsync();
+        Assert.False(clip.Hdr);
+        Assert.False(target.Hdr);
+
+        var late = await Harness.AddAsync(queue, Samples.Short);
+        queue.Selected = clip;
+        queue.ApplyToAllCommand.Execute(null);
+        Assert.False(late.Hdr);
+        Assert.False(late.IsHdrEnabled);
+    }
 }
