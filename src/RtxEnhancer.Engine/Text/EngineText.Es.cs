@@ -155,5 +155,9 @@ public static partial class EngineText
         ["Err_EncodeQualityRange"] = "La calidad de codificación debe ser 10, 20, …, 100.",
         ["Err_AudioBitrate"] = "La tasa de audio debe ser una de: 96, 128, 160, 192, 256, 320 kbps.",
         ["Err_MixIntensityRange"] = "La intensidad debe ser 10, 20, …, 90.",
+        ["Err_SlowWithFps"] = "Las secciones a cámara lenta no se pueden combinar con unos fotogramas por segundo de destino.",
+        ["Err_VolumeRange"] = "El volumen debe estar entre 0 y 200 por ciento, en pasos de 10.",
+        ["Err_CropRange"] = "El recorte debe tener X, Y, ancho y alto pares, al menos 64 píxeles de ancho y de alto, y quedar dentro de la imagen.",
+        ["Err_SlowOutsideSegment"] = "Una sección a cámara lenta queda fuera del segmento a exportar.",
     };
 }

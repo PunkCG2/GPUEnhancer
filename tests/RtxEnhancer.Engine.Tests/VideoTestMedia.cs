@@ -313,4 +313,51 @@ public static class FfTools
             sum += gray[i * 2] | (gray[i * 2 + 1] << 8);
         return sum / n;
     }
+
+    /// Runs ffprobe with the given arguments and returns its stdout, trimmed.
+    public static string ProbeText(IEnumerable<string> args)
+    {
+        var psi = new ProcessStartInfo(FfmpegLocator.Find("ffprobe.exe"))
+        {
+            UseShellExecute = false,
+            RedirectStandardOutput = true,
+            RedirectStandardError = true,
+            CreateNoWindow = true,
+        };
+        foreach (string a in args) psi.ArgumentList.Add(a);
+
+        using var p = Process.Start(psi) ?? throw new InvalidOperationException("No se pudo iniciar ffprobe.");
+        Task<string> err = p.StandardError.ReadToEndAsync();
+        string text = p.StandardOutput.ReadToEnd();
+        p.WaitForExit();
+        err.GetAwaiter().GetResult();
+        return text.Trim();
+    }
+
+    /// Runs ffmpeg at its default log level (no -v error) and returns stderr, where the audio filters print their
+    /// measurements. Stdout is discarded.
+    public static string Stderr(IEnumerable<string> args)
+    {
+        var psi = new ProcessStartInfo(FfmpegLocator.Find("ffmpeg.exe"))
+        {
+            UseShellExecute = false,
+            RedirectStandardInput = true,
+            RedirectStandardOutput = true,
+            RedirectStandardError = true,
+            CreateNoWindow = true,
+        };
+        psi.ArgumentList.Add("-hide_banner");
+        foreach (string a in args) psi.ArgumentList.Add(a);
+
+        using var p = Process.Start(psi) ?? throw new InvalidOperationException("No se pudo iniciar ffmpeg.");
+        p.StandardInput.Close();
+        Task<string> stdout = p.StandardOutput.ReadToEndAsync();
+        string errText = p.StandardError.ReadToEnd();
+        p.WaitForExit();
+        stdout.GetAwaiter().GetResult();
+        if (p.ExitCode != 0)
+            throw new InvalidOperationException(
+                string.Create(CultureInfo.InvariantCulture, $"ffmpeg de prueba falló ({p.ExitCode}): {errText}"));
+        return errText;
+    }
 }

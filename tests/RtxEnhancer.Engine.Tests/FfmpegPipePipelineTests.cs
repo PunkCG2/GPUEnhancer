@@ -513,6 +513,118 @@ public sealed class FfmpegPipePipelineTests : IDisposable
         Assert.True(end - baseline < 64L * 1024 * 1024, $"crecimiento {(end - baseline) / 1048576.0:0.#} MB");
     }
 
+    private static SlowSection Sec(double from, double to, int factor) =>
+        new(TimeSpan.FromSeconds(from), TimeSpan.FromSeconds(to), factor);
+
+    [Fact]
+    public void Slow_job_without_worker_and_4x_fails_before_any_process()
+    {
+        string output = Out("slow4_noworker.mp4");
+        var pipeline = new FfmpegPipePipeline(_core);
+        var job = new VideoJob(_media.Basic, output, null, 4, Slow: [Sec(0.5, 1.0, 4)]);
+
+        var ex = Assert.Throws<EngineException>(() => pipeline.Run(job));
+
+        Assert.Equal(EngineText.Get("Err_FrucHelperMissing"), ex.Message);
+        Assert.Empty(pipeline.LastRunProcessIds);
+        Assert.False(File.Exists(output));
+    }
+
+    [Fact]
+    public void Slow_with_target_fps_refused()
+    {
+        string output = Out("slow_fps.mp4");
+        var job = new VideoJob(_media.Basic, output, null, 4, TargetFps: 60, Slow: [Sec(0.5, 1.0, 2)]);
+
+        var ex = Assert.Throws<EngineException>(() => Run(job));
+
+        Assert.Equal(EngineText.Get("Err_SlowWithFps"), ex.Message);
+        Assert.False(File.Exists(output));
+    }
+
+    [Fact]
+    public void Trim_only_job_is_valid()
+    {
+        string output = Out("trim_only.mp4");
+
+        var result = Run(new VideoJob(_media.Basic, output, null, 4,
+            Start: TimeSpan.FromSeconds(0.5), Duration: TimeSpan.FromSeconds(1)));
+
+        Assert.True(File.Exists(output));
+        Assert.True(Math.Abs(result.Frames - 30) <= 1, $"fotogramas {result.Frames}");
+    }
+
+    [Fact]
+    public void Crop_odd_refused()
+    {
+        string output = Out("crop_odd.mp4");
+
+        var ex = Assert.Throws<EngineException>(() => Run(new VideoJob(_media.Basic, output, null, 4,
+            Crop: new CropRect(1, 0, 160, 128))));
+
+        Assert.Equal(EngineText.Get("Err_CropRange"), ex.Message);
+        Assert.False(File.Exists(output));
+    }
+
+    [Theory]
+    [InlineData(0, 0, 384, 240)]   // wider than the picture
+    [InlineData(0, 0, 62, 62)]     // below 64 pixels
+    public void Crop_out_of_range_refused(int x, int y, int width, int height)
+    {
+        string output = Out("crop_bad.mp4");
+
+        var ex = Assert.Throws<EngineException>(() => Run(new VideoJob(_media.Basic, output, null, 4,
+            Crop: new CropRect(x, y, width, height))));
+
+        Assert.Equal(EngineText.Get("Err_CropRange"), ex.Message);
+        Assert.False(File.Exists(output));
+    }
+
+    [Theory]
+    [InlineData(-10)]
+    [InlineData(55)]
+    [InlineData(210)]
+    public void Volume_out_of_range_refused(int volume)
+    {
+        string output = Out("volume_bad.mp4");
+
+        var ex = Assert.Throws<EngineException>(() => Run(new VideoJob(_media.Basic, output, null, 4,
+            Volume: volume)));
+
+        Assert.Equal(EngineText.Get("Err_VolumeRange"), ex.Message);
+        Assert.False(File.Exists(output));
+    }
+
+    [Fact]
+    public void Slow_section_outside_the_segment_refused()
+    {
+        // Segment from 0.5 s to 1.5 s; the section starts before it.
+        string output = Out("slow_outside.mp4");
+        var job = new VideoJob(_media.Basic, output, null, 4, Start: TimeSpan.FromSeconds(0.5),
+            Duration: TimeSpan.FromSeconds(1), Slow: [Sec(0.2, 1.0, 2)]);
+
+        var ex = Assert.Throws<EngineException>(() => Run(job));
+
+        Assert.Equal(EngineText.Get("Err_SlowOutsideSegment"), ex.Message);
+        Assert.False(File.Exists(output));
+    }
+
+    [Fact]
+    public void Cancel_during_4x_leaves_no_process_or_file()
+    {
+        string output = Out("slow_cancelled.mp4");
+        _core.FrameDelay = TimeSpan.FromMilliseconds(20);
+        var pipeline = new FfmpegPipePipeline(_core);
+        using var cts = new CancellationTokenSource();
+        cts.CancelAfter(TimeSpan.FromMilliseconds(300));
+        var job = new VideoJob(_media.Basic, output, new ScaleRequest.Factor(2), 4,
+            Worker: FakeWorkerTools.Command(), Slow: [Sec(0.2, 1.2, 4)]);
+
+        Assert.Throws<OperationCanceledException>(() => pipeline.Run(job, null, cts.Token));
+
+        AssertNoLeftovers(output, pipeline);
+    }
+
     // After a failed or cancelled run: no output, no temporary file, and no ffmpeg process of this run alive.
     private void AssertNoLeftovers(string output, FfmpegPipePipeline pipeline)
     {

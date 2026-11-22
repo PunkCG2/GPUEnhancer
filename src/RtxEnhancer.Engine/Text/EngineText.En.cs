@@ -155,5 +155,9 @@ public static partial class EngineText
         ["Err_EncodeQualityRange"] = "Encoding quality must be 10, 20, …, 100.",
         ["Err_AudioBitrate"] = "Audio bitrate must be one of: 96, 128, 160, 192, 256, 320 kbps.",
         ["Err_MixIntensityRange"] = "The intensity must be 10, 20, …, 90.",
+        ["Err_SlowWithFps"] = "Slow-motion sections cannot be combined with a target frame rate.",
+        ["Err_VolumeRange"] = "The volume must be between 0 and 200 percent, in steps of 10.",
+        ["Err_CropRange"] = "The crop must have even X, Y, width and height, be at least 64 pixels wide and high, and lie inside the picture.",
+        ["Err_SlowOutsideSegment"] = "A slow-motion section lies outside the segment to export.",
     };
 }

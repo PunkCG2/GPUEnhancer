@@ -19,6 +19,7 @@ public sealed class FfmpegPipePipeline(ICore core) : IVideoPipeline
     private const int HevcMaxSide = 8192;
     private const int H264MaxSide = 4096;
     private const int Av1MaxSide = 8192;
+    private const int MinCropSide = 64;   // the smallest width and height of a crop, in pixels
 
     /// Process ids started by the most recent Run (ffmpeg and FRUC lanes). Used by the tests to check that none is
     /// left alive.
@@ -45,16 +46,22 @@ public sealed class FfmpegPipePipeline(ICore core) : IVideoPipeline
         VideoInfo info = VideoProbe.Probe(inputFull, cancel);
         if (info.IsHdr)
             throw new EngineException(EngineText.Get("Err_HdrNotSupported"));
+        // The crop and the slow-motion sections are checked against the probed picture and segment, before any process.
+        ValidateEdit(job, info);
 
-        // 3. Frame schedule. A source that already reaches the target fails here, before any process starts. Only a
-        //    job with more than one lane needs the worker; a single lane is interpolated in process.
-        FrameSchedule? schedule = job.TargetFps is { } targetFps
-            ? FrameSchedule.Create(info.FpsNum, info.FpsDen, targetFps)
-            : null;
+        // 3. Frame schedule. A source that already reaches the target fails here, before any process starts. Slow-motion
+        //    sections give a speed schedule; a target rate gives the constant-rate one. Only a job with more than one lane
+        //    needs the worker; a single lane is interpolated in process.
+        IFrameSchedule? schedule = null;
+        if (job.Slow is { Count: > 0 } slow)
+            schedule = SpeedSchedule.Create(info.FpsNum, info.FpsDen, job.Start ?? TimeSpan.Zero, slow);
+        else if (job.TargetFps is { } targetFps)
+            schedule = FrameSchedule.Create(info.FpsNum, info.FpsDen, targetFps);
         if (schedule is { Lanes: > 1 } && job.Worker is null)
             throw new EngineException(EngineText.Get("Err_FrucHelperMissing"));
+        IReadOnlyList<SlowRange>? slowRanges = (schedule as SpeedSchedule)?.Ranges;
 
-        // 4. Size: the displayed size rounded down to even, then the scale rules of the core.
+        // 4. Size: the displayed size (or the crop) rounded down to even, then the scale rules of the core.
         (int inWidth, int inHeight, int outWidth, int outHeight) = Sizes(job, caps, info.Width, info.Height);
         // The generative model has an input limit; the input size is known only now, before any process starts.
         if (job.Scale is not null && job.Method is UpscaleMethod.Generative or UpscaleMethod.Mixed)
@@ -65,6 +72,9 @@ public sealed class FfmpegPipePipeline(ICore core) : IVideoPipeline
 
         bool upscale = job.Scale is not null;
         bool interpolating = schedule is not null;
+        // The audio goes through the edit graph (re-encoded) when a section is slowed or the volume changes.
+        bool audioEdited = job.IncludeAudio && job.Audio != AudioMode.None && info.HasAudio && info.AudioCodec is not null
+            && (slowRanges is { Count: > 0 } || job.Volume != 100);
         // The upscaler runs on the source frames first only when asked to, and only if there is an interpolation.
         bool upscaleFirst = upscale && interpolating && job.Order == FrameOrder.UpscaleFirst;
         int interpWidth = upscaleFirst ? outWidth : inWidth;
@@ -76,11 +86,12 @@ public sealed class FfmpegPipePipeline(ICore core) : IVideoPipeline
         long sourceFrames = EstimateFrames(info, job.Start, job.Duration);
         long totalFrames = schedule is { } counted ? counted.OutputCount(sourceFrames) : sourceFrames;
 
-        IReadOnlyList<string> decoderArgs = FfmpegArguments.Decoder(inputFull, info, job.Start, job.Duration);
+        IReadOnlyList<string> decoderArgs = FfmpegArguments.Decoder(inputFull, info, job.Start, job.Duration, job.Crop);
         string temp = outputFull + ".tmp-" + Guid.NewGuid().ToString("N") + ".mp4";
         IReadOnlyList<string> encoderArgs = FfmpegArguments.Encoder(inputFull, info, outWidth, outHeight,
             job.Codec, temp, job.Start, job.Duration, (outRateNum, outRateDen), job.EncodeMaxSide, job.IncludeAudio,
-            job.EncodeQuality, job.Audio, job.AudioBitrateKbps, hdr: job.Hdr is not null);
+            job.EncodeQuality, job.Audio, job.AudioBitrateKbps, hdr: job.Hdr is not null,
+            slow: slowRanges, volume: job.Volume, slowAudio: job.SlowAudio);
         string ffmpeg = FfmpegLocator.Find("ffmpeg.exe");
 
         // 5. Core session for NV12 frames, only when the frames are upscaled.
@@ -206,7 +217,7 @@ public sealed class FfmpegPipePipeline(ICore core) : IVideoPipeline
             // Emits the output frames whose SourceIndex is k, in index order. frame holds source frame k at the
             // interpolation size. produced holds the interpolated frames for the phases of k, in the same order;
             // null means k is the last source frame, which has no successor: its extra frames are copies of it.
-            void EmitSource(FrameSchedule s, long k, byte[] frame, IReadOnlyList<InterpolatedFrame>? produced)
+            void EmitSource(IFrameSchedule s, long k, byte[] frame, IReadOnlyList<InterpolatedFrame>? produced)
             {
                 bool last = produced is null;
                 bool keptFrame = false;
@@ -321,8 +332,9 @@ public sealed class FfmpegPipePipeline(ICore core) : IVideoPipeline
                 Height: encHeight,
                 Frames: frames,
                 Elapsed: clock.Elapsed,
-                AudioReencoded: job.IncludeAudio && job.Audio != AudioMode.None && info.HasAudio
-                    && !FfmpegArguments.AudioIsCopied(info, job.Audio),
+                AudioReencoded: audioEdited
+                    || (job.IncludeAudio && job.Audio != AudioMode.None && info.HasAudio
+                        && !FfmpegArguments.AudioIsCopied(info, job.Audio)),
                 FrameRateNormalized: info.IsVariableFrameRate,
                 InterpolatedFrames: interpolated,
                 RepeatedFrames: repeated,
@@ -353,12 +365,12 @@ public sealed class FfmpegPipePipeline(ICore core) : IVideoPipeline
         return FfmpegArguments.EncodedSize(outWidth, outHeight, job.EncodeMaxSide);
     }
 
-    // Input size (the displayed size rounded down to even) and output size (the scale rules of the core).
+    // Input size (the crop, or the displayed size rounded down to even) and output size (the scale rules of the core).
     private static (int InWidth, int InHeight, int OutWidth, int OutHeight) Sizes(VideoJob job, CoreCapabilities caps,
         int sourceWidth, int sourceHeight)
     {
-        int inWidth = sourceWidth - sourceWidth % 2;
-        int inHeight = sourceHeight - sourceHeight % 2;
+        int inWidth = job.Crop?.Width ?? sourceWidth - sourceWidth % 2;
+        int inHeight = job.Crop?.Height ?? sourceHeight - sourceHeight % 2;
         if (inWidth < 2 || inHeight < 2)
             throw new EngineException(EngineText.Get("Err_VideoTooSmall"));
         (float maxScale, int maxDimension) = Upscalers.Limits(job.Method, caps);
@@ -369,7 +381,7 @@ public sealed class FfmpegPipePipeline(ICore core) : IVideoPipeline
     }
 
     // Nonzero phases of source frame k: the instants that the next interpolation must produce.
-    private static IReadOnlyList<double> PhasesOf(FrameSchedule schedule, long k)
+    private static IReadOnlyList<double> PhasesOf(IFrameSchedule schedule, long k)
     {
         var phases = new List<double>();
         foreach (OutputFrame f in schedule.ForSource(k))
@@ -410,9 +422,18 @@ public sealed class FfmpegPipePipeline(ICore core) : IVideoPipeline
         if (outputFolder is null || !Directory.Exists(outputFolder))
             throw new EngineException(EngineText.Format("Err_OutputFolderMissing", outputFolder));
 
-        // HDR alone is a job: the frames are converted and encoded at their own size and rate.
-        if (job.Scale is null && job.TargetFps is null && job.Hdr is null)
+        // A trim, a crop, a slow-motion section or a volume change is a job too, as is HDR alone: the frames are
+        // converted and encoded at their own size and rate.
+        bool editing = job.Crop is not null || job.Slow is { Count: > 0 } || job.Volume != 100
+            || job.Start is not null || job.Duration is not null;
+        if (job.Scale is null && job.TargetFps is null && job.Hdr is null && !editing)
             throw new EngineException(EngineText.Get("Err_NothingToDo"));
+
+        // Slow-motion sections change the frame count through the schedule; a target rate would change it again.
+        if (job.Slow is { Count: > 0 } && job.TargetFps is not null)
+            throw new EngineException(EngineText.Get("Err_SlowWithFps"));
+        if (job.Volume < 0 || job.Volume > 200 || job.Volume % 10 != 0)
+            throw new EngineException(EngineText.Get("Err_VolumeRange"));
 
         if (job.Scale is not null)
         {
@@ -462,6 +483,32 @@ public sealed class FfmpegPipePipeline(ICore core) : IVideoPipeline
             // Previews are never HDR; the HDR frames are the encoder's frames, so no scaling may follow them.
             if (job.EncodeMaxSide is not null)
                 throw new ArgumentException("HDR no se combina con EncodeMaxSide.");
+        }
+    }
+
+    // Checks that need the probed picture and segment: the crop lies inside the displayed picture, and every slow-motion
+    // section lies inside the segment (1 ms of tolerance at each end).
+    private static void ValidateEdit(VideoJob job, VideoInfo info)
+    {
+        if (job.Crop is { } crop)
+        {
+            bool even = crop.X % 2 == 0 && crop.Y % 2 == 0 && crop.Width % 2 == 0 && crop.Height % 2 == 0;
+            bool inside = crop.X >= 0 && crop.Y >= 0
+                && crop.X + crop.Width <= info.Width && crop.Y + crop.Height <= info.Height;
+            if (!even || !inside || crop.Width < MinCropSide || crop.Height < MinCropSide)
+                throw new EngineException(EngineText.Get("Err_CropRange"));
+        }
+
+        if (job.Slow is { Count: > 0 } slow)
+        {
+            TimeSpan segmentStart = job.Start ?? TimeSpan.Zero;
+            TimeSpan segmentEnd = job.Duration is { } duration ? segmentStart + duration : info.Duration;
+            TimeSpan tolerance = TimeSpan.FromMilliseconds(1);
+            foreach (SlowSection section in slow)
+            {
+                if (section.Start < segmentStart - tolerance || section.End > segmentEnd + tolerance)
+                    throw new EngineException(EngineText.Get("Err_SlowOutsideSegment"));
+            }
         }
     }
 
