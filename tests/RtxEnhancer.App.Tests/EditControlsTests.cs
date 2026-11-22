@@ -1,0 +1,131 @@
+using System.Windows;
+using System.Windows.Data;
+using RtxEnhancer.App.Controls;
+using RtxEnhancer.App.Logic;
+using Xunit;
+
+namespace RtxEnhancer.App.Tests;
+
+// The timeline bar and the crop overlay, on the STA thread. Drags go through the same internal methods the mouse
+// handlers call, so the tests need no mouse events.
+public sealed class EditControlsTests
+{
+    // Gives a control a real size without a window: measure and arrange it at this size.
+    private static void Size(FrameworkElement element, double width, double height)
+    {
+        element.Measure(new Size(width, height));
+        element.Arrange(new Rect(0, 0, width, height));
+    }
+
+    // The source a mark is bound to, to check that a drag writes back through the binding.
+    private sealed class MarkSource
+    {
+        public double? Value { get; set; }
+    }
+
+    [Fact]
+    public void Cursor_maps_to_pixels()
+    {
+        StaHost.Run(() =>
+        {
+            var bar = new EditTimelineBar { RangeStart = 0, RangeEnd = 10, CursorSeconds = 5 };
+            Size(bar, 200, 40);
+
+            Assert.Equal(200.0, bar.ActualWidth, 6);
+            Assert.Equal(100.0, bar.SecondsToX(5), 6);
+            Assert.Equal(5.0, bar.XToSeconds(100), 6);
+            Assert.Equal(0.0, bar.SecondsToX(0), 6);
+            Assert.Equal(200.0, bar.SecondsToX(10), 6);
+        });
+    }
+
+    [Fact]
+    public void Mark_drag_updates_binding()
+    {
+        StaHost.Run(() =>
+        {
+            var source = new MarkSource { Value = 2 };
+            var bar = new EditTimelineBar { RangeStart = 0, RangeEnd = 10 };
+            BindingOperations.SetBinding(bar, EditTimelineBar.MarkInProperty,
+                new Binding(nameof(MarkSource.Value)) { Source = source, Mode = BindingMode.TwoWay });
+            Size(bar, 200, 40);
+
+            bar.DragMark(outMark: false, seconds: 3.5);
+
+            Assert.Equal<double?>(3.5, bar.MarkIn);
+            Assert.Equal<double?>(3.5, source.Value);
+        });
+    }
+
+    [Fact]
+    public void Mark_drag_stays_on_its_side_of_the_other_mark()
+    {
+        StaHost.Run(() =>
+        {
+            var bar = new EditTimelineBar { RangeStart = 0, RangeEnd = 10, MarkIn = 2, MarkOut = 8 };
+            Size(bar, 200, 40);
+
+            bar.DragMark(outMark: false, seconds: 9);
+            Assert.Equal<double?>(8, bar.MarkIn);
+
+            bar.DragMark(outMark: true, seconds: -4);
+            Assert.Equal<double?>(8, bar.MarkOut);
+            Assert.Equal<double?>(8, bar.MarkIn);
+        });
+    }
+
+    [Fact]
+    public void Overlay_drag_clamped()
+    {
+        StaHost.Run(() =>
+        {
+            var overlay = new CropOverlay
+            {
+                PictureWidth = 1920,
+                PictureHeight = 1080,
+                Preset = CropPreset.Free,
+                Rect = new Int32Rect(100, 100, 400, 300),
+            };
+            Size(overlay, 960, 540);
+
+            // Moving the frame far to the left stops at the picture's left edge; the size is kept.
+            overlay.BeginDrag(CropOverlay.DragMode.Move, -1, new Point(300, 250));
+            overlay.DragRect(new Point(-1000, 250));
+            overlay.EndDrag();
+            Assert.Equal(new Int32Rect(0, 100, 400, 300), overlay.Rect);
+
+            // Dragging the bottom right corner far outside stops at the picture's bottom right corner.
+            overlay.BeginDrag(CropOverlay.DragMode.Resize, 2, new Point(400, 400));
+            overlay.DragRect(new Point(5000, 5000));
+            overlay.EndDrag();
+            Assert.True(overlay.Rect.X >= 0 && overlay.Rect.Y >= 0);
+            Assert.True(overlay.Rect.X + overlay.Rect.Width <= 1920);
+            Assert.True(overlay.Rect.Y + overlay.Rect.Height <= 1080);
+            Assert.Equal(new Int32Rect(0, 0, 1920, 1080), overlay.Rect);
+        });
+    }
+
+    [Fact]
+    public void Overlay_resize_keeps_the_preset_ratio()
+    {
+        StaHost.Run(() =>
+        {
+            var overlay = new CropOverlay
+            {
+                PictureWidth = 1920,
+                PictureHeight = 1080,
+                Preset = CropPreset.R16x9,
+            };
+            Size(overlay, 960, 540);
+
+            overlay.BeginDrag(CropOverlay.DragMode.Resize, 2, new Point(1000, 600));
+            overlay.DragRect(new Point(1300, 700));
+            overlay.EndDrag();
+
+            // Even sides make the ratio approximate, so it is checked within a small tolerance.
+            Int32Rect rect = overlay.Rect;
+            double ratio = rect.Width / (double)rect.Height;
+            Assert.InRange(ratio, 16.0 / 9 - 0.02, 16.0 / 9 + 0.02);
+        });
+    }
+}
