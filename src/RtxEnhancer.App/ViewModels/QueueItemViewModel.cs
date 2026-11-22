@@ -16,7 +16,6 @@ public sealed partial class QueueItemViewModel : ObservableObject
 {
     public const double MaxPreviewFraction = 0.15;
     public const double DefaultPreviewSeconds = 5.0;
-    private const int H264MaxSide = 4096;
     private const double RepeatWarningShare = 0.10;
     private const int DefaultQuality = 3;
     private const int DefaultEncodeQuality = 80;

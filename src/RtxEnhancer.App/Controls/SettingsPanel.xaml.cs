@@ -13,6 +13,12 @@ public partial class SettingsPanel : UserControl
     public SettingsPanel()
     {
         InitializeComponent();
+
+        // The names of the shared export controls live in that control's own name scope. They are also registered
+        // here, so the panel's FindName keeps finding them as before.
+        RegisterName("VideoQualitySlider", VideoExport.VideoQualitySlider);
+        RegisterName("AudioCombo", VideoExport.AudioCombo);
+        RegisterName("AudioBitrateCombo", VideoExport.AudioBitrateCombo);
     }
 
     // Set by the window; the columns follow it in XAML.

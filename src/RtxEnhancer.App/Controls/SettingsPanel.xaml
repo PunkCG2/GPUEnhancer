@@ -174,37 +174,8 @@
                                 </ListBox.ItemsPanel>
                             </ListBox>
 
-                            <TextBlock Text="{Binding Path=[Settings_Codec], Mode=OneWay, Source={x:Static loc:Loc.Source}}" Style="{StaticResource SectionTitle}"/>
-                            <ComboBox ItemsSource="{Binding Selected.CodecOptions}" SelectedItem="{Binding Selected.SelectedCodec, Mode=TwoWay}"
-                                      DisplayMemberPath="Label" ItemContainerStyle="{StaticResource ComboItem}"
-                                      ToolTip="{Binding Selected.CodecTip}"/>
-
-                            <TextBlock Text="{Binding Path=[Settings_ExportQuality], Mode=OneWay, Source={x:Static loc:Loc.Source}}" Style="{StaticResource SectionTitle}"/>
-                            <Grid>
-                                <Grid.ColumnDefinitions>
-                                    <ColumnDefinition Width="*"/>
-                                    <ColumnDefinition Width="40"/>
-                                </Grid.ColumnDefinitions>
-                                <Slider x:Name="VideoQualitySlider" Minimum="10" Maximum="100" TickFrequency="10" IsSnapToTickEnabled="True"
-                                        SmallChange="10" LargeChange="10" VerticalAlignment="Center"
-                                        Value="{Binding Selected.EncodeQuality, Mode=TwoWay}"
-                                        AutomationProperties.Name="{Binding Path=[Settings_ExportQuality], Mode=OneWay, Source={x:Static loc:Loc.Source}}"/>
-                                <TextBlock Grid.Column="1" Text="{Binding Selected.EncodeQuality}" HorizontalAlignment="Right" VerticalAlignment="Center"/>
-                            </Grid>
-
-                            <StackPanel Visibility="{Binding Selected.IsAudioVisible, Converter={StaticResource BoolToVisibility}}">
-                                <TextBlock Text="{Binding Path=[Settings_Audio], Mode=OneWay, Source={x:Static loc:Loc.Source}}" Style="{StaticResource SectionTitle}"/>
-                                <ComboBox x:Name="AudioCombo" ItemsSource="{Binding Selected.AudioOptions}" SelectedItem="{Binding Selected.SelectedAudio, Mode=TwoWay}"
-                                          DisplayMemberPath="Label" ItemContainerStyle="{StaticResource ComboItem}"
-                                          AutomationProperties.Name="{Binding Path=[Settings_Audio], Mode=OneWay, Source={x:Static loc:Loc.Source}}"/>
-
-                                <StackPanel Visibility="{Binding Selected.IsAudioBitrateVisible, Converter={StaticResource BoolToVisibility}}">
-                                    <TextBlock Text="{Binding Path=[Settings_AudioBitrate], Mode=OneWay, Source={x:Static loc:Loc.Source}}" Style="{StaticResource SectionTitle}"/>
-                                    <ComboBox x:Name="AudioBitrateCombo" ItemsSource="{Binding Selected.AudioBitrateOptions}" SelectedItem="{Binding Selected.SelectedAudioBitrate, Mode=TwoWay}"
-                                              DisplayMemberPath="Label" ItemContainerStyle="{StaticResource ComboItem}"
-                                              AutomationProperties.Name="{Binding Path=[Settings_AudioBitrate], Mode=OneWay, Source={x:Static loc:Loc.Source}}"/>
-                                </StackPanel>
-                            </StackPanel>
+                            <!-- Codec, video quality, audio and audio bitrate: the shared control, bound to the selected row. -->
+                            <controls:VideoExportControls x:Name="VideoExport" DataContext="{Binding Selected}"/>
 
                             <!-- HDR: the SDR to HDR10 conversion of the video. It needs 10 bits, so H.264 is off while it is
                                  ticked; the choice is disabled with the reason when the service lacks it. The preview never shows it. -->

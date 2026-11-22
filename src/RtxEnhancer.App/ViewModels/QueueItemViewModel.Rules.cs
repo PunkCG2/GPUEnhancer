@@ -326,16 +326,9 @@ public sealed partial class QueueItemViewModel
     private void RefreshCodecOptions()
     {
         bool video = IsVideo;
-        // HDR needs 10 bits, which H.264 does not have: with HDR ticked the choice is off, whatever the size.
-        string? block = null;
-        if (HdrApplies)
-        {
-            block = L["Msg_HdrNeedsTenBit"];
-        }
-        else if (_size is { } size && (size.Width > H264MaxSide || size.Height > H264MaxSide))
-        {
-            block = L["Msg_H264TooBig"];
-        }
+        // An unknown size is 0 x 0: it never passes the size limit, and HDR still blocks H.264.
+        (int Width, int Height) size = _size ?? (0, 0);
+        string? block = CodecRules.H264Block(size.Width, size.Height, HdrApplies, L);
         _codecH264.Update(block is null, block, visible: video);
         _codecHevc.Update(true, null, visible: video);
         // AV1 has no size limit below the one of HEVC: it is always enabled where it is offered.
