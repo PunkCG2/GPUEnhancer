@@ -90,9 +90,13 @@ public partial class App : Application
         var localizer = new Localizer(AppLanguage.Es);
         _localizer = localizer;
         var engine = new EnhancerService(localizer);
+        // One GPU gate for the queue and the editor: a queue run and an export never use the GPU at the same time.
+        var gpu = new GpuWorkGate();
         var queue = new QueueViewModel(engine, new OutputPlannerAdapter(localizer), new SettingsStoreAdapter(),
-            new WindowsShell(localizer), PreviewDebounce, localizer, CultureInfo.CurrentUICulture, forced);
-        var window = new MainWindow(queue, (path, time) => engine.ExtractFrameAsync(path, time, CancellationToken.None));
+            new WindowsShell(localizer), PreviewDebounce, localizer, CultureInfo.CurrentUICulture, forced, gpu);
+        Func<string, TimeSpan, Task<string>> frameAt = (path, time) => engine.ExtractFrameAsync(path, time, CancellationToken.None);
+        var editor = new EditorViewModel(engine, gpu, localizer, () => queue.Av1Available, frameAt, ConfirmReplace);
+        var window = new MainWindow(queue, frameAt, editor);
         MainWindow = window;
         window.Show();
         _ = queue.InitializeAsync();
@@ -150,6 +154,17 @@ public partial class App : Application
         {
             _crashDialogOpen = false;
         }
+    }
+
+    // Asked before the open edit, with changes, is replaced by another video. True: replace it.
+    private bool ConfirmReplace(string message)
+    {
+        Window? owner = MainWindow is { IsVisible: true } window ? window : null;
+        string title = Text("Header_AppName");
+        MessageBoxResult answer = owner is null
+            ? MessageBox.Show(message, title, MessageBoxButton.YesNo, MessageBoxImage.Question)
+            : MessageBox.Show(owner, message, title, MessageBoxButton.YesNo, MessageBoxImage.Question);
+        return answer == MessageBoxResult.Yes;
     }
 
     // A text in the current language. Before the localizer exists, the Spanish text.

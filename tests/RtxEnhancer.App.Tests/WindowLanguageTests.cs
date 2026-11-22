@@ -140,7 +140,7 @@ public sealed class WindowLanguageTests
 
     private static MainWindow Open(QueueViewModel queue, double width, double height)
     {
-        var window = new MainWindow(queue, (path, time) => Task.FromResult(path));
+        var window = new MainWindow(queue, (path, time) => Task.FromResult(path), LayoutPlacementTests.NewEditor(queue));
         window.WindowStartupLocation = WindowStartupLocation.Manual;
         window.Left = -20000;
         window.Top = -20000;

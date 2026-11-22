@@ -30,6 +30,12 @@ public sealed class SlowItemViewModel
 
     public int Factor { get; }
 
+    // The factor as the list shows it: "2x" or "4x".
+    public string FactorText => $"{Factor}x";
+
+    // The section as the list shows it: start and end in file time.
+    public string RangeText => $"{StartText} – {EndText}";
+
     // Setting it changes the timeline, which rebuilds the list.
     public bool CpuFrames
     {
@@ -151,6 +157,18 @@ public sealed class EditorViewModel : ObservableObject
             new(SlowAudioChoice.Silence, () => L["Edit_SlowAudioSilence"]),
             new(SlowAudioChoice.Pitch, () => L["Edit_SlowAudioPitch"]),
             new(SlowAudioChoice.Stretch, () => L["Edit_SlowAudioStretch"]),
+        };
+
+        CropPresetOptions = new List<OptionViewModel<CropPreset>>
+        {
+            new(CropPreset.Original, () => L["Edit_CropOriginal"]),
+            new(CropPreset.Free, () => L["Edit_CropFree"]),
+            new(CropPreset.R16x9, () => "16:9"),
+            new(CropPreset.R9x16, () => "9:16"),
+            new(CropPreset.R1x1, () => "1:1"),
+            new(CropPreset.R4x3, () => "4:3"),
+            new(CropPreset.R4x5, () => "4:5"),
+            new(CropPreset.R21x9, () => "21:9"),
         };
 
         _markInCommand = new RelayCommand(_ => _timeline?.MarkIn = TimeSpan.FromSeconds(_cursorSeconds), _ => IsEditable);
@@ -287,6 +305,7 @@ public sealed class EditorViewModel : ObservableObject
                 return;
             }
 
+            OnPropertyChanged(nameof(CursorText));
             ScheduleFrame();
         }
     }
@@ -297,6 +316,41 @@ public sealed class EditorViewModel : ObservableObject
         get => _framePath;
         private set => SetProperty(ref _framePath, value);
     }
+
+    /// <summary>The cursor as text, minutes:seconds.hundredths.</summary>
+    public string CursorText => TimeSpan.FromSeconds(_cursorSeconds).ToString(@"mm\:ss\.ff", CultureInfo.InvariantCulture);
+
+    /// <summary>Start of the visible range of the timeline (the current trim), in seconds of the file.</summary>
+    public double RangeStart => _timeline?.Current.Start.TotalSeconds ?? 0;
+
+    /// <summary>End of the visible range of the timeline (the current trim), in seconds of the file.</summary>
+    public double RangeEnd => _timeline?.Current.End.TotalSeconds ?? 0;
+
+    /// <summary>The start mark in seconds, or null. Setting it moves the mark of the timeline.</summary>
+    public double? MarkInSeconds
+    {
+        get => _timeline?.MarkIn?.TotalSeconds;
+        set => SetMark(isIn: true, value);
+    }
+
+    /// <summary>The end mark in seconds, or null. Setting it moves the mark of the timeline.</summary>
+    public double? MarkOutSeconds
+    {
+        get => _timeline?.MarkOut?.TotalSeconds;
+        set => SetMark(isIn: false, value);
+    }
+
+    /// <summary>One line about the open video: name, picture size, frame rate and length. Null without a video.</summary>
+    public string? FileInfoText => _media is { } media
+        ? $"{System.IO.Path.GetFileName(media.Path)} · {media.Width}x{media.Height} · "
+          + $"{media.Fps.ToString("0.##", CultureInfo.CurrentCulture)} fps · {media.Duration:mm\\:ss}"
+        : null;
+
+    /// <summary>The volume as text, for the panel (for example "100 %").</summary>
+    public string VolumeText => L.Format("Edit_VolumeText", _volume);
+
+    /// <summary>The crop presets of the panel, in the order they are shown.</summary>
+    public IReadOnlyList<OptionViewModel<CropPreset>> CropPresetOptions { get; }
 
     public ICommand MarkInCommand => _markInCommand;
 
@@ -530,6 +584,26 @@ public sealed class EditorViewModel : ObservableObject
     public ICommand CancelCommand => _cancelCommand;
 
     // ---------- Commands ----------
+
+    // Sets one mark of the timeline from the panel, in seconds (null clears it). Ignored without a video or while exporting.
+    private void SetMark(bool isIn, double? seconds)
+    {
+        var timeline = _timeline;
+        if (timeline is null || !IsEditable)
+        {
+            return;
+        }
+
+        TimeSpan? time = seconds is { } value ? TimeSpan.FromSeconds(value) : null;
+        if (isIn)
+        {
+            timeline.MarkIn = time;
+        }
+        else
+        {
+            timeline.MarkOut = time;
+        }
+    }
 
     private void AddSlow(object? parameter)
     {

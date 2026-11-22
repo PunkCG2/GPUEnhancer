@@ -118,6 +118,9 @@ public sealed class QueueViewModel : ObservableObject, IAsyncDisposable
     // The localizer of the texts; shared with the rows.
     public Localizer Localizer => _localizer;
 
+    // Whether the service has AV1 encoding. The Edit tab offers AV1 under the same rule as the queue rows.
+    public bool Av1Available => _host.Av1Available;
+
     // ---------- Language ----------
 
     // The three languages, each with its own name. Read-only.

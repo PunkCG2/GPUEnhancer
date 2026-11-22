@@ -105,24 +105,83 @@ public sealed class TabsTests
         });
     }
 
+    // In Edit one video is opened by the editor; the queue gets nothing.
     [Fact]
-    public void Drop_is_ignored_in_edit()
+    public void Drop_video_in_edit_opens_it()
     {
         StaHost.Run(() =>
         {
-            QueueViewModel queue = NewReadyQueue(Samples.NewFake());
-            MainWindow window = LayoutPlacementTests.Open(queue, LandscapeWidth, LandscapeHeight, LayoutMode.Landscape);
+            FakeEnhancerService fake = Samples.NewFake();
+            QueueViewModel queue = NewReadyQueue(fake);
+            EditorViewModel editor = LayoutPlacementTests.NewEditor(queue, fake);
+            MainWindow window = LayoutPlacementTests.Open(queue, LandscapeWidth, LandscapeHeight, LayoutMode.Landscape, editor);
 
             window.SelectedTab = AppTab.Edit;
-            Assert.False(window.AcceptsFiles);
-            window.DropFiles(new[] { Samples.Jpeg });
-            Assert.Empty(queue.Items);
+            Assert.True(window.AcceptsFiles);
+            window.DropFiles(new[] { Samples.Clip });
 
-            // The same drop is taken in Enhance, so the refusal above is the tab's doing.
-            window.SelectedTab = AppTab.Enhance;
+            LayoutPlacementTests.PumpUntil(() => editor.Media is not null, "el video soltado");
+            Assert.Equal(Samples.Clip, editor.Media!.Path);
+            Assert.Empty(queue.Items);
+        });
+    }
+
+    // Edit opens one video: a picture is refused with the editor's notice, and nothing is added to the queue.
+    [Fact]
+    public void Drop_image_in_edit_refused()
+    {
+        StaHost.Run(() =>
+        {
+            FakeEnhancerService fake = Samples.NewFake();
+            QueueViewModel queue = NewReadyQueue(fake);
+            EditorViewModel editor = LayoutPlacementTests.NewEditor(queue, fake);
+            MainWindow window = LayoutPlacementTests.Open(queue, LandscapeWidth, LandscapeHeight, LayoutMode.Landscape, editor);
+
+            window.SelectedTab = AppTab.Edit;
+            window.DropFiles(new[] { Samples.Jpeg });
+
+            LayoutPlacementTests.PumpUntil(() => editor.NoticeText is not null, "el aviso");
+            Assert.Null(editor.Media);
+            Assert.Empty(queue.Items);
+        });
+    }
+
+    // Two files at once are refused with the editor's notice, and nothing is opened or added.
+    [Fact]
+    public void Drop_two_in_edit_refused()
+    {
+        StaHost.Run(() =>
+        {
+            FakeEnhancerService fake = Samples.NewFake();
+            QueueViewModel queue = NewReadyQueue(fake);
+            EditorViewModel editor = LayoutPlacementTests.NewEditor(queue, fake);
+            MainWindow window = LayoutPlacementTests.Open(queue, LandscapeWidth, LandscapeHeight, LayoutMode.Landscape, editor);
+
+            window.SelectedTab = AppTab.Edit;
+            window.DropFiles(new[] { Samples.Clip, Samples.Full });
+
+            LayoutPlacementTests.PumpUntil(() => editor.NoticeText is not null, "el aviso");
+            Assert.Null(editor.Media);
+            Assert.Empty(queue.Items);
+        });
+    }
+
+    // Enhance takes the dropped files into the queue, as before; the editor stays closed.
+    [Fact]
+    public void Enhance_drop_unchanged()
+    {
+        StaHost.Run(() =>
+        {
+            FakeEnhancerService fake = Samples.NewFake();
+            QueueViewModel queue = NewReadyQueue(fake);
+            EditorViewModel editor = LayoutPlacementTests.NewEditor(queue, fake);
+            MainWindow window = LayoutPlacementTests.Open(queue, LandscapeWidth, LandscapeHeight, LayoutMode.Landscape, editor);
+
+            Assert.Equal(AppTab.Enhance, window.SelectedTab);
             Assert.True(window.AcceptsFiles);
             window.DropFiles(new[] { Samples.Jpeg });
             LayoutPlacementTests.PumpUntil(() => queue.Items.Count == 1, "el archivo soltado");
+            Assert.Null(editor.Media);
         });
     }
 

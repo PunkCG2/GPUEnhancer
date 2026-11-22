@@ -1,6 +1,8 @@
 using System.Globalization;
+using System.IO;
 using System.Windows;
 using System.Windows.Data;
+using System.Windows.Media.Imaging;
 
 namespace RtxEnhancer.App;
 
@@ -61,6 +63,53 @@ public sealed class EnumListToVisibilityConverter : IValueConverter
         bool listed = names.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
             .Contains(name, StringComparer.Ordinal);
         return listed ? Visibility.Visible : Visibility.Collapsed;
+    }
+
+    public object ConvertBack(object? value, Type targetType, object? parameter, CultureInfo culture) =>
+        throw new NotSupportedException();
+}
+
+// The crop frame of the view model (X, Y, W, H) and the rectangle of the crop overlay, both ways.
+public sealed class CropRectConverter : IValueConverter
+{
+    public object Convert(object? value, Type targetType, object? parameter, CultureInfo culture) =>
+        value is ValueTuple<int, int, int, int> frame
+            ? new Int32Rect(frame.Item1, frame.Item2, frame.Item3, frame.Item4)
+            : Int32Rect.Empty;
+
+    public object ConvertBack(object? value, Type targetType, object? parameter, CultureInfo culture) =>
+        value is Int32Rect rect
+            ? (object)(rect.X, rect.Y, rect.Width, rect.Height)
+            : (object)(0, 0, 0, 0);
+}
+
+// The picture of a file, read in full at once: the file is not kept open, so it can be written again. Null when
+// there is no such file.
+public sealed class ImageFileConverter : IValueConverter
+{
+    public object? Convert(object? value, Type targetType, object? parameter, CultureInfo culture)
+    {
+        if (value is not string path || !File.Exists(path))
+        {
+            return null;
+        }
+
+        try
+        {
+            using var stream = File.OpenRead(path);
+            var image = new BitmapImage();
+            image.BeginInit();
+            image.CacheOption = BitmapCacheOption.OnLoad;
+            image.StreamSource = stream;
+            image.EndInit();
+            image.Freeze();
+            return image;
+        }
+        catch (IOException)
+        {
+            // Being written or removed: no picture for now.
+            return null;
+        }
     }
 
     public object ConvertBack(object? value, Type targetType, object? parameter, CultureInfo culture) =>

@@ -1,6 +1,7 @@
 using System.Threading;
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Media;
 using System.Windows.Threading;
 using RtxEnhancer.App.Controls;
 using RtxEnhancer.App.Logic;
@@ -175,15 +176,55 @@ public sealed class LayoutPlacementTests
         });
     }
 
+    // The Edit tab with a video open, at the minimum height of the window in each layout: the export button can be
+    // brought into view and lies inside the window. The widths are those where each layout is chosen.
+    [Fact]
+    public void Edit_export_button_is_reachable_in_each_layout()
+    {
+        StaHost.Run(() =>
+        {
+            var fake = Samples.NewFake();
+            var queue = new QueueViewModel(fake, new FakeOutputPlanner(), new FakeSettingsStore(),
+                new FakeShell(), TimeSpan.FromMilliseconds(10));
+            EditorViewModel editor = NewEditor(queue, fake);
+            _ = editor.OpenAsync(new[] { Samples.Clip });
+            PumpUntil(() => editor.Media is not null, "el video");
+
+            MainWindow window = Open(queue, 520, 600, LayoutMode.Portrait, editor);
+            window.SelectedTab = AppTab.Edit;
+
+            foreach ((double width, double height, LayoutMode mode) in new[]
+                     {
+                         (520.0, 600.0, LayoutMode.Portrait),
+                         (800.0, 600.0, LayoutMode.Landscape),
+                         (1400.0, 600.0, LayoutMode.Ultrawide),
+                     })
+            {
+                Resize(window, width, height, mode);
+
+                System.Windows.Controls.Button export = Descendants<System.Windows.Controls.Button>(Panel<EditPanel>(window))
+                    .Single(button => ReferenceEquals(button.Command, editor.ExportCommand));
+                export.BringIntoView();
+                window.UpdateLayout();
+
+                Assert.True(export.IsVisible, mode.ToString());
+                Rect bounds = export.TransformToAncestor(window).TransformBounds(new Rect(0, 0, export.ActualWidth, export.ActualHeight));
+                Assert.True(bounds.Left >= -0.5 && bounds.Top >= -0.5, $"{mode}: {bounds}");
+                Assert.True(bounds.Right <= window.ActualWidth + 0.5 && bounds.Bottom <= window.ActualHeight + 0.5, $"{mode}: {bounds}");
+            }
+        });
+    }
+
     // ---------- helpers ----------
 
     internal static MainWindow Open(double width, double height, LayoutMode expected) =>
         Open(new QueueViewModel(new FakeEnhancerService(), new FakeOutputPlanner(), new FakeSettingsStore(),
             new FakeShell(), TimeSpan.FromMilliseconds(10)), width, height, expected);
 
-    internal static MainWindow Open(QueueViewModel queue, double width, double height, LayoutMode expected)
+    internal static MainWindow Open(QueueViewModel queue, double width, double height, LayoutMode expected,
+        EditorViewModel? editor = null)
     {
-        var window = new MainWindow(queue, (path, time) => Task.FromResult(path));
+        var window = new MainWindow(queue, (path, time) => Task.FromResult(path), editor ?? NewEditor(queue));
         window.WindowStartupLocation = WindowStartupLocation.Manual;
         window.Left = -20000;
         window.Top = -20000;
@@ -205,6 +246,28 @@ public sealed class LayoutPlacementTests
 
     internal static T Panel<T>(MainWindow window) where T : UIElement =>
         window.Board.Children.OfType<T>().Single();
+
+    // An editor for the window tests, on the thread of the test: its service is the given fake (a new one by default).
+    internal static EditorViewModel NewEditor(QueueViewModel queue, FakeEnhancerService? service = null) =>
+        new(service ?? new FakeEnhancerService(), new GpuWorkGate(), queue.Localizer, () => false,
+            (path, time) => Task.FromResult(path), _ => true, TimeSpan.FromMilliseconds(10));
+
+    // Every visual below the element, in tree order.
+    internal static IEnumerable<T> Descendants<T>(DependencyObject root) where T : DependencyObject
+    {
+        for (int i = 0; i < VisualTreeHelper.GetChildrenCount(root); i++)
+        {
+            DependencyObject child = VisualTreeHelper.GetChild(root, i);
+            if (child is T match)
+            {
+                yield return match;
+            }
+            foreach (T nested in Descendants<T>(child))
+            {
+                yield return nested;
+            }
+        }
+    }
 
     // Runs the message loop until the condition holds, with a time limit.
     internal static void PumpUntil(Func<bool> condition, string what)

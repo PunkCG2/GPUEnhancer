@@ -364,6 +364,72 @@ public sealed class EditorViewModelTests
         Assert.False(h.Editor.HasChanges);
     }
 
+    // ---------- Panel values ----------
+
+    // The marks of the panel are the timeline's marks, in seconds; a trim moves the range the panel shows.
+    [Fact]
+    public async Task Marks_and_range_of_the_panel_follow_the_timeline()
+    {
+        var h = Create();
+        await h.Editor.OpenAsync([Samples.Clip]);
+        Assert.Equal(0, h.Editor.RangeStart);
+        Assert.Equal(120, h.Editor.RangeEnd);
+
+        h.Editor.MarkInSeconds = 10;
+        h.Editor.MarkOutSeconds = 20;
+        Assert.Equal(TimeSpan.FromSeconds(10), h.Editor.Timeline!.MarkIn);
+        Assert.Equal(TimeSpan.FromSeconds(20), h.Editor.Timeline.MarkOut);
+
+        h.Editor.TrimCommand.Execute(null);
+        Assert.Equal(10, h.Editor.RangeStart);
+        Assert.Equal(20, h.Editor.RangeEnd);
+        Assert.Null(h.Editor.MarkInSeconds);
+    }
+
+    // Each choice of the crop selector is listed once, in the order of the enum, with the original first.
+    [Fact]
+    public void Crop_options_list_each_preset_once()
+    {
+        var h = Create();
+
+        var presets = h.Editor.CropPresetOptions.Select(option => option.Value).ToList();
+
+        Assert.Equal(CropPreset.Original, presets[0]);
+        Assert.Equal(Enum.GetValues<CropPreset>().Length, presets.Count);
+        Assert.Equal(presets.Count, presets.Distinct().Count());
+    }
+
+    // The file line names the video, its picture size and its length; the volume text shows the percent.
+    [Fact]
+    public async Task File_line_and_volume_text_describe_the_open_video()
+    {
+        var h = Create();
+        Assert.Null(h.Editor.FileInfoText);
+
+        await h.Editor.OpenAsync([Samples.Clip]);
+
+        Assert.Contains("clip.mp4", h.Editor.FileInfoText);
+        Assert.Contains("1280x720", h.Editor.FileInfoText);
+        Assert.Equal("100 %", h.Editor.VolumeText);
+        h.Editor.Volume = 50;
+        Assert.Equal("50 %", h.Editor.VolumeText);
+    }
+
+    // A slow section shows its range and its factor in the list.
+    [Fact]
+    public async Task Slow_item_shows_its_range_and_factor()
+    {
+        var h = Create();
+        await h.Editor.OpenAsync([Samples.Clip]);
+        MarkRange(h.Editor, 5, 10);
+
+        h.Editor.AddSlowCommand.Execute(2);
+
+        SlowItemViewModel item = Assert.Single(h.Editor.SlowItems);
+        Assert.Equal("2x", item.FactorText);
+        Assert.Equal($"{item.StartText} – {item.EndText}", item.RangeText);
+    }
+
     // ---------- Helpers ----------
 
     private static string ExpectedEditPath(string source) =>

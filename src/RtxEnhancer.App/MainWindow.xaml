@@ -57,7 +57,7 @@
                 <RowDefinition Height="Auto"/>
                 <RowDefinition Height="Auto"/>
             </Grid.RowDefinitions>
-            <!-- The two tabs: Enhance (the queue and its settings) and Edit (the editor, empty for now). The queue buttons
+            <!-- The two tabs: Enhance (the queue and its settings) and Edit (the video editor). The queue buttons
                  are collapsed in Edit; the hardware, the language and a startup error stay in both. -->
             <StackPanel Grid.Column="0" Orientation="Horizontal" VerticalAlignment="Center">
                 <RadioButton x:Name="Tab_Enhance" GroupName="AppTab" Style="{StaticResource TabRadio}"

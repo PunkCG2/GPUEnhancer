@@ -1,4 +1,5 @@
 using System.ComponentModel;
+using System.IO;
 using System.Windows;
 using System.Windows.Controls;
 using RtxEnhancer.App.Controls;
@@ -26,14 +27,16 @@ public partial class MainWindow : Window
     private const double PortraitPreviewRowMinHeight = PortraitPreviewMinHeight + PortraitPreviewControlsHeight;
 
     private readonly QueueViewModel _queue;
+    private readonly EditorViewModel _editor;
     private readonly LayoutSelector _layout = new();
     private LayoutMode _placed;
     private bool _disposing;
     private bool _closed;
     private AppTab _tab = AppTab.Enhance;
 
-    public MainWindow(QueueViewModel queue, Func<string, TimeSpan, Task<string>> frameProvider)
+    public MainWindow(QueueViewModel queue, Func<string, TimeSpan, Task<string>> frameProvider, EditorViewModel editor)
     {
+        ArgumentNullException.ThrowIfNull(editor);
         // The bindings of {loc:T} read the localizer of the queue: it is set before the XAML is loaded.
         Loc.Use(queue.Localizer);
         InitializeComponent();
@@ -46,7 +49,9 @@ public partial class MainWindow : Window
             Mode = System.Windows.Data.BindingMode.OneWay,
         });
         _queue = queue;
+        _editor = editor;
         DataContext = queue;
+        EditPanel.DataContext = editor;
         PreviewPanel.FrameProvider = frameProvider;
         _placed = _layout.Current;
         Place(_placed);
@@ -133,6 +138,7 @@ public partial class MainWindow : Window
         QueuePanel.Mode = mode;
         SettingsPanel.Mode = mode;
         FooterPanel.Mode = mode;
+        EditPanel.Mode = mode;
 
         // Collapsed, never removed: the same controls come back in Enhance with their state. The editor takes the
         // rows and columns under the header, whatever the layout, so it is placed the same way in both tabs.
@@ -202,18 +208,23 @@ public partial class MainWindow : Window
 
     // ---------- Drag and drop: files and folders, anywhere in the window ----------
 
-    // The queue takes files only in Enhance, and not while the download panel covers the window.
-    internal bool AcceptsFiles => _tab == AppTab.Enhance && _queue.ContentEnabled;
+    // Enhance takes files for the queue; Edit takes one video. Neither takes files while the download panel covers the window.
+    internal bool AcceptsFiles => _queue.ContentEnabled;
+
+    // The video extensions the Edit tab takes by drag and drop (the same list as its open dialog).
+    private static readonly string[] VideoExtensions = [".mp4", ".mkv", ".mov", ".avi", ".webm", ".m4v", ".wmv", ".flv"];
 
     private void Window_DragOver(object sender, DragEventArgs e)
     {
-        e.Effects = HasFiles(e) && AcceptsFiles ? DragDropEffects.Copy : DragDropEffects.None;
+        e.Effects = CanDrop(e.Data) ? DragDropEffects.Copy : DragDropEffects.None;
         e.Handled = true;
     }
 
     private void Window_Drop(object sender, DragEventArgs e)
     {
-        if (!HasFiles(e) || !AcceptsFiles)
+        // In Edit an image or several files still reach the editor, which says why it does not open them; the cursor
+        // has already shown that they are not taken.
+        if (!HasFiles(e.Data) || !AcceptsFiles)
         {
             return;
         }
@@ -221,18 +232,39 @@ public partial class MainWindow : Window
         e.Handled = true;
     }
 
-    // Adds the dropped paths to the queue. The same rule as the drag handlers applies here, so nothing gets in
-    // through a path that skips them.
+    // Enhance: any files the queue takes. Edit: exactly one file with a video extension; images and several files
+    // are refused here, so the cursor shows it.
+    private bool CanDrop(IDataObject data)
+    {
+        if (!HasFiles(data) || !AcceptsFiles)
+        {
+            return false;
+        }
+        if (_tab == AppTab.Enhance)
+        {
+            return true;
+        }
+        return data.GetData(DataFormats.FileDrop) is string[] { Length: 1 } paths
+            && VideoExtensions.Contains(Path.GetExtension(paths[0]), StringComparer.OrdinalIgnoreCase);
+    }
+
+    // Enhance: the dropped paths go to the queue. Edit: they go to the editor, which opens one video and refuses the
+    // rest with a notice. The same rule as the drag handlers applies here, so nothing gets in through a path that skips them.
     internal void DropFiles(string[] paths)
     {
         if (!AcceptsFiles)
         {
             return;
         }
+        if (_tab == AppTab.Edit)
+        {
+            _ = _editor.OpenAsync(paths);
+            return;
+        }
         _ = _queue.AddAsync(paths);
     }
 
-    private static bool HasFiles(DragEventArgs e) => e.Data.GetDataPresent(DataFormats.FileDrop);
+    private static bool HasFiles(IDataObject data) => data.GetDataPresent(DataFormats.FileDrop);
 
     // ---------- Closing: the work stops and the core is freed before the window goes ----------
 
