@@ -33,6 +33,12 @@ if (args[0] == "gaps")
 }
 
 // par <product model folder> <width> <height> [frames]: do GPU stages overlap when run from several threads?
+if (args[0] == "blend")
+{
+    // blend <models folder> <width> <height> <factor> [frames]
+    return BlendSpike.Run(args[1], int.Parse(args[2]), int.Parse(args[3]), int.Parse(args[4]), args.Length > 5 ? int.Parse(args[5]) : 100);
+}
+
 if (args[0] == "par")
 {
     return ParallelSpike.Parallelism(args[1], int.Parse(args[2]), int.Parse(args[3]), args.Length > 4 ? int.Parse(args[4]) : 120);
