@@ -69,11 +69,27 @@
                             <TextBlock Grid.Column="1" Text="{x:Static controls:Glyphs.Warning}" FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets"
                                        FontSize="16" VerticalAlignment="Center" Margin="4,0,0,0"
                                        Foreground="{DynamicResource SystemFillColorCautionBrush}"
-                                       Visibility="{Binding Selected.IsGenerativeSelected, Converter={StaticResource BoolToVisibility}, FallbackValue=Collapsed}"
+                                       Visibility="{Binding Selected.IsGenerativeModelSelected, Converter={StaticResource BoolToVisibility}, FallbackValue=Collapsed}"
                                        ToolTip="{Binding Path=[Settings_MethodGenerativeTip], Mode=OneWay, Source={x:Static loc:Loc.Source}}"
                                        ToolTipService.InitialShowDelay="200"
                                        AutomationProperties.Name="{Binding Path=[Settings_MethodGenerativeTip], Mode=OneWay, Source={x:Static loc:Loc.Source}}"/>
                         </Grid>
+
+                        <!-- Intensity: only with the mixed method. The share of the generative result, 10 to 90 in tens. -->
+                        <StackPanel Visibility="{Binding Selected.IsMixIntensityVisible, Converter={StaticResource BoolToVisibility}}">
+                            <TextBlock Text="{Binding Path=[Settings_Intensity], Mode=OneWay, Source={x:Static loc:Loc.Source}}" Style="{StaticResource SectionTitle}"/>
+                            <Grid>
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*"/>
+                                    <ColumnDefinition Width="40"/>
+                                </Grid.ColumnDefinitions>
+                                <Slider x:Name="MixIntensitySlider" Minimum="10" Maximum="90" TickFrequency="10" IsSnapToTickEnabled="True"
+                                        SmallChange="10" LargeChange="10" VerticalAlignment="Center"
+                                        Value="{Binding Selected.MixIntensity, Mode=TwoWay}"
+                                        AutomationProperties.Name="{Binding Path=[Settings_Intensity], Mode=OneWay, Source={x:Static loc:Loc.Source}}"/>
+                                <TextBlock Grid.Column="1" Text="{Binding Selected.MixIntensity}" HorizontalAlignment="Right" VerticalAlignment="Center"/>
+                            </Grid>
+                        </StackPanel>
 
                         <TextBlock Text="{Binding Path=[Settings_Scale], Mode=OneWay, Source={x:Static loc:Loc.Source}}" Style="{StaticResource SectionTitle}"/>
                         <ListBox ItemsSource="{Binding Selected.ScaleOptions}" SelectedItem="{Binding Selected.SelectedScale, Mode=TwoWay}"

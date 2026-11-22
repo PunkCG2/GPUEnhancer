@@ -404,10 +404,10 @@ public sealed class QueueItemViewModelTests
 
         var item = await Harness.AddAsync(queue, Samples.Photo);
 
-        Assert.Equal(2, item.MethodOptions.Count);
+        Assert.Equal(3, item.MethodOptions.Count);
         Assert.Equal(MethodChoice.Vsr, item.SelectedMethod.Value);
         Assert.True(item.IsMethodEditable);
-        Assert.False(item.IsGenerativeSelected);
+        Assert.False(item.IsGenerativeModelSelected);
     }
 
     [Fact]
@@ -451,7 +451,7 @@ public sealed class QueueItemViewModelTests
 
         await Wait.UntilAsync(() => fake.PreviewCalls.Count == 2, "vista previa generativa");
         Assert.Equal(MethodChoice.Generative, fake.PreviewCalls[1].Request.Method);
-        Assert.True(item.IsGenerativeSelected);
+        Assert.True(item.IsGenerativeModelSelected);
         Assert.False(item.IsQualityEnabled);
         Assert.Equal("2x · Generativo", item.SummaryText);
     }
@@ -486,6 +486,151 @@ public sealed class QueueItemViewModelTests
         item.SelectedMethod = generative;
         Assert.Equal(MethodChoice.Vsr, item.SelectedMethod.Value);
         Assert.True(item.IsValid);
+    }
+
+    // ---------- Method: mixed ----------
+
+    [Fact]
+    public async Task Mixed_is_offered_and_defaults_to_50()
+    {
+        var fake = Samples.NewFake();
+        await using var queue = await Harness.ReadyAsync(fake);
+        var item = await Harness.AddAsync(queue, Samples.Photo);
+
+        Assert.Same(Pick.Method(item, MethodChoice.Mixed), item.MethodOptions[2]);
+        OptionViewModel<MethodChoice> mixed = Pick.Method(item, MethodChoice.Mixed);
+        Assert.True(mixed.IsVisible);
+        Assert.True(mixed.IsEnabled);
+        Assert.Null(mixed.DisabledReason);
+        Assert.Equal(50, item.MixIntensity);
+        Assert.Equal(MethodChoice.Vsr, item.SelectedMethod.Value);
+    }
+
+    [Fact]
+    public async Task Intensity_snaps_to_tens_between_10_and_90()
+    {
+        var fake = Samples.NewFake();
+        await using var queue = await Harness.ReadyAsync(fake);
+        var item = await Harness.AddAsync(queue, Samples.Photo);
+
+        item.MixIntensity = 4;
+        Assert.Equal(10, item.MixIntensity);
+        item.MixIntensity = 55;
+        Assert.Equal(60, item.MixIntensity);
+        item.MixIntensity = 97;
+        Assert.Equal(90, item.MixIntensity);
+    }
+
+    [Fact]
+    public async Task Intensity_shows_only_in_mixed()
+    {
+        var fake = Samples.NewFake();
+        await using var queue = await Harness.ReadyAsync(fake);
+        var item = await Harness.AddAsync(queue, Samples.Photo);
+
+        Assert.False(item.IsMixIntensityVisible);
+        item.SelectedMethod = Pick.Method(item, MethodChoice.Mixed);
+        Assert.True(item.IsMixIntensityVisible);
+        item.SelectedMethod = Pick.Method(item, MethodChoice.Generative);
+        Assert.False(item.IsMixIntensityVisible);
+        item.SelectedMethod = Pick.Method(item, MethodChoice.Mixed);
+        item.SelectedMethod = Pick.Method(item, MethodChoice.Vsr);
+        Assert.False(item.IsMixIntensityVisible);
+    }
+
+    [Fact]
+    public async Task Quality_stays_enabled_in_mixed_and_is_disabled_in_generative()
+    {
+        var fake = Samples.NewFake();
+        await using var queue = await Harness.ReadyAsync(fake);
+        var item = await Harness.AddAsync(queue, Samples.Clip);
+
+        item.SelectedMethod = Pick.Method(item, MethodChoice.Mixed);
+        Assert.True(item.IsQualityEnabled);
+        item.SelectedMethod = Pick.Method(item, MethodChoice.Generative);
+        Assert.False(item.IsQualityEnabled);
+    }
+
+    [Fact]
+    public async Task Mixed_is_disabled_with_the_generative_reason_when_the_input_is_too_large()
+    {
+        var fake = Samples.NewFake();
+        await using var queue = await Harness.ReadyAsync(fake);
+        var item = await Harness.AddAsync(queue, Samples.Huge); // 5000 x 3000
+
+        var mixed = Pick.Method(item, MethodChoice.Mixed);
+        Assert.False(mixed.IsEnabled);
+        Assert.Equal("El escalado generativo admite entradas de hasta 2048 píxeles por lado.", mixed.DisabledReason);
+        item.SelectedMethod = mixed;
+        Assert.Equal(MethodChoice.Vsr, item.SelectedMethod.Value);
+        Assert.True(item.IsValid);
+    }
+
+    [Fact]
+    public async Task Mixed_is_disabled_with_the_generative_reason_when_the_model_is_missing()
+    {
+        var fake = Samples.NewFake();
+        fake.Startup = fake.Startup with { GenerativeAvailable = false, GenerativeReason = "Falta el modelo." };
+        await using var queue = await Harness.ReadyAsync(fake);
+        var item = await Harness.AddAsync(queue, Samples.Photo);
+
+        var mixed = Pick.Method(item, MethodChoice.Mixed);
+        Assert.False(mixed.IsEnabled);
+        Assert.Equal("El escalado generativo no está disponible: Falta el modelo.", mixed.DisabledReason);
+    }
+
+    [Fact]
+    public async Task Mixed_is_disabled_with_the_vsr_reason_when_vsr_is_blocked()
+    {
+        var fake = Samples.NewFake();
+        fake.Startup = fake.Startup with { VsrAvailable = false, VsrReason = "Driver sin VSR." };
+        await using var queue = await Harness.ReadyAsync(fake);
+        var item = await Harness.AddAsync(queue, Samples.Photo);
+
+        Assert.True(Pick.Method(item, MethodChoice.Generative).IsEnabled);
+        var mixed = Pick.Method(item, MethodChoice.Mixed);
+        Assert.False(mixed.IsEnabled);
+        Assert.Equal("Driver sin VSR.", mixed.DisabledReason);
+    }
+
+    [Fact]
+    public async Task Changing_the_intensity_restarts_the_preview()
+    {
+        var fake = Samples.NewFake();
+        await using var queue = await Harness.ReadyAsync(fake);
+        var item = await Harness.AddAsync(queue, Samples.Photo);
+        queue.Selected = item;
+        await Wait.UntilAsync(() => fake.PreviewCalls.Count == 1, "vista previa inicial");
+
+        item.SelectedMethod = Pick.Method(item, MethodChoice.Mixed);
+        await Wait.UntilAsync(() => fake.PreviewCalls.Count == 2, "vista previa mixta");
+        item.MixIntensity = 30;
+
+        await Wait.UntilAsync(() => fake.PreviewCalls.Count == 3, "vista previa tras la intensidad");
+        Assert.Equal(MethodChoice.Mixed, fake.PreviewCalls[2].Request.Method);
+        Assert.Equal(30, fake.PreviewCalls[2].Request.MixIntensity);
+    }
+
+    [Fact]
+    public async Task Request_carries_method_and_intensity()
+    {
+        var fake = Samples.NewFake();
+        await using var queue = await Harness.ReadyAsync(fake);
+        var item = await Harness.AddAsync(queue, Samples.Photo);
+        queue.Selected = item;
+        await Wait.UntilAsync(() => fake.PreviewCalls.Count == 1, "vista previa inicial");
+
+        item.SelectedMethod = Pick.Method(item, MethodChoice.Mixed);
+        item.MixIntensity = 30;
+        await Wait.UntilAsync(() => fake.PreviewCalls.Count == 2, "vista previa mixta");
+        Assert.Equal(MethodChoice.Mixed, fake.PreviewCalls[1].Request.Method);
+        Assert.Equal(30, fake.PreviewCalls[1].Request.MixIntensity);
+
+        // Any other method carries the default intensity, whatever the row holds.
+        item.SelectedMethod = Pick.Method(item, MethodChoice.Vsr);
+        await Wait.UntilAsync(() => fake.PreviewCalls.Count == 3, "vista previa VSR");
+        Assert.Equal(MethodChoice.Vsr, fake.PreviewCalls[2].Request.Method);
+        Assert.Equal(50, fake.PreviewCalls[2].Request.MixIntensity);
     }
 
     [Fact]

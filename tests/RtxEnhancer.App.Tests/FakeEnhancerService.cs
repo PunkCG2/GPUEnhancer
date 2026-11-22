@@ -91,8 +91,8 @@ public sealed class FakeEnhancerService : IEnhancerService
 
     public (int Width, int Height) ComputeSize(MediaInfo media, ScaleChoice scale, MethodChoice method)
     {
-        // Generative: 4x at most, 8192 px per side, and an input of at most 2048 px per side.
-        bool generative = method == MethodChoice.Generative;
+        // Generative and mixed: 4x at most, 8192 px per side, and an input of at most 2048 px per side.
+        bool generative = method is MethodChoice.Generative or MethodChoice.Mixed;
         if (generative && Math.Max(media.Width, media.Height) > 2048)
         {
             throw new ServiceException("El escalado generativo admite entradas de hasta 2048 píxeles por lado.");

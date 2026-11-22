@@ -137,9 +137,7 @@ public static class SelfTest
                 // An unknown value is not an option that can be applied: the generic message.
                 return false;
             }
-            OptionViewModel<MethodChoice> methodOption = method.Value == MethodChoice.Mixed
-                ? source.MixedMethodOption
-                : source.MethodOptions.Single(o => o.Value == method.Value);
+            OptionViewModel<MethodChoice> methodOption = source.MethodOptions.Single(o => o.Value == method.Value);
             if (!methodOption.IsEnabled)
             {
                 error = methodOption.DisabledReason ?? localizer["Msg_SelfOptionsFailed"];

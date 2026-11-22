@@ -94,6 +94,34 @@ public sealed class ExportControlsTests
         });
     }
 
+    [Fact]
+    public void Slider_appears_with_mixed_and_moves_in_tens()
+    {
+        StaHost.Run(() =>
+        {
+            QueueViewModel queue = NewQueue(Samples.Photo);
+            QueueItemViewModel photo = queue.Items[0];
+            queue.Selected = photo;
+            MainWindow window = LayoutPlacementTests.Open(queue, Width, Height, LayoutMode.Landscape);
+            SettingsPanel panel = Settings(window);
+            Slider intensity = Find<Slider>(panel, "MixIntensitySlider");
+            Assert.False(intensity.IsVisible);
+
+            photo.SelectedMethod = Pick.Method(photo, MethodChoice.Mixed);
+            LayoutPlacementTests.PumpUntil(() => intensity.IsVisible, "deslizador de intensidad");
+            Assert.Equal(10, intensity.Minimum);
+            Assert.Equal(90, intensity.Maximum);
+            Assert.Equal(10, intensity.TickFrequency);
+            Assert.True(intensity.IsSnapToTickEnabled);
+            Assert.Equal(50, intensity.Value);
+
+            intensity.Value = 27;
+            Assert.Equal(30, photo.MixIntensity);
+            intensity.Value = 83;
+            Assert.Equal(80, photo.MixIntensity);
+        });
+    }
+
     // Every text of the new controls comes from the catalogue: their captions and automation names are bindings.
     [Fact]
     public void No_literal_text_in_the_new_controls()
@@ -105,7 +133,7 @@ public sealed class ExportControlsTests
             MainWindow window = LayoutPlacementTests.Open(queue, Width, Height, LayoutMode.Landscape);
             SettingsPanel panel = Settings(window);
 
-            foreach (string name in new[] { "VideoQualitySlider", "AudioCombo", "AudioBitrateCombo", "ImageQualitySlider", "LosslessCheck" })
+            foreach (string name in new[] { "VideoQualitySlider", "AudioCombo", "AudioBitrateCombo", "ImageQualitySlider", "LosslessCheck", "MixIntensitySlider" })
             {
                 FrameworkElement control = Find<FrameworkElement>(panel, name);
                 Assert.True(BindingOperations.IsDataBound(control, AutomationProperties.NameProperty), $"{name}: AutomationProperties.Name");

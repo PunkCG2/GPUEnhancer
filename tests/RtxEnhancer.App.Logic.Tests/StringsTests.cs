@@ -183,6 +183,18 @@ public sealed class StringsTests
         }
     }
 
+    // The mixed method's name and tip: the tip is the text of the method list tooltip, so its Spanish is fixed here.
+    [Fact]
+    public void Spanish_matches_the_mixed_method_texts()
+    {
+        var es = new Localizer(AppLanguage.Es);
+
+        Assert.Equal("Mixto", es["Option_MethodMixed"]);
+        Assert.Equal("Mixto: mezcla el resultado de RTX VSR con el del generativo. Más intensidad limpia y alisa más; "
+                     + "menos intensidad conserva más la imagen original y su ruido. Entrada de hasta 2048 píxeles por lado.",
+            es["Option_MethodMixedTip"]);
+    }
+
     // Spanish texts written directly in the XAML of src/RtxEnhancer.App (MainWindow, Controls, App).
     [Fact]
     public void Spanish_matches_xaml_literals()
@@ -219,6 +231,7 @@ public sealed class StringsTests
             ("Settings_Lossless", "Sin pérdida"),
             ("Settings_Audio", "Audio"),
             ("Settings_AudioBitrate", "Tasa de audio"),
+            ("Settings_Intensity", "Intensidad"),
             ("Option_Av1", "AV1"),
             ("Option_AudioOriginal", "Original"),
             ("Option_AudioAac", "AAC"),

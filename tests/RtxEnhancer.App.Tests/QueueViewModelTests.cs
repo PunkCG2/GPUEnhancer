@@ -1277,4 +1277,27 @@ public sealed class QueueViewModelTests
         Assert.Equal(70, jpeg.ImageQuality);
         Assert.Equal(ImageFormatChoice.WebP, jpeg.SelectedFormat.Value);
     }
+
+    [Fact]
+    public async Task Copy_settings_carries_mixed_and_adapts_where_it_is_not_allowed()
+    {
+        var fake = Samples.NewFake();
+        await using var queue = await Harness.ReadyAsync(fake);
+        var clip = await Harness.AddAsync(queue, Samples.Clip);
+        clip.SelectedMethod = Pick.Method(clip, MethodChoice.Mixed);
+        clip.MixIntensity = 30;
+        var allowed = await Harness.AddAsync(queue, Samples.Clip60);
+        var huge = await Harness.AddAsync(queue, Samples.Huge); // 5000 x 3000: generative (and so mixed) refused
+
+        queue.Selected = clip;
+        queue.ApplyToAllCommand.Execute(null);
+
+        Assert.Equal(MethodChoice.Mixed, allowed.SelectedMethod.Value);
+        Assert.Equal(30, allowed.MixIntensity);
+        Assert.False(allowed.AdjustedNotice);
+
+        Assert.Equal(MethodChoice.Vsr, huge.SelectedMethod.Value);
+        Assert.Equal(30, huge.MixIntensity);
+        Assert.True(huge.AdjustedNotice);
+    }
 }

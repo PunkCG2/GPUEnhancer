@@ -64,14 +64,15 @@ public sealed partial class QueueItemViewModel
     // Caller holds the gate.
     internal void RefreshState() => Refresh();
 
-    // Caller holds the gate. The generative method changed: the options are read again. A row that had it selected goes
-    // back to VSR with the notice of "Aplicar a todos" (the same as ApplySettingsFrom does). A row being processed keeps
-    // its request as it is, and a finished row keeps showing the method its file was made with.
+    // Caller holds the gate. The generative method changed: the options are read again. A row that had it selected (or
+    // the mixed method, which runs it too) goes back to VSR with the notice of "Aplicar a todos" (the same as
+    // ApplySettingsFrom does). A row being processed keeps its request as it is, and a finished row keeps showing the
+    // method its file was made with.
     internal void GenerativeChanged()
     {
         Refresh();
-        if (_state is QueueItemState.Processing or QueueItemState.Done
-            || _selectedMethod.Value != MethodChoice.Generative || _methodGenerative.IsEnabled)
+        if (_state is QueueItemState.Processing or QueueItemState.Done || _selectedMethod.IsEnabled
+            || _selectedMethod.Value == MethodChoice.Vsr)
         {
             return;
         }
@@ -117,7 +118,6 @@ public sealed partial class QueueItemViewModel
         {
             option.RelabelAll();
         }
-        _methodMixed.RelabelAll();
         foreach (var option in AudioOptions)
         {
             option.RelabelAll();
@@ -172,9 +172,7 @@ public sealed partial class QueueItemViewModel
         _selectedScale = ScaleOptions.Single(o => o.Value == source._selectedScale.Value);
         // The choice as the source shows it: a source at 2x shows it ticked, so the copy is ticked too.
         _cleanImage = source.CleanImage;
-        _selectedMethod = source._selectedMethod.Value == MethodChoice.Mixed
-            ? _methodMixed
-            : MethodOptions.Single(o => o.Value == source._selectedMethod.Value);
+        _selectedMethod = MethodOptions.Single(o => o.Value == source._selectedMethod.Value);
         _exactWidthText = source._exactWidthText;
         _exactHeightText = source._exactHeightText;
         _selectedQuality = QualityOptions.Single(o => o.Value == source._selectedQuality.Value);
@@ -200,8 +198,8 @@ public sealed partial class QueueItemViewModel
         bool adapted = false;
         Refresh();
 
-        // 0. Generative not allowed here (input too large, or not available): VSR.
-        if (_selectedMethod.Value == MethodChoice.Generative && !_methodGenerative.IsEnabled)
+        // 0. Generative or mixed not allowed here (input too large, or not available, or VSR blocked for mixed): VSR.
+        if (_selectedMethod.Value != MethodChoice.Vsr && !_selectedMethod.IsEnabled)
         {
             _selectedMethod = _methodVsr;
             adapted = true;

@@ -25,6 +25,7 @@ public sealed partial class QueueItemViewModel
         _selectedMethod = _methodVsr;
         _encodeQuality = DefaultEncodeQuality;
         _imageQuality = DefaultImageQuality;
+        _mixIntensity = DefaultMixIntensity;
         _lossless = false;
         _selectedAudio = _audioOriginal;
         _selectedAudioBitrate = _audioBitrateDefault;
@@ -185,10 +186,11 @@ public sealed partial class QueueItemViewModel
     private void RefreshMethodOptions()
     {
         _methodVsr.Update(true, null, visible: true);
-        string? block = GenerativeBlock();
-        _methodGenerative.Update(block is null, block, visible: true);
-        // Mixed is not offered in the window yet: it stays hidden and selectable (only the self-test selects it).
-        _methodMixed.Update(true, null, visible: false);
+        string? generativeBlock = GenerativeBlock();
+        _methodGenerative.Update(generativeBlock is null, generativeBlock, visible: true);
+        // Mixed runs the generative model and VSR: its reason is the generative one when that blocks it, else the VSR one.
+        string? mixedBlock = generativeBlock ?? VsrBlock();
+        _methodMixed.Update(mixedBlock is null, mixedBlock, visible: true);
     }
 
     private void RefreshScaleOptions()
@@ -392,7 +394,7 @@ public sealed partial class QueueItemViewModel
         {
             return _selectedScale.DisabledReason ?? L["Msg_ExactInvalid"];
         }
-        if (EffectiveMethod() == MethodChoice.Generative && !_selectedMethod.IsEnabled)
+        if ((EffectiveMethod() is MethodChoice.Generative or MethodChoice.Mixed) && !_selectedMethod.IsEnabled)
         {
             return _selectedMethod.DisabledReason ?? L["Err_Unknown"];
         }
@@ -526,7 +528,7 @@ public sealed partial class QueueItemViewModel
             Overwrite: false,
             Method: EffectiveMethod(),
             EncodeQuality: IsVideo ? _encodeQuality : DefaultEncodeQuality,
-            MixIntensity: _mixIntensity,
+            MixIntensity: EffectiveMethod() == MethodChoice.Mixed ? _mixIntensity : DefaultMixIntensity,
             Lossless: IsLosslessVisible && _lossless,
             Audio: IsVideo ? _selectedAudio.Value : AudioChoice.Original,
             AudioBitrateKbps: IsVideo ? _selectedAudioBitrate.Value : DefaultAudioBitrateKbps);
@@ -565,9 +567,14 @@ public sealed partial class QueueItemViewModel
                 }
                 break;
         }
-        if (EffectiveMethod() == MethodChoice.Generative)
+        switch (EffectiveMethod())
         {
-            parts.Add(L["Option_MethodGenerative"]);
+            case MethodChoice.Generative:
+                parts.Add(L["Option_MethodGenerative"]);
+                break;
+            case MethodChoice.Mixed:
+                parts.Add(L["Option_MethodMixed"]);
+                break;
         }
         if (IsVideo && _selectedFps.Value is int fps)
         {

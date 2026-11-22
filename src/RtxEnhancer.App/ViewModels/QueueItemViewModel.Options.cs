@@ -142,20 +142,19 @@ public sealed partial class QueueItemViewModel
 
     public string CodecTip => JoinTips(CodecOptions);
 
-    public string MethodTip => L["Option_MethodVsrTip"] + TipSeparator + L["Option_MethodGenerativeTip"];
+    public string MethodTip =>
+        L["Option_MethodVsrTip"] + TipSeparator + L["Option_MethodGenerativeTip"] + TipSeparator + L["Option_MethodMixedTip"];
 
     private const string TipSeparator = "\n\n";
 
     private static string JoinTips<T>(IEnumerable<OptionViewModel<T>> options) =>
         string.Join(TipSeparator, options.Where(option => option.IsVisible).Select(option => option.Tip));
 
-    // The generative method has no quality levels: its result does not depend on them.
+    // The generative method has no quality levels: its result does not depend on them. The mixed method is the one
+    // exception: it sets the VSR half, which does take the quality.
     public bool IsQualityEnabled => EffectiveScale().Kind != ScaleKind.None && EffectiveMethod() != MethodChoice.Generative;
 
     public IReadOnlyList<OptionViewModel<MethodChoice>> MethodOptions { get; }
-
-    // The mixed method. Not in MethodOptions, so the window does not show it yet; the self-test selects it through here.
-    public OptionViewModel<MethodChoice> MixedMethodOption => _methodMixed;
 
     public OptionViewModel<MethodChoice> SelectedMethod
     {
@@ -187,14 +186,14 @@ public sealed partial class QueueItemViewModel
         }
     }
 
-    // The warning beside the method choice: the generative model is slower and changes details.
-    public bool IsGenerativeSelected
+    // The warning beside the method choice: the generative model is slower and changes details. The mixed method runs it too.
+    public bool IsGenerativeModelSelected
     {
         get
         {
             lock (_host.Gate)
             {
-                return EffectiveMethod() == MethodChoice.Generative;
+                return EffectiveMethod() is MethodChoice.Generative or MethodChoice.Mixed;
             }
         }
     }
@@ -332,7 +331,7 @@ public sealed partial class QueueItemViewModel
         }
     }
 
-    // Mixed only: the share of the generative result, 10..90 in steps of 10. The engine refuses other values.
+    // Mixed only: the share of the generative result, 10..90 in steps of 10. Like the other sliders, the value is snapped.
     public int MixIntensity
     {
         get => _mixIntensity;
@@ -344,8 +343,20 @@ public sealed partial class QueueItemViewModel
                 {
                     return;
                 }
-                _mixIntensity = value;
+                _mixIntensity = SnapMixIntensity(value);
                 OptionChanged(affectsPreview: true);
+            }
+        }
+    }
+
+    // The intensity is only read by the mixed method: the slider is shown with it.
+    public bool IsMixIntensityVisible
+    {
+        get
+        {
+            lock (_host.Gate)
+            {
+                return EffectiveMethod() == MethodChoice.Mixed;
             }
         }
     }
@@ -396,6 +407,9 @@ public sealed partial class QueueItemViewModel
 
     private static int SnapQuality(int value) =>
         Math.Clamp((int)Math.Round(value / 10.0, MidpointRounding.AwayFromZero) * 10, 10, 100);
+
+    private static int SnapMixIntensity(int value) =>
+        Math.Clamp((int)Math.Round(value / 10.0, MidpointRounding.AwayFromZero) * 10, 10, 90);
 
     public string? AlphaWarning =>
         _media is { Kind: MediaKind.Image, HasAlpha: true } && EffectiveImageFormat() == ImageFormatChoice.Jpg
