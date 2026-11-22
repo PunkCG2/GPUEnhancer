@@ -14,7 +14,9 @@ internal static class FfmpegArguments
 
     /// Decoder: raw NV12 frames on stdout, at the displayed size rounded down to even, at the constant frame rate.
     /// Filter order: deinterlace, the constant rate (variable sources only), the square-pixel resize, the crop to even.
-    public static IReadOnlyList<string> Decoder(string inputPath, VideoInfo info, TimeSpan? start, TimeSpan? duration)
+    /// crop, when set, is applied after the square-pixel resize and before the crop to even sizes.
+    public static IReadOnlyList<string> Decoder(string inputPath, VideoInfo info, TimeSpan? start, TimeSpan? duration,
+        CropRect? crop = null)
     {
         var a = new List<string> { "-v", "error" };
         AddSegment(a, start, duration);
@@ -27,6 +29,8 @@ internal static class FfmpegArguments
             filters.Add(string.Create(CultureInfo.InvariantCulture, $"fps={info.FpsNum}/{info.FpsDen}"));
         if (SquarePixelFilter(info) is { } square)
             filters.Add(square);
+        if (crop is { } c)
+            filters.Add(string.Create(CultureInfo.InvariantCulture, $"crop={c.Width}:{c.Height}:{c.X}:{c.Y}"));
         if (info.Width % 2 != 0 || info.Height % 2 != 0)
             filters.Add("crop=trunc(iw/2)*2:trunc(ih/2)*2");
         if (filters.Count > 0)
@@ -81,9 +85,14 @@ internal static class FfmpegArguments
         VideoCodec codec, string outputPath, TimeSpan? start, TimeSpan? duration, (int Num, int Den)? outRate = null,
         int? encodeMaxSide = null, bool includeAudio = true,
         int encodeQuality = EncoderQuality.Default, AudioMode audio = AudioMode.Original, int audioBitrateKbps = 192,
-        bool hdr = false)
+        bool hdr = false, IReadOnlyList<SlowRange>? slow = null, int volume = 100,
+        SlowAudio slowAudio = SlowAudio.Silence)
     {
         bool withAudio = includeAudio && audio != AudioMode.None;
+        // The edit graph replaces the plain audio copy or re-encode when there is something to edit in the audio.
+        bool editAudio = withAudio && info.HasAudio && info.AudioCodec is not null
+            && ((slow is { Count: > 0 }) || volume != 100);
+        IReadOnlyList<string>? editAudioArguments = null;
         (int rateNum, int rateDen) = outRate ?? (info.FpsNum, info.FpsDen);
         bool bt601 = info.ColorSpace.Matrix == ColorMatrix.Bt601;
         string matrix = bt601 ? "smpte170m" : "bt709";
@@ -107,7 +116,15 @@ internal static class FfmpegArguments
         AddSegment(a, start, duration);
         // The source is the second input: its audio (unless left out) and its metadata.
         a.AddRange(["-i", inputPath, "-map", "0:v:0"]);
-        if (withAudio)
+        if (editAudio)
+        {
+            // The filtered audio goes out as AAC: the copy of the source audio cannot be edited.
+            string graph = EditAudioGraph.Build(slow ?? Array.Empty<SlowRange>(), info.FpsNum, info.FpsDen, volume, slowAudio);
+            int bitrate = audio == AudioMode.Aac ? audioBitrateKbps : 192;
+            a.AddRange(["-filter_complex", graph, "-map", "[aout]"]);
+            editAudioArguments = ["-c:a", "aac", "-b:a", string.Create(CultureInfo.InvariantCulture, $"{bitrate}k")];
+        }
+        else if (withAudio)
             a.AddRange(["-map", "1:a?"]);
 
         (int encWidth, int encHeight) = EncodedSize(outWidth, outHeight, encodeMaxSide);
@@ -132,7 +149,10 @@ internal static class FfmpegArguments
         if (hdr && hevc)
             a.AddRange(["-profile:v", "main10"]);
 
-        a.AddRange(withAudio ? AudioArguments(info, audio, audioBitrateKbps) : ["-an"]);
+        if (editAudioArguments is not null)
+            a.AddRange(editAudioArguments);
+        else
+            a.AddRange(withAudio ? AudioArguments(info, audio, audioBitrateKbps) : ["-an"]);
 
         a.AddRange(["-sn", "-map_metadata", "1", "-movflags", "+faststart", "-f", "mp4", outputPath]);
         return a;
