@@ -288,6 +288,23 @@ public class VideoEndToEndTests
         Assert.True(Math.Abs(CliVideoTestMedia.CountFrames(output) - 30) <= 1, "Fotogramas distintos de 30.");
     }
 
+    // The first GPU test of the mixed method: VSR and the generative model run on the helper thread of each frame.
+    [Fact]
+    public void Video_mixed_writes_a_video_of_the_expected_size()
+    {
+        using var media = new CliVideoTestMedia();
+        string output = Path.Combine(media.Dir, "mixed_2x.mp4");
+
+        CliResult r = Run("video", media.Basic, "-o", output, "--scale", "2", "--method", "mixed",
+            "--intensity", "50", "--start", "0", "--duration", "1");
+
+        AssertOk(r);
+        VideoInfo info = VideoProbe.Probe(output);
+        Assert.Equal(640, info.Width);
+        Assert.Equal(480, info.Height);
+        Assert.True(Math.Abs(CliVideoTestMedia.CountFrames(output) - 30) <= 1, "Fotogramas distintos de 30.");
+    }
+
     [Fact]
     public void Video_with_av1_and_quality_50_writes_av1()
     {

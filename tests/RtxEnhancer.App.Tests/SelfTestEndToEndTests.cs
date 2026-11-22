@@ -187,6 +187,39 @@ public sealed class SelfTestEndToEndTests
         Assert.Equal(2, r.ExitCode);
     }
 
+    // --method mixed with --intensity: the picture is processed by the mixed method (VSR and generative).
+    [Fact]
+    public async Task Batch_mixed_method_with_intensity()
+    {
+        using var media = new AppMedia();
+        string batch = Path.Combine(media.Dir, "lote-mixto");
+
+        RunResult r = await RunAsync("--out", batch, media.Photo, "--scale", "2", "--method", "mixed", "--intensity", "30");
+
+        Assert.Equal(0, r.ExitCode);
+        string image = Path.Combine(batch, "Img", "foto_2x.png");
+        Assert.True(File.Exists(image), r.Stdout + r.Stderr);
+        Assert.Equal((1280, 720), await SizeAsync(image));
+        Assert.Contains("Listo: " + image, r.Stdout);
+    }
+
+    // An intensity outside 10..90 in steps of 10 is a usage error, and so is --intensity without --method mixed.
+    [Theory]
+    [InlineData("--method", "mixed", "--intensity", "55")]
+    [InlineData("--method", "mixed", "--intensity", "100")]
+    [InlineData("--method", "generative", "--intensity", "50")]
+    [InlineData("--intensity", "50")]
+    public async Task Bad_intensity_exits_with_2(params string[] options)
+    {
+        using var media = new AppMedia();
+        string batch = Path.Combine(media.Dir, "lote-intensidad");
+
+        RunResult r = await RunAsync(new[] { "--out", batch, media.Photo, "--scale", "2" }.Concat(options).ToArray());
+
+        Assert.Equal(2, r.ExitCode);
+        Assert.False(Directory.Exists(batch));
+    }
+
     // The self-test never creates a window: the main window handle of the process stays zero while it runs.
     [Fact]
     public async Task Selftest_no_window()

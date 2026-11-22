@@ -159,6 +159,7 @@ internal static partial class Strings
         ["Option_NoVsr"] = "sin VSR",
         ["Option_MethodVsr"] = "RTX VSR",
         ["Option_MethodGenerative"] = "Generativo",
+        ["Option_MethodMixed"] = "Mixto",
         ["Option_MethodVsrTip"] = "RTX VSR: rápido y fiel al original. Conserva la textura y limpia artefactos de compresión. Añade nitidez, pero reconstruye poco detalle.",
         ["Option_MethodGenerativeTip"] = "Generativo: reconstruye bordes y quita ruido mejor que VSR. Varias veces más lento, alisa texturas finas y puede cambiar detalles. Entrada de hasta 2048 píxeles por lado.",
         ["Option_NoFruc"] = "sin FRUC",

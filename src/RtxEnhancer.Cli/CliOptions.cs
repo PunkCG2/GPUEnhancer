@@ -13,13 +13,14 @@ public sealed record CliOptions(string Command, string? Input, string? Output, S
     int? Fps = null, FrameOrder Order = FrameOrder.InterpolateFirst, bool NoUpscale = false,
     UpscaleMethod Method = UpscaleMethod.Vsr,
     int EncodeQuality = 80, AudioMode Audio = AudioMode.Original, int AudioBitrateKbps = 192,   // video
-    bool Lossless = false)                                                                  // image, WebP only
+    bool Lossless = false,                                                                  // image, WebP only
+    int MixIntensity = 50)                                                                  // mixed only: 10..90 in steps of 10
 {
     private static readonly double[] AllowedScales = [1, 1.5, 2, 3, 4];
     private static readonly int[] AllowedFps = [60, 120];
 
     // Options shared by 'image' and 'video'.
-    private static readonly string[] SharedOptions = ["-o", "--scale", "--size", "--quality", "--overwrite", "--method"];
+    private static readonly string[] SharedOptions = ["-o", "--scale", "--size", "--quality", "--overwrite", "--method", "--intensity"];
     private static readonly string[] ImageOnlyOptions = ["--format", "--compression", "--lossless"];
     private static readonly string[] VideoOnlyOptions =
         ["--codec", "--start", "--duration", "--fps", "--order", "--no-upscale", "--encode-quality", "--audio", "--audio-bitrate"];
@@ -140,6 +141,7 @@ public sealed record CliOptions(string Command, string? Input, string? Output, S
         AudioMode audio = AudioMode.Original;
         int audioBitrate = 192;
         bool lossless = false;
+        int mixIntensity = 50;
 
         var seen = new HashSet<string>(StringComparer.Ordinal);
 
@@ -224,6 +226,9 @@ public sealed record CliOptions(string Command, string? Input, string? Output, S
                 case "--lossless":
                     lossless = true;
                     break;
+                case "--intensity":
+                    mixIntensity = ParseIntensity(NextValue(args, ref i, arg));
+                    break;
             }
         }
 
@@ -246,6 +251,9 @@ public sealed record CliOptions(string Command, string? Input, string? Output, S
         // Lossless is WebP only; '--format same' keeps the input format, so it is refused too.
         if (lossless && seen.Contains("--format") && format != ImageFormat.WebP)
             throw new UsageException("La opción '--lossless' solo se admite con '--format webp'.");
+        // The intensity is the share of the mixed method only: it is refused with any other method, even the default.
+        if (seen.Contains("--intensity") && method != UpscaleMethod.Mixed)
+            throw new UsageException("La opción '--intensity' solo se admite con '--method mixed'.");
 
         // Without '--order', each method takes the order that suits it.
         if (!seen.Contains("--order"))
@@ -254,7 +262,16 @@ public sealed record CliOptions(string Command, string? Input, string? Output, S
         ScaleRequest? effectiveScale = noUpscale ? null : size ?? scale ?? new ScaleRequest.Factor(2);
         return new CliOptions(command, input, output, effectiveScale,
             quality, format, compression, overwrite, codec, start, duration, fps, order, noUpscale, method,
-            encodeQuality, audio, audioBitrate, lossless);
+            encodeQuality, audio, audioBitrate, lossless, mixIntensity);
+    }
+
+    // 10, 20, ..., 90: the share of the generative result in the mixed method.
+    private static int ParseIntensity(string text)
+    {
+        if (!int.TryParse(text, NumberStyles.None, CultureInfo.InvariantCulture, out int value)
+            || value < 10 || value > 90 || value % 10 != 0)
+            throw new UsageException("La opción '--intensity' debe estar entre 10 y 90 y ser múltiplo de 10.");
+        return value;
     }
 
     // 10, 20, ..., 100: the steps the encoder takes.
@@ -282,12 +299,13 @@ public sealed record CliOptions(string Command, string? Input, string? Output, S
         return value;
     }
 
-    // Vsr is the default; generative uses the ONNX model next to the executable.
+    // Vsr is the default; generative uses the ONNX model next to the executable; mixed runs both and blends them.
     private static UpscaleMethod ParseMethod(string text) => text.ToLowerInvariant() switch
     {
         "vsr" => UpscaleMethod.Vsr,
         "generative" => UpscaleMethod.Generative,
-        _ => throw new UsageException("El método debe ser vsr o generative."),
+        "mixed" => UpscaleMethod.Mixed,
+        _ => throw new UsageException("El método debe ser vsr, generative o mixed."),
     };
 
     private static int ParseFps(string text)

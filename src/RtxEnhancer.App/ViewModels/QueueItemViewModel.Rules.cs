@@ -187,6 +187,8 @@ public sealed partial class QueueItemViewModel
         _methodVsr.Update(true, null, visible: true);
         string? block = GenerativeBlock();
         _methodGenerative.Update(block is null, block, visible: true);
+        // Mixed is not offered in the window yet: it stays hidden and selectable (only the self-test selects it).
+        _methodMixed.Update(true, null, visible: false);
     }
 
     private void RefreshScaleOptions()
@@ -524,6 +526,7 @@ public sealed partial class QueueItemViewModel
             Overwrite: false,
             Method: EffectiveMethod(),
             EncodeQuality: IsVideo ? _encodeQuality : DefaultEncodeQuality,
+            MixIntensity: _mixIntensity,
             Lossless: IsLosslessVisible && _lossless,
             Audio: IsVideo ? _selectedAudio.Value : AudioChoice.Original,
             AudioBitrateKbps: IsVideo ? _selectedAudioBitrate.Value : DefaultAudioBitrateKbps);

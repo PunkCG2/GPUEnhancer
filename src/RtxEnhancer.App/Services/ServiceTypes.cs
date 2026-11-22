@@ -11,8 +11,8 @@ public enum AudioChoice { Original, Aac, None }
 
 public enum ScaleKind { Factor, Exact, None }
 
-// How the frames are enlarged: the native VSR of the driver, or the generative model.
-public enum MethodChoice { Vsr, Generative }
+// How the frames are enlarged: the native VSR of the driver, the generative model, or both blended (Mixed).
+public enum MethodChoice { Vsr, Generative, Mixed }
 
 public sealed record ScaleChoice(ScaleKind Kind, double Factor = 1, int Width = 0, int Height = 0);
 
@@ -35,7 +35,8 @@ public sealed record JobRequest(MediaInfo Media, string OutputPath, ScaleChoice 
     int EncodeQuality = 80,                  // video: 10, 20, ..., 100
     bool Lossless = false,                   // WebP pictures only
     AudioChoice Audio = AudioChoice.Original,   // video
-    int AudioBitrateKbps = 192);             // video, with AudioChoice.Aac only
+    int AudioBitrateKbps = 192,              // video, with AudioChoice.Aac only
+    int MixIntensity = 50);                  // Mixed only: 10, 20, ..., 90, the share of the generative result
 
 public readonly record struct ProgressInfo(long Done, long Total, double FramesPerSecond, TimeSpan Elapsed);
 

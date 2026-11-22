@@ -154,6 +154,9 @@ public sealed partial class QueueItemViewModel
 
     public IReadOnlyList<OptionViewModel<MethodChoice>> MethodOptions { get; }
 
+    // The mixed method. Not in MethodOptions, so the window does not show it yet; the self-test selects it through here.
+    public OptionViewModel<MethodChoice> MixedMethodOption => _methodMixed;
+
     public OptionViewModel<MethodChoice> SelectedMethod
     {
         get => _selectedMethod;
@@ -325,6 +328,24 @@ public sealed partial class QueueItemViewModel
                 }
                 _encodeQuality = SnapQuality(value);
                 OptionChanged(affectsPreview: false);
+            }
+        }
+    }
+
+    // Mixed only: the share of the generative result, 10..90 in steps of 10. The engine refuses other values.
+    public int MixIntensity
+    {
+        get => _mixIntensity;
+        set
+        {
+            lock (_host.Gate)
+            {
+                if (!IsEditable)
+                {
+                    return;
+                }
+                _mixIntensity = value;
+                OptionChanged(affectsPreview: true);
             }
         }
     }

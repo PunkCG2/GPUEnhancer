@@ -117,6 +117,7 @@ public sealed partial class QueueItemViewModel
         {
             option.RelabelAll();
         }
+        _methodMixed.RelabelAll();
         foreach (var option in AudioOptions)
         {
             option.RelabelAll();
@@ -171,11 +172,14 @@ public sealed partial class QueueItemViewModel
         _selectedScale = ScaleOptions.Single(o => o.Value == source._selectedScale.Value);
         // The choice as the source shows it: a source at 2x shows it ticked, so the copy is ticked too.
         _cleanImage = source.CleanImage;
-        _selectedMethod = MethodOptions.Single(o => o.Value == source._selectedMethod.Value);
+        _selectedMethod = source._selectedMethod.Value == MethodChoice.Mixed
+            ? _methodMixed
+            : MethodOptions.Single(o => o.Value == source._selectedMethod.Value);
         _exactWidthText = source._exactWidthText;
         _exactHeightText = source._exactHeightText;
         _selectedQuality = QualityOptions.Single(o => o.Value == source._selectedQuality.Value);
         _imageQuality = source._imageQuality;
+        _mixIntensity = source._mixIntensity;
         _encodeQuality = source._encodeQuality;
         _lossless = source._lossless;
         _selectedAudio = AudioOptions.Single(o => o.Value == source._selectedAudio.Value);

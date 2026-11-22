@@ -434,4 +434,65 @@ public class CliOptionsTests
     {
         Assert.Throws<UsageException>(() => CliOptions.Parse(args));
     }
+
+    [Fact]
+    public void Method_mixed_is_accepted_for_image_and_video()
+    {
+        CliOptions image = CliOptions.Parse(new[] { "image", "a.png", "--method", "mixed" });
+        CliOptions video = CliOptions.Parse(new[] { "video", "a.mp4", "--method", "MIXED" });
+
+        Assert.Equal(UpscaleMethod.Mixed, image.Method);
+        Assert.Equal(UpscaleMethod.Mixed, video.Method);
+    }
+
+    [Fact]
+    public void Mixed_takes_upscale_first_order_by_default()
+    {
+        CliOptions o = CliOptions.Parse(new[] { "video", "a.mp4", "--fps", "60", "--method", "mixed" });
+
+        Assert.Equal(FrameOrder.UpscaleFirst, o.Order);
+    }
+
+    [Fact]
+    public void Intensity_defaults_to_50()
+    {
+        CliOptions image = CliOptions.Parse(new[] { "image", "a.png", "--method", "mixed" });
+        CliOptions video = CliOptions.Parse(new[] { "video", "a.mp4", "--method", "mixed" });
+
+        Assert.Equal(50, image.MixIntensity);
+        Assert.Equal(50, video.MixIntensity);
+    }
+
+    [Theory]
+    [InlineData("10", 10)]
+    [InlineData("30", 30)]
+    [InlineData("90", 90)]
+    public void Intensity_values(string value, int expected)
+    {
+        CliOptions image = CliOptions.Parse(new[] { "image", "a.png", "--method", "mixed", "--intensity", value });
+        CliOptions video = CliOptions.Parse(new[] { "video", "a.mp4", "--intensity", value, "--method", "mixed" });
+
+        Assert.Equal(expected, image.MixIntensity);
+        Assert.Equal(expected, video.MixIntensity);
+    }
+
+    public static TheoryData<string[]> BadIntensityArgs => new()
+    {
+        new[] { "image", "a.png", "--method", "mixed", "--intensity", "55" },
+        new[] { "image", "a.png", "--method", "mixed", "--intensity", "100" },
+        new[] { "video", "a.mp4", "--method", "mixed", "--intensity", "100" },
+        new[] { "video", "a.mp4", "--method", "mixed", "--intensity", "0" },
+        new[] { "video", "a.mp4", "--method", "mixed", "--intensity", "abc" },
+        new[] { "image", "a.png", "--intensity", "50" },
+        new[] { "video", "a.mp4", "--method", "generative", "--intensity", "50" },
+        new[] { "video", "a.mp4", "--intensity", "50" },
+    };
+
+    [Theory]
+    [MemberData(nameof(BadIntensityArgs))]
+    public void Intensity_bad_values_and_intensity_without_mixed_are_usage_errors(string[] args)
+    {
+        UsageException ex = Assert.Throws<UsageException>(() => CliOptions.Parse(args));
+        Assert.Contains("--intensity", ex.Message, StringComparison.Ordinal);
+    }
 }

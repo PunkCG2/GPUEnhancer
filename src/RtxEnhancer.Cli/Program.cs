@@ -19,17 +19,18 @@ internal static class Program
           rtxenh info
           rtxenh image <entrada> [-o <salida>] [--scale 1|1.5|2|3|4 | --size <ancho>x<alto>]
                        [--quality 1-4] [--format same|png|jpg|webp] [--compression 1-100] [--lossless] [--overwrite]
-                       [--method vsr|generative]
+                       [--method vsr|generative|mixed] [--intensity 10-90]
           rtxenh video <entrada> [-o <salida.mp4>] [--scale 1|1.5|2|3|4 | --size <ancho>x<alto>]
                        [--quality 1-4] [--codec hevc|h264|av1] [--start <segundos>] [--duration <segundos>] [--overwrite]
                        [--fps 60|120] [--order interp-first|upscale-first] [--no-upscale]
-                       [--method vsr|generative] [--encode-quality 10-100] [--audio original|aac|none]
+                       [--method vsr|generative|mixed] [--intensity 10-90] [--encode-quality 10-100] [--audio original|aac|none]
                        [--audio-bitrate 96|128|160|192|256|320]
           rtxenh probe <entrada>
 
         Valores por defecto: image --scale 2, --quality 4, --format same, --compression 92, --method vsr;
                              video --scale 2, --quality 4, --codec hevc, --method vsr,
-                           --order interp-first (upscale-first con --method generative),
+                           --order interp-first (upscale-first con --method generative o mixed),
+                           --intensity 50 (solo con --method mixed; 10, 20, ..., 90),
                            --encode-quality 80, --audio original, --audio-bitrate 192 (solo con --audio aac).
         """;
 
@@ -129,13 +130,15 @@ internal static class Program
     {
         string input = Path.GetFullPath(options.Input!);
         // The generative method never uses VSR: skipping it saves the ~2.5 s NGX takes to initialise.
-        using var core = new NativeCore(AppContext.BaseDirectory, enableVsr: options.Method == UpscaleMethod.Vsr);
+        // The mixed method runs VSR too, so only the generative one skips it.
+        using var core = new NativeCore(AppContext.BaseDirectory, enableVsr: options.Method != UpscaleMethod.Generative);
         CoreCapabilities caps = core.Capabilities;
 
         string output = options.Output ?? DefaultOutput(input, options, caps);
 
         var job = new ImageJob(input, output, options.Scale!, options.Quality,
-            options.Format, options.Compression, options.Overwrite, Method: options.Method, Lossless: options.Lossless);
+            options.Format, options.Compression, options.Overwrite, Method: options.Method, Lossless: options.Lossless,
+            MixIntensity: options.MixIntensity);
         ImageResult result = new ImageProcessor(core).Process(job, cancel);
 
         string seconds = result.Elapsed.TotalSeconds.ToString("0.00", CultureInfo.InvariantCulture);
@@ -154,19 +157,24 @@ internal static class Program
         return CliOptions.DefaultOutputPath(input, width, height, options.Scale!, format);
     }
 
-    // Largest scale and side of the chosen method. The generative model is always 4x.
+    // Largest scale and side of the chosen method. The generative model is always 4x. Mixed needs both methods,
+    // so it takes the smaller limit of each (as the engine does).
     private static (float MaxScale, int MaxDimension) Limits(CliOptions options, CoreCapabilities caps) =>
-        options.Method == UpscaleMethod.Generative
-            ? (GenerativeUpscaler.Factor, GenerativeUpscaler.MaxOutputSide)
-            : (caps.VsrMaxScale, caps.MaxDimension);
+        options.Method switch
+        {
+            UpscaleMethod.Generative => (GenerativeUpscaler.Factor, GenerativeUpscaler.MaxOutputSide),
+            UpscaleMethod.Mixed => (Math.Min(caps.VsrMaxScale, GenerativeUpscaler.Factor),
+                Math.Min(caps.MaxDimension, GenerativeUpscaler.MaxOutputSide)),
+            _ => (caps.VsrMaxScale, caps.MaxDimension),
+        };
 
     private static int RunVideo(CliOptions options, CancellationToken cancel)
     {
         string input = Path.GetFullPath(options.Input!);
         // Without upscaling the job never touches VSR: skipping it saves the ~2.7 s NGX takes to initialise.
-        // The generative method never uses VSR either, so it is skipped for that method as well.
+        // The generative method never uses VSR either, so it is skipped for that method as well (mixed runs VSR).
         using var core = new NativeCore(AppContext.BaseDirectory,
-            enableVsr: options.Scale is not null && options.Method == UpscaleMethod.Vsr);
+            enableVsr: options.Scale is not null && options.Method != UpscaleMethod.Generative);
         CoreCapabilities caps = core.Capabilities;
 
         VideoInfo info = VideoProbe.Probe(input, cancel);
@@ -176,7 +184,7 @@ internal static class Program
         var job = new VideoJob(input, output, options.Scale, options.Quality, options.Codec,
             options.Start, options.Duration, options.Overwrite, options.Fps, options.Order, worker,
             Method: options.Method, EncodeQuality: options.EncodeQuality, Audio: options.Audio,
-            AudioBitrateKbps: options.AudioBitrateKbps);
+            AudioBitrateKbps: options.AudioBitrateKbps, MixIntensity: options.MixIntensity);
         using var progress = new VideoProgressWriter();
         VideoResult result = new FfmpegPipePipeline(core).Run(job, progress, cancel);
         progress.Finish();

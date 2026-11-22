@@ -13,8 +13,9 @@ public sealed class EnhancerServiceTests
     private static JobRequest Request(MediaInfo media, string output, ScaleChoice scale, int? fps = null,
         CodecChoice codec = CodecChoice.Hevc, ImageFormatChoice format = ImageFormatChoice.Same, bool overwrite = false,
         MethodChoice method = MethodChoice.Vsr, int encodeQuality = 80, bool lossless = false,
-        AudioChoice audio = AudioChoice.Original, int audioBitrate = 192) =>
-        new(media, output, scale, 3, format, 92, codec, fps, overwrite, method, encodeQuality, lossless, audio, audioBitrate);
+        AudioChoice audio = AudioChoice.Original, int audioBitrate = 192, int mixIntensity = 50) =>
+        new(media, output, scale, 3, format, 92, codec, fps, overwrite, method, encodeQuality, lossless, audio, audioBitrate,
+            mixIntensity);
 
     private static MediaInfo Video(int width, int height, double fps, TimeSpan duration) =>
         new(MediaKind.Video, @"C:\x\video.mp4", width, height, 1_000_000, "H.264", false, fps, false, duration,
@@ -106,6 +107,19 @@ public sealed class EnhancerServiceTests
         Assert.Throws<ServiceException>(() => service.ComputeSize(Image(640, 360), new ScaleChoice(ScaleKind.Factor, 4.5), MethodChoice.Generative));
         ServiceException tooWide = Assert.Throws<ServiceException>(() =>
             service.ComputeSize(Image(2049, 100), TwoX, MethodChoice.Generative));
+        Assert.Equal("El escalado generativo admite entradas de hasta 2048 píxeles por lado.", tooWide.Message);
+    }
+
+    // Mixed uses the generative model too: the same input limit, and the smaller limits of the two methods.
+    [Fact]
+    public async Task ComputeSize_mixed_rejects_input_over_2048()
+    {
+        var service = await SharedService.GetAsync();
+
+        Assert.Equal((2560, 1440), service.ComputeSize(Image(640, 360), new ScaleChoice(ScaleKind.Factor, 4), MethodChoice.Mixed));
+        Assert.Throws<ServiceException>(() => service.ComputeSize(Image(640, 360), new ScaleChoice(ScaleKind.Factor, 4.5), MethodChoice.Mixed));
+        ServiceException tooWide = Assert.Throws<ServiceException>(() =>
+            service.ComputeSize(Image(2049, 100), TwoX, MethodChoice.Mixed));
         Assert.Equal("El escalado generativo admite entradas de hasta 2048 píxeles por lado.", tooWide.Message);
     }
 
@@ -421,6 +435,44 @@ public sealed class EnhancerServiceTests
         Assert.Equal((640, 480), (processed.Width, processed.Height));
         MediaInfo sideBySide = await service.ProbeAsync(preview.SideBySidePath, CancellationToken.None);
         Assert.Equal(2 * processed.Width, sideBySide.Width);
+    }
+
+    // The mixed method through the real jobs (a picture and a video) and through the previews of both.
+    [Fact]
+    public async Task Mixed_job_and_mixed_preview_run()
+    {
+        using var media = new AppMedia();
+        var service = await SharedService.GetAsync();
+        MediaInfo photo = await service.ProbeAsync(media.Photo, CancellationToken.None);
+        MediaInfo basic = await service.ProbeAsync(media.Basic, CancellationToken.None);
+
+        string output = Path.Combine(media.Dir, "mixto.png");
+        ProcessResult picture = await service.ProcessAsync(
+            Request(photo, output, TwoX, format: ImageFormatChoice.Png, method: MethodChoice.Mixed, mixIntensity: 30),
+            new Progress<ProgressInfo>(), CancellationToken.None);
+        Assert.Equal(output, picture.OutputPath);
+        Assert.Equal((1280, 720), (picture.Width, picture.Height));
+
+        string video = Path.Combine(media.Dir, "mixto.mp4");
+        ProcessResult clip = await service.ProcessAsync(
+            Request(basic, video, TwoX, method: MethodChoice.Mixed, mixIntensity: 70),
+            new Progress<ProgressInfo>(), CancellationToken.None);
+        Assert.Equal((640, 480), (clip.Width, clip.Height));
+        MediaInfo written = await service.ProbeAsync(video, CancellationToken.None);
+        Assert.Equal((640, 480), (written.Width, written.Height));
+
+        PreviewResult imagePreview = await service.PreviewAsync(
+            Request(photo, string.Empty, TwoX, method: MethodChoice.Mixed, mixIntensity: 30), TimeSpan.Zero, CancellationToken.None);
+        Assert.True(File.Exists(imagePreview.ProcessedPath));
+        MediaInfo processed = await service.ProbeAsync(imagePreview.ProcessedPath, CancellationToken.None);
+        Assert.Equal((1280, 720), (processed.Width, processed.Height));
+
+        PreviewResult videoPreview = await service.PreviewAsync(
+            Request(basic, string.Empty, TwoX, method: MethodChoice.Mixed, mixIntensity: 50), TimeSpan.Zero, CancellationToken.None);
+        Assert.NotNull(videoPreview.SideBySidePath);
+        Assert.True(File.Exists(videoPreview.SideBySidePath));
+        MediaInfo previewProcessed = await service.ProbeAsync(videoPreview.ProcessedPath, CancellationToken.None);
+        Assert.Equal((640, 480), (previewProcessed.Width, previewProcessed.Height));
     }
 
     // NGX (VSR) and DirectML (generative) live in one process: each one must keep working after the other ran.

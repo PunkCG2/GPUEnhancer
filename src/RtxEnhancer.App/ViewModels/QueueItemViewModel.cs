@@ -22,6 +22,7 @@ public sealed partial class QueueItemViewModel : ObservableObject
     private const int DefaultEncodeQuality = 80;
     private const int DefaultImageQuality = 90;
     private const int DefaultAudioBitrateKbps = 192;
+    public const int DefaultMixIntensity = 50;
     private static readonly char[] ForbiddenNameChars =
         Path.GetInvalidFileNameChars().Concat(new[] { '/', '\\' }).ToArray();
 
@@ -51,6 +52,7 @@ public sealed partial class QueueItemViewModel : ObservableObject
     private readonly OptionViewModel<int> _qualityDefault;
     private readonly OptionViewModel<MethodChoice> _methodVsr;
     private readonly OptionViewModel<MethodChoice> _methodGenerative;
+    private readonly OptionViewModel<MethodChoice> _methodMixed;   // hidden until the mixed method has its own choice
 
     private readonly RelayCommand _previewCommand;
     private readonly RelayCommand _resetNameCommand;
@@ -81,6 +83,7 @@ public sealed partial class QueueItemViewModel : ObservableObject
     private OptionViewModel<ImageFormatChoice> _selectedFormat;
     private OptionViewModel<MethodChoice> _selectedMethod;
     private int _encodeQuality = DefaultEncodeQuality;
+    private int _mixIntensity = DefaultMixIntensity;
     private int _imageQuality = DefaultImageQuality;
     private bool _lossless;
     private OptionViewModel<AudioChoice> _selectedAudio;
@@ -170,6 +173,8 @@ public sealed partial class QueueItemViewModel : ObservableObject
         // VSR is the default. Generative is an optional model, enabled only when the service has it.
         _methodVsr = new OptionViewModel<MethodChoice>(MethodChoice.Vsr, () => L["Option_MethodVsr"], () => MethodTip);
         _methodGenerative = new OptionViewModel<MethodChoice>(MethodChoice.Generative, () => L["Option_MethodGenerative"], () => MethodTip);
+        // Mixed is not one of MethodOptions (the window shows those): it is reached through MixedMethodOption.
+        _methodMixed = new OptionViewModel<MethodChoice>(MethodChoice.Mixed, () => L["Option_MethodMixed"]);
         MethodOptions = new List<OptionViewModel<MethodChoice>> { _methodVsr, _methodGenerative };
 
         _selectedScale = _scale2x;

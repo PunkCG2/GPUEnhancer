@@ -7,7 +7,7 @@ using RtxEnhancer.App.ViewModels;
 namespace RtxEnhancer.App;
 
 // Command-line check of the batch below the window: no window, no Explorer, no saved settings.
-//   RtxEnhancer.exe --selftest --out <carpeta> <entrada> [<entrada>...] [--fps 60|120] [--scale 1|1.5|2|3|4|none] [--method vsr|generative] [--lang es|en|pt-BR]
+//   RtxEnhancer.exe --selftest --out <carpeta> <entrada> [<entrada>...] [--fps 60|120] [--scale 1|1.5|2|3|4|none] [--method vsr|generative|mixed] [--intensity 10|20|...|90] [--lang es|en|pt-BR]
 // The options are set on the first row of each kind (image, video) and copied with "Aplicar a todos".
 // One line per file on stdout: "Listo: <salida>" or "Error: <archivo>: <motivo>" (in the language of --lang; Spanish by default).
 // Exit code 0 when every file is ready; 1 when any failed; 2 for a usage error.
@@ -19,8 +19,9 @@ public static class SelfTest
     private static readonly TimeSpan Poll = TimeSpan.FromMilliseconds(100);
     private static readonly TimeSpan PreviewDebounce = TimeSpan.FromMilliseconds(300);
 
+    // Intensity: null when --intensity is not given (the rows keep their default, 50).
     private sealed record Options(string Out, IReadOnlyList<string> Inputs, int? Fps, string Scale, string Method,
-        AppLanguage Language);
+        AppLanguage Language, int? Intensity);
 
     // createService is the seam of the tests: the real service is used when it is not given.
     public static async Task<int> RunAsync(IReadOnlyList<string> args, Func<Localizer, IEnhancerService>? createService = null)
@@ -128,6 +129,7 @@ public static class SelfTest
             {
                 "vsr" => MethodChoice.Vsr,
                 "generative" => MethodChoice.Generative,
+                "mixed" => MethodChoice.Mixed,
                 _ => null,
             };
             if (method is null)
@@ -135,13 +137,17 @@ public static class SelfTest
                 // An unknown value is not an option that can be applied: the generic message.
                 return false;
             }
-            OptionViewModel<MethodChoice> methodOption = source.MethodOptions.Single(o => o.Value == method.Value);
+            OptionViewModel<MethodChoice> methodOption = method.Value == MethodChoice.Mixed
+                ? source.MixedMethodOption
+                : source.MethodOptions.Single(o => o.Value == method.Value);
             if (!methodOption.IsEnabled)
             {
                 error = methodOption.DisabledReason ?? localizer["Msg_SelfOptionsFailed"];
                 return false;
             }
             source.SelectedMethod = methodOption;
+            // The intensity is read by the mixed method only; the row carries it for every method, as the default does.
+            source.MixIntensity = options.Intensity ?? QueueItemViewModel.DefaultMixIntensity;
 
             OptionViewModel<ScaleChoice>? scale = ScaleOption(source, options.Scale, localizer, out error);
             if (scale is null)
@@ -214,6 +220,7 @@ public static class SelfTest
         int? fps = null;
         string scale = "2";
         string method = "vsr";
+        int? intensity = null;
         AppLanguage language = AppLanguage.Es;
 
         for (int i = 0; i < args.Count; i++)
@@ -257,6 +264,16 @@ public static class SelfTest
                     // Checked when the options are applied: an unknown value fails there.
                     method = args[++i];
                     break;
+                case "--intensity":
+                    // 10, 20, ..., 90 only, as in the console. Without --method mixed it is refused after the loop.
+                    if (i + 1 >= args.Count || !int.TryParse(args[i + 1], NumberStyles.None, CultureInfo.InvariantCulture, out int parsedIntensity)
+                        || parsedIntensity < 10 || parsedIntensity > 90 || parsedIntensity % 10 != 0)
+                    {
+                        return false;
+                    }
+                    intensity = parsedIntensity;
+                    i++;
+                    break;
                 case "--lang":
                     if (i + 1 >= args.Count || LanguageDetector.Parse(args[i + 1]) is not { } parsedLanguage)
                     {
@@ -279,7 +296,13 @@ public static class SelfTest
         {
             return false;
         }
-        options = new Options(Path.GetFullPath(outFolder), inputs.Select(Path.GetFullPath).ToArray(), fps, scale, method, language);
+        // The intensity belongs to the mixed method: it is a usage error with any other method.
+        if (intensity is not null && method != "mixed")
+        {
+            return false;
+        }
+        options = new Options(Path.GetFullPath(outFolder), inputs.Select(Path.GetFullPath).ToArray(), fps, scale, method, language,
+            intensity);
         return true;
     }
 
