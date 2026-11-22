@@ -144,5 +144,7 @@ public static partial class EngineText
         ["Err_DownloadInsecureAddress"] = "Os downloads só aceitam endereços HTTPS.",
         ["Err_DownloadRedirects"] = "O download seguiu redirecionamentos demais.",
         ["Err_FfmpegUnusableAfterDownload"] = "O ffmpeg baixado não serve: não lista os codificadores h264_nvenc, hevc_nvenc e aac.",
+        ["Err_EncodeQualityRange"] = "A qualidade de codificação deve ser 10, 20, …, 100.",
+        ["Err_AudioBitrate"] = "A taxa de áudio deve ser uma de: 96, 128, 160, 192, 256, 320 kbps.",
     };
 }

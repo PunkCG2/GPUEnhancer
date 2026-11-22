@@ -314,6 +314,77 @@ public sealed class FfmpegPipePipelineTests : IDisposable
     }
 
     [Fact]
+    public void Av1_output_is_av1()
+    {
+        // No AV1 encoder on this machine: nothing to test, the probe says so before any encode.
+        if (!EncoderProbe.Av1Available(Location())) return;
+
+        string output = Out("basic_av1.mp4");
+        var result = Run(new VideoJob(_media.Basic, output, new ScaleRequest.Factor(2), 4, Codec: VideoCodec.Av1));
+
+        Assert.Equal("av1", VideoProbe.Probe(output).VideoCodec);
+        var hevc = Run(new VideoJob(_media.Basic, Out("basic_2x_hevc.mp4"), new ScaleRequest.Factor(2), 4));
+        Assert.Equal(hevc.Frames, result.Frames);
+    }
+
+    [Fact]
+    public void Audio_none_output_has_no_audio_stream()
+    {
+        string output = Out("basic_noaudio.mp4");
+        var result = Run(new VideoJob(_media.Basic, output, new ScaleRequest.Factor(2), 4, Audio: AudioMode.None));
+
+        Assert.False(VideoProbe.Probe(output).HasAudio);
+        Assert.False(result.AudioReencoded);
+    }
+
+    [Fact]
+    public void Audio_aac_is_encoded_at_the_given_rate()
+    {
+        string output = Out("basic_aac128.mp4");
+        var result = Run(new VideoJob(_media.Basic, output, new ScaleRequest.Factor(2), 4, Audio: AudioMode.Aac,
+            AudioBitrateKbps: 128));
+
+        Assert.True(result.AudioReencoded);
+        Assert.Equal("aac", VideoProbe.Probe(output).AudioCodec);
+    }
+
+    [Theory]
+    [InlineData(100)]
+    [InlineData(0)]
+    [InlineData(512)]
+    public void Bitrate_outside_the_list_is_rejected(int kbps)
+    {
+        string output = Out("bitrate.mp4");
+
+        var ex = Assert.Throws<EngineException>(() => Run(new VideoJob(_media.Basic, output,
+            new ScaleRequest.Factor(2), 4, Audio: AudioMode.Aac, AudioBitrateKbps: kbps)));
+
+        Assert.Contains("96, 128, 160, 192, 256, 320", ex.Message);
+        Assert.False(File.Exists(output));
+    }
+
+    [Theory]
+    [InlineData(0)]
+    [InlineData(5)]
+    [InlineData(85)]
+    [InlineData(110)]
+    public void Encode_quality_outside_the_list_is_rejected(int quality)
+    {
+        string output = Out("quality.mp4");
+
+        Assert.Throws<EngineException>(() => Run(new VideoJob(_media.Basic, output,
+            new ScaleRequest.Factor(2), 4, EncodeQuality: quality)));
+        Assert.False(File.Exists(output));
+    }
+
+    private static FfmpegLocation Location()
+    {
+        string ffmpeg = FfmpegLocator.Find("ffmpeg.exe");
+        string folder = Path.GetDirectoryName(ffmpeg)!;
+        return new FfmpegLocation(folder, ffmpeg, Path.Combine(folder, "ffprobe.exe"));
+    }
+
+    [Fact]
     public void Unicode_path()
     {
         string folder = Path.GetDirectoryName(_media.Unicode)!;

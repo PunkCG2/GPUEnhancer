@@ -34,10 +34,14 @@ internal static class FfmpegArguments
     /// Encoder: raw NV12 frames on stdin (input 0) and the audio of the source (input 1), to a temporary MP4.
     /// outRate is the frame rate of the raw frames on stdin; null means the constant rate of the source.
     /// encodeMaxSide, when set, scales the frames down to fit that side just before encoding (see EncodedSize).
+    /// encodeQuality is the 10..100 export quality (its -cq comes from EncoderQuality); audio and audioBitrateKbps
+    /// choose the audio (see AudioMode); includeAudio false writes no audio whatever audio says.
     public static IReadOnlyList<string> Encoder(string inputPath, VideoInfo info, int outWidth, int outHeight,
         VideoCodec codec, string outputPath, TimeSpan? start, TimeSpan? duration, (int Num, int Den)? outRate = null,
-        int? encodeMaxSide = null, bool includeAudio = true)
+        int? encodeMaxSide = null, bool includeAudio = true,
+        int encodeQuality = EncoderQuality.Default, AudioMode audio = AudioMode.Original, int audioBitrateKbps = 192)
     {
+        bool withAudio = includeAudio && audio != AudioMode.None;
         (int rateNum, int rateDen) = outRate ?? (info.FpsNum, info.FpsDen);
         bool bt601 = info.ColorSpace.Matrix == ColorMatrix.Bt601;
         string matrix = bt601 ? "smpte170m" : "bt709";
@@ -58,7 +62,7 @@ internal static class FfmpegArguments
         AddSegment(a, start, duration);
         // The source is the second input: its audio (unless left out) and its metadata.
         a.AddRange(["-i", inputPath, "-map", "0:v:0"]);
-        if (includeAudio)
+        if (withAudio)
             a.AddRange(["-map", "1:a?"]);
 
         (int encWidth, int encHeight) = EncodedSize(outWidth, outHeight, encodeMaxSide);
@@ -68,13 +72,15 @@ internal static class FfmpegArguments
         bool hevc = codec == VideoCodec.Hevc;
         // NVENC takes NV12 as it arrives. Asking for yuv420p made ffmpeg convert every frame on the CPU first, for the
         // same picture and the same 4:2:0 stream (measured: half the CPU time of the encoder process, same speed).
-        a.AddRange(["-c:v", hevc ? "hevc_nvenc" : "h264_nvenc",
-            "-preset", "p5", "-rc", "vbr", "-cq", "20", "-b:v", "0", "-pix_fmt", "nv12",
+        string cq = EncoderQuality.Cq(codec, encodeQuality).ToString(CultureInfo.InvariantCulture);
+        a.AddRange(["-c:v", EncoderName(codec),
+            "-preset", "p5", "-rc", "vbr", "-cq", cq, "-b:v", "0", "-pix_fmt", "nv12",
             "-colorspace", matrix, "-color_primaries", primaries, "-color_trc", transfer, "-color_range", range]);
+        // The hvc1 tag makes the HEVC stream play in Apple players; it is HEVC-only.
         if (hevc)
             a.AddRange(["-tag:v", "hvc1"]);
 
-        a.AddRange(includeAudio ? AudioArguments(info) : ["-an"]);
+        a.AddRange(withAudio ? AudioArguments(info, audio, audioBitrateKbps) : ["-an"]);
 
         a.AddRange(["-sn", "-map_metadata", "1", "-movflags", "+faststart", "-f", "mp4", outputPath]);
         return a;
@@ -92,15 +98,27 @@ internal static class FfmpegArguments
 
     private static int Even(int value) => Math.Max(2, value - value % 2);
 
-    /// True when the audio of the source is copied; false when it is re-encoded to AAC (or absent).
-    public static bool AudioIsCopied(VideoInfo info) =>
-        info.HasAudio && info.AudioCodec is not null && CopyableAudio.Contains(info.AudioCodec);
+    /// True when the audio of the source is copied; false when it is re-encoded to AAC (or absent). Only AudioMode.Original
+    /// copies: Aac always re-encodes, and None writes no audio.
+    public static bool AudioIsCopied(VideoInfo info, AudioMode audio = AudioMode.Original) =>
+        audio == AudioMode.Original && info.HasAudio && info.AudioCodec is not null
+        && CopyableAudio.Contains(info.AudioCodec);
 
-    private static IReadOnlyList<string> AudioArguments(VideoInfo info)
+    private static IReadOnlyList<string> AudioArguments(VideoInfo info, AudioMode audio, int audioBitrateKbps)
     {
         if (!info.HasAudio || info.AudioCodec is null) return [];
+        if (audio == AudioMode.Aac)
+            return ["-c:a", "aac", "-b:a", string.Create(CultureInfo.InvariantCulture, $"{audioBitrateKbps}k")];
         return AudioIsCopied(info) ? ["-c:a", "copy"] : ["-c:a", "aac", "-b:a", "192k"];
     }
+
+    // The NVENC encoder of each codec.
+    private static string EncoderName(VideoCodec codec) => codec switch
+    {
+        VideoCodec.H264 => "h264_nvenc",
+        VideoCodec.Av1 => "av1_nvenc",
+        _ => "hevc_nvenc",
+    };
 
     private static void AddSegment(List<string> a, TimeSpan? start, TimeSpan? duration)
     {

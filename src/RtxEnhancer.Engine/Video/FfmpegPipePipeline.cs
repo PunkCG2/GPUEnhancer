@@ -18,6 +18,7 @@ public sealed class FfmpegPipePipeline(ICore core) : IVideoPipeline
     private const int StderrLines = 20;
     private const int HevcMaxSide = 8192;
     private const int H264MaxSide = 4096;
+    private const int Av1MaxSide = 8192;
 
     /// Process ids started by the most recent Run (ffmpeg and FRUC lanes). Used by the tests to check that none is
     /// left alive.
@@ -78,7 +79,8 @@ public sealed class FfmpegPipePipeline(ICore core) : IVideoPipeline
         IReadOnlyList<string> decoderArgs = FfmpegArguments.Decoder(inputFull, info, job.Start, job.Duration);
         string temp = outputFull + ".tmp-" + Guid.NewGuid().ToString("N") + ".mp4";
         IReadOnlyList<string> encoderArgs = FfmpegArguments.Encoder(inputFull, info, outWidth, outHeight,
-            job.Codec, temp, job.Start, job.Duration, (outRateNum, outRateDen), job.EncodeMaxSide, job.IncludeAudio);
+            job.Codec, temp, job.Start, job.Duration, (outRateNum, outRateDen), job.EncodeMaxSide, job.IncludeAudio,
+            job.EncodeQuality, job.Audio, job.AudioBitrateKbps);
         string ffmpeg = FfmpegLocator.Find("ffmpeg.exe");
 
         // 5. Core session for NV12 frames, only when the frames are upscaled.
@@ -313,7 +315,8 @@ public sealed class FfmpegPipePipeline(ICore core) : IVideoPipeline
                 Height: encHeight,
                 Frames: frames,
                 Elapsed: clock.Elapsed,
-                AudioReencoded: job.IncludeAudio && info.HasAudio && !FfmpegArguments.AudioIsCopied(info),
+                AudioReencoded: job.IncludeAudio && job.Audio != AudioMode.None && info.HasAudio
+                    && !FfmpegArguments.AudioIsCopied(info, job.Audio),
                 FrameRateNormalized: info.IsVariableFrameRate,
                 InterpolatedFrames: interpolated,
                 RepeatedFrames: repeated,
@@ -427,14 +430,31 @@ public sealed class FfmpegPipePipeline(ICore core) : IVideoPipeline
 
         if (job.EncodeMaxSide is { } maxSide && maxSide < 2)
             throw new EngineException(EngineText.Get("Err_EncodeMaxSideMin"));
+
+        if (!EncoderQuality.IsValid(job.EncodeQuality))
+            throw new EngineException(EngineText.Get("Err_EncodeQualityRange"));
+        // The bitrate matters only when the audio is encoded at it.
+        if (job.Audio == AudioMode.Aac && !AudioBitrates.Allowed.Contains(job.AudioBitrateKbps))
+            throw new EngineException(EngineText.Get("Err_AudioBitrate"));
     }
 
     private static void CheckCodecLimit(VideoCodec codec, int width, int height)
     {
-        int limit = codec == VideoCodec.H264 ? H264MaxSide : HevcMaxSide;
+        int limit = codec switch
+        {
+            VideoCodec.H264 => H264MaxSide,
+            VideoCodec.Av1 => Av1MaxSide,
+            _ => HevcMaxSide,
+        };
         if (width <= limit && height <= limit) return;
 
-        string name = codec == VideoCodec.H264 ? "H.264" : "HEVC";
+        string name = codec switch
+        {
+            VideoCodec.H264 => "H.264",
+            VideoCodec.Av1 => "AV1",
+            _ => "HEVC",
+        };
+        // The hint suggests HEVC, whose limit is the larger one; it is only offered to an H.264 job.
         string hint = codec == VideoCodec.H264 ? " " + EngineText.Get("Err_CodecLimitHint") : "";
         throw new EngineException(EngineText.Format("Err_CodecLimit", width, height, limit, name) + hint);
     }

@@ -174,6 +174,106 @@ public sealed class FfmpegArgumentsTests
     }
 
     [Fact]
+    public void Av1_uses_av1_nvenc_and_no_hvc1_tag()
+    {
+        var args = Encoder(Info(), VideoCodec.Av1);
+
+        Assert.Contains("av1_nvenc", args);
+        Assert.DoesNotContain("hvc1", args);
+        Assert.DoesNotContain("-tag:v", args);
+        AssertSequence(args, "-cq", "25");   // AV1 at the default quality 80
+    }
+
+    [Fact]
+    public void Encode_quality_sets_cq_for_the_codec()
+    {
+        var args = FfmpegArguments.Encoder("in.mp4", Info(), 640, 480, VideoCodec.Hevc, "out.tmp.mp4", null, null,
+            encodeQuality: 40);
+
+        AssertSequence(args, "-cq", "32");
+    }
+
+    [Theory]
+    [InlineData("aac")]
+    [InlineData("mp3")]
+    [InlineData("ac3")]
+    [InlineData("eac3")]
+    [InlineData("opus")]
+    public void Audio_original_copies_what_is_copyable(string codec)
+    {
+        var args = FfmpegArguments.Encoder("in.mp4", Info(audioCodec: codec), 640, 480, VideoCodec.Hevc, "out.tmp.mp4",
+            null, null, audio: AudioMode.Original);
+
+        AssertSequence(args, "-c:a", "copy");
+    }
+
+    [Fact]
+    public void Audio_original_copies_what_is_copyable_and_encodes_the_rest_at_192k()
+    {
+        var copied = FfmpegArguments.Encoder("in.mp4", Info(audioCodec: "aac"), 640, 480, VideoCodec.Hevc,
+            "out.tmp.mp4", null, null, audio: AudioMode.Original);
+        var encoded = FfmpegArguments.Encoder("in.mp4", Info(audioCodec: "pcm_s16le"), 640, 480, VideoCodec.Hevc,
+            "out.tmp.mp4", null, null, audio: AudioMode.Original);
+
+        AssertSequence(copied, "-c:a", "copy");
+        AssertSequence(encoded, "-c:a", "aac", "-b:a", "192k");
+        Assert.False(FfmpegArguments.AudioIsCopied(Info(audioCodec: "pcm_s16le"), AudioMode.Original));
+        Assert.True(FfmpegArguments.AudioIsCopied(Info(audioCodec: "aac"), AudioMode.Original));
+    }
+
+    [Fact]
+    public void Audio_aac_always_encodes_at_the_given_rate()
+    {
+        var args = FfmpegArguments.Encoder("in.mp4", Info(audioCodec: "aac"), 640, 480, VideoCodec.Hevc, "out.tmp.mp4",
+            null, null, audio: AudioMode.Aac, audioBitrateKbps: 128);
+
+        AssertSequence(args, "-c:a", "aac", "-b:a", "128k");
+        Assert.DoesNotContain("copy", args);
+        Assert.False(FfmpegArguments.AudioIsCopied(Info(audioCodec: "aac"), AudioMode.Aac));
+    }
+
+    [Fact]
+    public void Audio_none_writes_an()
+    {
+        var args = FfmpegArguments.Encoder("in.mp4", Info(audioCodec: "aac"), 640, 480, VideoCodec.Hevc, "out.tmp.mp4",
+            null, null, audio: AudioMode.None);
+
+        Assert.Contains("-an", args);
+        Assert.DoesNotContain("-c:a", args);
+        Assert.DoesNotContain("1:a?", args);
+    }
+
+    // Written before the quality, AV1 and audio options existed: the default call must keep producing exactly these.
+    [Fact]
+    public void Default_export_arguments_are_unchanged()
+    {
+        string[] hevc =
+        [
+            "-v", "error", "-y", "-f", "rawvideo", "-pix_fmt", "nv12", "-s", "640x480", "-r", "30/1",
+            "-colorspace", "bt709", "-color_range", "tv", "-i", "-",
+            "-i", "in.mp4", "-map", "0:v:0", "-map", "1:a?",
+            "-c:v", "hevc_nvenc", "-preset", "p5", "-rc", "vbr", "-cq", "20", "-b:v", "0", "-pix_fmt", "nv12",
+            "-colorspace", "bt709", "-color_primaries", "bt709", "-color_trc", "bt709", "-color_range", "tv",
+            "-tag:v", "hvc1",
+            "-c:a", "copy",
+            "-sn", "-map_metadata", "1", "-movflags", "+faststart", "-f", "mp4", "out.tmp.mp4",
+        ];
+        string[] h264 =
+        [
+            "-v", "error", "-y", "-f", "rawvideo", "-pix_fmt", "nv12", "-s", "640x480", "-r", "30/1",
+            "-colorspace", "bt709", "-color_range", "tv", "-i", "-",
+            "-i", "in.mp4", "-map", "0:v:0", "-map", "1:a?",
+            "-c:v", "h264_nvenc", "-preset", "p5", "-rc", "vbr", "-cq", "20", "-b:v", "0", "-pix_fmt", "nv12",
+            "-colorspace", "bt709", "-color_primaries", "bt709", "-color_trc", "bt709", "-color_range", "tv",
+            "-c:a", "copy",
+            "-sn", "-map_metadata", "1", "-movflags", "+faststart", "-f", "mp4", "out.tmp.mp4",
+        ];
+
+        Assert.Equal(hevc, Encoder(Info(), VideoCodec.Hevc));
+        Assert.Equal(h264, Encoder(Info(), VideoCodec.H264));
+    }
+
+    [Fact]
     public void Invariant_culture()
     {
         CultureInfo previous = CultureInfo.CurrentCulture;

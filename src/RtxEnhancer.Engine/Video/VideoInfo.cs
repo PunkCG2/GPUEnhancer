@@ -1,6 +1,6 @@
 namespace RtxEnhancer.Engine;
 
-public enum VideoCodec { Hevc, H264 }
+public enum VideoCodec { Hevc, H264, Av1 }
 
 /// What the engine knows about a source video, from ffprobe.
 public sealed record VideoInfo(

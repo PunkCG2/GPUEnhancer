@@ -123,7 +123,8 @@ public static class FfmpegProvider
         return ListsRequiredEncoders(encodersOf(ffmpeg)) ? new FfmpegLocation(dir, ffmpeg, ffprobe) : null;
     }
 
-    private static string? EncodersOf(string ffmpegPath) =>
+    // Internal for EncoderProbe, which reads the same list.
+    internal static string? EncodersOf(string ffmpegPath) =>
         EncoderLists.GetOrAdd(ffmpegPath, RunEncoders);
 
     private static bool ListsRequiredEncoders(string? encoders) =>
@@ -133,7 +134,7 @@ public static class FfmpegProvider
         && ListsEncoder(encoders, "aac");
 
     // An encoder line looks like " V....D h264_nvenc   NVIDIA NVENC H.264 encoder": six flag characters, then the name.
-    private static bool ListsEncoder(string encoders, string name) =>
+    internal static bool ListsEncoder(string encoders, string name) =>
         Regex.IsMatch(encoders, @"^\s*[A-Z.]{6}\s+" + Regex.Escape(name) + @"\s", RegexOptions.Multiline);
 
     /// Runs "ffmpeg -hide_banner -encoders" with no window and returns its output; null when it cannot run or times out.
