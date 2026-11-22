@@ -1,4 +1,6 @@
 using System.Collections.Concurrent;
+using System.Globalization;
+using RtxEnhancer.App.Logic;
 using RtxEnhancer.App.Services;
 using RtxEnhancer.App.ViewModels;
 
@@ -70,14 +72,17 @@ internal static class Harness
     // Built without a SynchronizationContext, so the view models capture none.
     // Tests that need one build the queue under QueueContext instead.
     public static QueueViewModel Create(FakeEnhancerService fake, FakeOutputPlanner? planner = null,
-        FakeSettingsStore? settings = null, FakeShell? shell = null, TimeSpan? debounce = null)
+        FakeSettingsStore? settings = null, FakeShell? shell = null, TimeSpan? debounce = null,
+        GpuWorkGate? gate = null)
     {
         var previous = SynchronizationContext.Current;
         SynchronizationContext.SetSynchronizationContext(null);
         try
         {
+            // The same as the five-argument constructor: the Spanish texts, nothing stored.
             return new QueueViewModel(fake, planner ?? new FakeOutputPlanner(), settings ?? new FakeSettingsStore(),
-                shell ?? new FakeShell(), debounce ?? TimeSpan.FromMilliseconds(10));
+                shell ?? new FakeShell(), debounce ?? TimeSpan.FromMilliseconds(10), new Localizer(AppLanguage.Es),
+                CultureInfo.GetCultureInfo("es-ES"), AppLanguage.Es, gate);
         }
         finally
         {

@@ -386,6 +386,19 @@ public sealed class EnhancerService : IEnhancerService
         ArgumentNullException.ThrowIfNull(request);
         ArgumentNullException.ThrowIfNull(progress);
 
+        bool image = request.Media.Kind == MediaKind.Image;
+        return await RunProcessAsync(image ? ImageSlots(request) : _coreGate.Capacity, request.OutputPath,
+            (core, worker, token) => image
+                ? ProcessImage(core, request, token)
+                : ProcessVideo(core, worker, request, progress, token),
+            cancel).ConfigureAwait(false);
+    }
+
+    // Runs one process (a picture, a video or an edit): registered so a preview yields to it, its output folder made,
+    // and the core work held for the given slots.
+    private async Task<ProcessResult> RunProcessAsync(int slots, string outputPath,
+        Func<Engine.ICore, Engine.WorkerCommand?, CancellationToken, ProcessResult> work, CancellationToken cancel)
+    {
         var cts = CancellationTokenSource.CreateLinkedTokenSource(cancel);
         CancellationTokenSource? preview;
         lock (_gate)
@@ -400,13 +413,8 @@ public sealed class EnhancerService : IEnhancerService
         try
         {
             // The batch subfolder ("Img" or "Video") is created with the first file that needs it.
-            EnsureOutputFolder(request.OutputPath);
-            bool image = request.Media.Kind == MediaKind.Image;
-            return await GatedAsync(image ? ImageSlots(request) : _coreGate.Capacity,
-                (core, worker, token) => image
-                    ? ProcessImage(core, request, token)
-                    : ProcessVideo(core, worker, request, progress, token),
-                cts.Token).ConfigureAwait(false);
+            EnsureOutputFolder(outputPath);
+            return await GatedAsync(slots, work, cts.Token).ConfigureAwait(false);
         }
         finally
         {
@@ -416,6 +424,59 @@ public sealed class EnhancerService : IEnhancerService
             }
             cts.Dispose();
         }
+    }
+
+    // An edit export. It runs alone on the GPU, like a video, and uses the FRUC worker when a section needs it.
+    public Task<ProcessResult> EditAsync(EditRequest request, IProgress<ProgressInfo> progress, CancellationToken cancel)
+    {
+        ArgumentNullException.ThrowIfNull(request);
+        ArgumentNullException.ThrowIfNull(progress);
+
+        return RunProcessAsync(_coreGate.Capacity, request.OutputPath,
+            (core, worker, token) =>
+            {
+                Engine.VideoJob job = ToEditJob(request, UsesFruc(request) ? worker : null);
+                return RunVideo(core, job, request.Media.Fps, progress, token);
+            },
+            cancel);
+    }
+
+    // The edit as the engine's job. Pure: no GPU is used, so the mapping is tested without one. The worker is the
+    // FRUC worker command line (null when no section uses FRUC).
+    internal static Engine.VideoJob ToEditJob(EditRequest request, Engine.WorkerCommand? worker)
+    {
+        // Quality is the upscaler's quality level; an edit has no upscaling, so the engine does not read it.
+        const int UnusedQuality = 3;
+        List<Engine.SlowSection>? slow = request.Slow.Count == 0
+            ? null
+            : request.Slow.Select(s => new Engine.SlowSection(s.Start, s.End, s.Factor,
+                s.CpuFrames ? Engine.SlowFrames.Ffmpeg : Engine.SlowFrames.Fruc)).ToList();
+
+        return new Engine.VideoJob(request.Media.Path, Path.GetFullPath(request.OutputPath), Scale: null, UnusedQuality,
+            ToEngineCodec(request.Codec), Start: request.Start, Duration: request.Duration, Overwrite: request.Overwrite,
+            TargetFps: null, Worker: worker, EncodeQuality: request.EncodeQuality, Audio: ToEngineAudio(request.Audio),
+            AudioBitrateKbps: request.AudioBitrateKbps,
+            Crop: request.Crop is { } c ? new Engine.CropRect(c.X, c.Y, c.W, c.H) : null,
+            Slow: slow, Volume: request.Volume, SlowAudio: ToEngineSlowAudio(request.SlowAudio));
+    }
+
+    private static bool UsesFruc(EditRequest request) => request.Slow.Any(s => !s.CpuFrames);
+
+    private static Engine.SlowAudio ToEngineSlowAudio(SlowAudioChoice choice) => choice switch
+    {
+        SlowAudioChoice.Pitch => Engine.SlowAudio.Pitch,
+        SlowAudioChoice.Stretch => Engine.SlowAudio.Stretch,
+        _ => Engine.SlowAudio.Silence,
+    };
+
+    // "<stem>_edit.mp4" next to the source, made unique.
+    public string SuggestEditPath(string sourcePath)
+    {
+        ArgumentException.ThrowIfNullOrEmpty(sourcePath);
+        string full = Path.GetFullPath(sourcePath);
+        string folder = Path.GetDirectoryName(full) ?? string.Empty;
+        string stem = Path.GetFileNameWithoutExtension(full);
+        return Engine.OutputNaming.MakeUnique(Path.Combine(folder, stem + "_edit.mp4"));
     }
 
     public int MaxParallelImages => _coreGate.Capacity;
@@ -469,7 +530,13 @@ public sealed class EnhancerService : IEnhancerService
             Method: ToEngineMethod(request.Method), ModelDirectory: ModelDirectory,
             EncodeQuality: request.EncodeQuality, Audio: ToEngineAudio(request.Audio),
             AudioBitrateKbps: request.AudioBitrateKbps, MixIntensity: request.MixIntensity, Hdr: ToEngineHdr(request.Hdr));
+        return RunVideo(core, job, request.Media.Fps, progress, token);
+    }
 
+    // Runs a video job on the pipeline. The notices tell what the engine changed (the frame rate, the audio).
+    private ProcessResult RunVideo(Engine.ICore core, Engine.VideoJob job, double sourceFps,
+        IProgress<ProgressInfo> progress, CancellationToken token)
+    {
         var relay = new Relay<Engine.VideoProgress>(p =>
             progress.Report(new ProgressInfo(p.FramesDone, p.FramesTotal, p.FramesPerSecond, p.Elapsed)));
         Engine.VideoResult result = new Engine.FfmpegPipePipeline(core).Run(job, relay, token);
@@ -477,7 +544,7 @@ public sealed class EnhancerService : IEnhancerService
         var notices = new List<string>();
         if (result.FrameRateNormalized)
         {
-            notices.Add(_localizer.Format("Msg_FrameRateNormalized", request.Media.Fps));
+            notices.Add(_localizer.Format("Msg_FrameRateNormalized", sourceFps));
         }
         if (result.AudioReencoded)
         {

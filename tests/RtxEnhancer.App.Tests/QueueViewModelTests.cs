@@ -1,5 +1,6 @@
 using System.Collections.Concurrent;
 using System.Collections.Specialized;
+using RtxEnhancer.App.Logic;
 using RtxEnhancer.App.Services;
 using RtxEnhancer.App.ViewModels;
 using Xunit;
@@ -151,6 +152,29 @@ public sealed class QueueViewModelTests
 
         Assert.Single(queue.Items);
         Assert.Same(queue.Items[0], queue.Selected);
+    }
+
+    [Fact]
+    public async Task Queue_waits_while_edit_exports()
+    {
+        var fake = Samples.NewFake();
+        var gate = new GpuWorkGate();
+        await using var queue = Harness.Create(fake, gate: gate);
+        await queue.InitializeAsync();
+        await queue.AddAsync(new[] { Samples.Clip });
+        Assert.True(gate.TryBeginEdit());
+
+        queue.ProcessCommand.Execute(null);
+        await Task.Delay(150);
+
+        Assert.Empty(fake.ProcessCalls);
+        Assert.True(gate.QueueRunning);
+
+        gate.EndEdit();
+        await Wait.UntilAsync(() => fake.ProcessCalls.Count == 1, "proceso");
+        fake.ProcessCalls[0].Complete(new ProcessResult(@"C:\x\out\Video\clip_2x.mp4", 2560, 1440, TimeSpan.Zero, 0, 0, []));
+        await Wait.UntilAsync(() => !queue.IsBusy, "fin del lote");
+        Assert.False(gate.QueueRunning);
     }
 
     [Fact]

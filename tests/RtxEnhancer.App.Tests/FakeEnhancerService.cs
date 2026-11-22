@@ -215,6 +215,22 @@ public sealed class FakeEnhancerService : IEnhancerService
         return call.Completion.Task;
     }
 
+    // Every edit export started, in order. A test completes or fails each one.
+    public List<EditCall> EditCalls { get; } = new();
+
+    public Task<ProcessResult> EditAsync(EditRequest request, IProgress<ProgressInfo> progress, CancellationToken cancel)
+    {
+        var call = new EditCall(request, progress, cancel);
+        lock (_gate) EditCalls.Add(call);
+        cancel.Register(() => call.Completion.TrySetCanceled(cancel));
+        return call.Completion.Task;
+    }
+
+    // Same rule as the real service: the stem plus "_edit.mp4" next to the source.
+    public string SuggestEditPath(string sourcePath) =>
+        Path.Combine(Path.GetDirectoryName(sourcePath) ?? string.Empty,
+            Path.GetFileNameWithoutExtension(sourcePath) + "_edit.mp4");
+
     public Task<PreviewResult> PreviewAsync(JobRequest request, TimeSpan cursor, CancellationToken cancel)
     {
         var call = new PreviewCall(request, cursor, cancel);
@@ -285,6 +301,26 @@ public sealed class FakeEnhancerService : IEnhancerService
 
         public void Report(long done, long total, double framesPerSecond) =>
             Progress.Report(new ProgressInfo(done, total, framesPerSecond, TimeSpan.Zero));
+
+        public void Complete(ProcessResult result) => Completion.TrySetResult(result);
+
+        public void Fail(Exception error) => Completion.TrySetException(error);
+    }
+
+    public sealed class EditCall
+    {
+        internal EditCall(EditRequest request, IProgress<ProgressInfo> progress, CancellationToken token)
+        {
+            Request = request;
+            Progress = progress;
+            Token = token;
+        }
+
+        public EditRequest Request { get; }
+        public IProgress<ProgressInfo> Progress { get; }
+        public CancellationToken Token { get; }
+        public TaskCompletionSource<ProcessResult> Completion { get; } =
+            new(TaskCreationOptions.RunContinuationsAsynchronously);
 
         public void Complete(ProcessResult result) => Completion.TrySetResult(result);
 

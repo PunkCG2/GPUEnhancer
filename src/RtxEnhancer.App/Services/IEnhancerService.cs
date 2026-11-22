@@ -21,6 +21,10 @@ public interface IEnhancerService : IAsyncDisposable
     string SuggestOutputName(JobRequest request);
     // Videos run one at a time. Pictures may run several at once: up to MaxParallelImages calls may be in flight.
     Task<ProcessResult> ProcessAsync(JobRequest request, IProgress<ProgressInfo> progress, CancellationToken cancel);
+    // Runs an edit export (one video, cropped, with its slow sections and volume). Runs alone, like a video.
+    Task<ProcessResult> EditAsync(EditRequest request, IProgress<ProgressInfo> progress, CancellationToken cancel);
+    // The output path suggested for an edit of this source: "<stem>_edit.mp4" next to it, made unique.
+    string SuggestEditPath(string sourcePath);
     // How many pictures the queue may process at once (1 = one after another).
     int MaxParallelImages { get; }
     Task<PreviewResult> PreviewAsync(JobRequest request, TimeSpan cursor, CancellationToken cancel);

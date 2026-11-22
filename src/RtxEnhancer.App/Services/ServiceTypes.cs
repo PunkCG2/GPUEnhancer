@@ -54,6 +54,17 @@ public sealed record ProcessResult(string OutputPath, int Width, int Height, Tim
 public sealed record PreviewResult(string OriginalPath, string ProcessedPath, bool IsVideo,
     TimeSpan Start, TimeSpan Length, string? SideBySidePath = null);
 
+// How the audio of the slow sections of an edit is handled: silence, the pitch drop, or time stretching.
+public enum SlowAudioChoice { Silence, Pitch, Stretch }
+
+// An edit export: one segment of a video, cropped, with slow sections and a volume. Scale and fps are not changed.
+// Slow: Factor 2 or 4; CpuFrames picks ffmpeg's minterpolate on the CPU instead of the FRUC interpolator.
+// Crop: null = no crop. Volume: percent, 100 = as it is.
+public sealed record EditRequest(MediaInfo Media, string OutputPath, TimeSpan Start, TimeSpan Duration,
+    IReadOnlyList<(TimeSpan Start, TimeSpan End, int Factor, bool CpuFrames)> Slow, SlowAudioChoice SlowAudio,
+    (int X, int Y, int W, int H)? Crop, int Volume, CodecChoice Codec, int EncodeQuality,
+    AudioChoice Audio, int AudioBitrateKbps, bool Overwrite);
+
 // A message for the user, in the language of the window when it was raised. TechnicalDetail is the raw text of the
 // core or of ffmpeg, shown apart when present.
 public sealed class ServiceException(string message, string? technicalDetail = null) : Exception(message)

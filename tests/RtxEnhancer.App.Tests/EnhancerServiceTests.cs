@@ -24,6 +24,74 @@ public sealed class EnhancerServiceTests
     private static MediaInfo Image(int width, int height) =>
         new(MediaKind.Image, @"C:\x\foto.png", width, height, 1_000_000, "PNG", false, 0, false, TimeSpan.Zero, 1, null);
 
+    // ---------- Edit (no GPU: the request is mapped to the job, then nothing runs) ----------
+
+    [Fact]
+    public void Edit_request_maps_to_job()
+    {
+        MediaInfo media = Video(1920, 1080, 30, TimeSpan.FromSeconds(20));
+        var slow = new List<(TimeSpan Start, TimeSpan End, int Factor, bool CpuFrames)>
+        {
+            (TimeSpan.FromSeconds(2), TimeSpan.FromSeconds(4), 4, false),
+            (TimeSpan.FromSeconds(8), TimeSpan.FromSeconds(9), 2, true),
+        };
+        var request = new EditRequest(media, @"C:\x\out.mp4", TimeSpan.FromSeconds(1), TimeSpan.FromSeconds(15), slow,
+            SlowAudioChoice.Stretch, (8, 4, 1280, 720), 150, CodecChoice.H264, 70, AudioChoice.Aac, 256, true);
+        var worker = new Engine.WorkerCommand(@"C:\x\RtxEnhancer.exe", []);
+
+        Engine.VideoJob job = EnhancerService.ToEditJob(request, worker);
+
+        Assert.Equal(media.Path, job.InputPath);
+        Assert.Equal(@"C:\x\out.mp4", job.OutputPath);
+        Assert.Null(job.Scale);
+        Assert.Null(job.TargetFps);
+        Assert.Equal(TimeSpan.FromSeconds(1), job.Start);
+        Assert.Equal(TimeSpan.FromSeconds(15), job.Duration);
+        Assert.Equal(new Engine.CropRect(8, 4, 1280, 720), job.Crop);
+        Assert.Equal(150, job.Volume);
+        Assert.Equal(Engine.SlowAudio.Stretch, job.SlowAudio);
+        Assert.Equal(Engine.VideoCodec.H264, job.Codec);
+        Assert.Equal(70, job.EncodeQuality);
+        Assert.Equal(Engine.AudioMode.Aac, job.Audio);
+        Assert.Equal(256, job.AudioBitrateKbps);
+        Assert.True(job.Overwrite);
+        Assert.Equal(
+            new List<Engine.SlowSection>
+            {
+                new(TimeSpan.FromSeconds(2), TimeSpan.FromSeconds(4), 4, Engine.SlowFrames.Fruc),
+                new(TimeSpan.FromSeconds(8), TimeSpan.FromSeconds(9), 2, Engine.SlowFrames.Ffmpeg),
+            },
+            job.Slow);
+        Assert.Same(worker, job.Worker);
+    }
+
+    [Fact]
+    public void Edit_without_slow_sections_has_no_slow_list_and_no_crop()
+    {
+        MediaInfo media = Video(1280, 720, 25, TimeSpan.FromSeconds(10));
+        var request = new EditRequest(media, @"C:\x\out.mp4", TimeSpan.Zero, TimeSpan.FromSeconds(10),
+            [], SlowAudioChoice.Silence, null, 100, CodecChoice.Hevc, 80, AudioChoice.Original, 192, false);
+
+        Engine.VideoJob job = EnhancerService.ToEditJob(request, null);
+
+        Assert.Null(job.Slow);
+        Assert.Null(job.Crop);
+        Assert.Null(job.Worker);
+        Assert.Equal(Engine.SlowAudio.Silence, job.SlowAudio);
+        Assert.False(job.Overwrite);
+    }
+
+    [Fact]
+    public void Suggest_edit_path_is_stem_edit_mp4_next_to_source()
+    {
+        var service = new EnhancerService(AppContext.BaseDirectory, Path.Combine(Path.GetTempPath(), "RtxEditNaming"));
+        string folder = Path.Combine(Path.GetTempPath(), "RtxEditNaming");
+
+        string path = service.SuggestEditPath(Path.Combine(folder, "clip.mp4"));
+
+        Assert.Equal(Path.Combine(folder, "clip_edit.mp4"), path);
+    }
+
     // ---------- Startup ----------
 
     [Fact]

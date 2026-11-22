@@ -16,6 +16,7 @@ public sealed class QueueViewModel : ObservableObject, IAsyncDisposable
     private readonly ISettingsStore _settings;
     private readonly IShell _shell;
     private readonly Localizer _localizer;
+    private readonly GpuWorkGate _gpu;   // shared with the editor; the run holds it while the queue runs
     private readonly ObservedList<QueueItemViewModel> _items;
     private readonly IReadOnlyList<LanguageOption> _languages = Localizer.All
         .Select(language => new LanguageOption(language, Localizer.NativeName(language), ShortLanguageName(language)))
@@ -58,8 +59,10 @@ public sealed class QueueViewModel : ObservableObject, IAsyncDisposable
 
     // The queue, its language and its settings. The initial language: the one forced by the caller (--lang), else
     // the one stored in the settings when it is valid, else the one of the given UI culture (never the machine's).
+    // gate: the GPU gate shared with the editor; null = a gate of this queue alone.
     public QueueViewModel(IEnhancerService service, IOutputPlanner planner, ISettingsStore settings,
-        IShell shell, TimeSpan previewDebounce, Localizer localizer, CultureInfo uiCulture, AppLanguage? forcedLanguage = null)
+        IShell shell, TimeSpan previewDebounce, Localizer localizer, CultureInfo uiCulture, AppLanguage? forcedLanguage = null,
+        GpuWorkGate? gate = null)
     {
         ArgumentNullException.ThrowIfNull(localizer);
         ArgumentNullException.ThrowIfNull(uiCulture);
@@ -67,6 +70,7 @@ public sealed class QueueViewModel : ObservableObject, IAsyncDisposable
         _settings = settings;
         _shell = shell;
         _localizer = localizer;
+        _gpu = gate ?? new GpuWorkGate();
         _host = new QueueHost(service, CapturedContext, previewDebounce, localizer);
         _host.GenerativeChanged = OnGenerativeChanged;
         _items = new ObservedList<QueueItemViewModel>(Dispatch);
@@ -725,11 +729,22 @@ public sealed class QueueViewModel : ObservableObject, IAsyncDisposable
         var reserved = new List<string>();
         var running = new List<Task>();   // the pictures in progress
         int room = Math.Max(1, _host.Service.MaxParallelImages);
+        _gpu.SetQueueRunning(true);
         try
         {
             while (!token.IsCancellationRequested)
             {
                 running.RemoveAll(task => task.IsCompleted);
+
+                // An edit export that already holds the GPU ends first: nothing is planned or started meanwhile.
+                try
+                {
+                    await _gpu.WaitForEditIdleAsync(token).ConfigureAwait(false);
+                }
+                catch (OperationCanceledException)
+                {
+                    break;
+                }
 
                 QueueItemViewModel? next;
                 Task[] probing;
@@ -796,6 +811,7 @@ public sealed class QueueViewModel : ObservableObject, IAsyncDisposable
         {
             // Rows in progress end by themselves, cancelled or not: ProcessRowAsync never throws.
             await Task.WhenAll(running).ConfigureAwait(false);
+            _gpu.SetQueueRunning(false);
             FinishRun(token);
         }
     }
