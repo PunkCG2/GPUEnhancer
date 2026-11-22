@@ -13,6 +13,7 @@ internal static class FfmpegArguments
     };
 
     /// Decoder: raw NV12 frames on stdout, at the displayed size rounded down to even, at the constant frame rate.
+    /// Filter order: deinterlace, the constant rate (variable sources only), the square-pixel resize, the crop to even.
     public static IReadOnlyList<string> Decoder(string inputPath, VideoInfo info, TimeSpan? start, TimeSpan? duration)
     {
         var a = new List<string> { "-v", "error" };
@@ -20,8 +21,12 @@ internal static class FfmpegArguments
         a.AddRange(["-i", inputPath, "-map", "0:v:0"]);
 
         var filters = new List<string>();
+        if (DeinterlaceFilter(info) is { } deinterlace)
+            filters.Add(deinterlace);
         if (info.IsVariableFrameRate)
             filters.Add(string.Create(CultureInfo.InvariantCulture, $"fps={info.FpsNum}/{info.FpsDen}"));
+        if (SquarePixelFilter(info) is { } square)
+            filters.Add(square);
         if (info.Width % 2 != 0 || info.Height % 2 != 0)
             filters.Add("crop=trunc(iw/2)*2:trunc(ih/2)*2");
         if (filters.Count > 0)
@@ -29,6 +34,41 @@ internal static class FfmpegArguments
 
         a.AddRange(["-pix_fmt", "nv12", "-f", "rawvideo", "-"]);
         return a;
+    }
+
+    /// The filters every reader of a source video applies first, in order: deinterlace when the source is interlaced,
+    /// then the resize to square pixels when its pixels are not square. Empty for a progressive, square-pixel video.
+    public static IReadOnlyList<string> SourceFilters(VideoInfo info)
+    {
+        var filters = new List<string>();
+        if (DeinterlaceFilter(info) is { } deinterlace)
+            filters.Add(deinterlace);
+        if (SquarePixelFilter(info) is { } square)
+            filters.Add(square);
+        return filters;
+    }
+
+    // bwdif keeps the frame rate and the frame count: one output frame per input frame (send_frame).
+    internal static string? DeinterlaceFilter(VideoInfo info) =>
+        info.IsInterlaced ? "bwdif=mode=send_frame:parity=auto:deint=interlaced" : null;
+
+    // Scales the frames to the displayed size and marks their pixels square. Null when the frames already have
+    // that shape. The frames are compared with the displayed size at this point of the chain: ffmpeg turns a
+    // rotated picture before the filters, so the displayed size, which is turned too, is the right target.
+    internal static string? SquarePixelFilter(VideoInfo info)
+    {
+        (int frameWidth, int frameHeight) = FrameSize(info);
+        if (frameWidth == info.Width && frameHeight == info.Height) return null;
+        return string.Create(CultureInfo.InvariantCulture, $"scale={info.Width}:{info.Height}:flags=lanczos,setsar=1");
+    }
+
+    // The size of the frames the filters receive: the stored size, turned when the display is rotated, and before
+    // the pixel aspect ratio is applied. CodedWidth 0 means the stored size is not known: taken as displayed.
+    private static (int Width, int Height) FrameSize(VideoInfo info)
+    {
+        if (info.CodedWidth <= 0 || info.CodedHeight <= 0) return (info.Width, info.Height);
+        bool turned = info.Rotation is 90 or 270;
+        return turned ? (info.CodedHeight, info.CodedWidth) : (info.CodedWidth, info.CodedHeight);
     }
 
     /// Encoder: raw NV12 frames on stdin (input 0) and the audio of the source (input 1), to a temporary MP4.

@@ -241,7 +241,7 @@ public sealed class EnhancerService : IEnhancerService
             double fps = video.FpsNum / (double)video.FpsDen;
             return new MediaInfo(MediaKind.Video, full, video.Width, video.Height, bytes,
                 VideoCodecName(video.VideoCodec), false, fps, video.IsVariableFrameRate, video.Duration,
-                video.EstimatedFrames, video.AudioCodec);
+                video.EstimatedFrames, video.AudioCodec, video.IsInterlaced);
         }
         catch (Engine.EngineException ex)
         {
@@ -592,8 +592,12 @@ public sealed class EnhancerService : IEnhancerService
         }
         using var both = CancellationTokenSource.CreateLinkedTokenSource(token);
         string size = string.Create(CultureInfo.InvariantCulture, $"{width}:{height}");
+        // An interlaced source is deinterlaced before the scale, as the processed half is (see FfmpegArguments.Decoder).
+        string originalFilter = media.IsInterlaced
+            ? "bwdif=mode=send_frame:parity=auto:deint=interlaced,scale=" + size + ":flags=lanczos"
+            : "scale=" + size + ":flags=lanczos";
         Task originalTask = Task.Run(() => Engine.FfmpegTool.Run(["-ss", Seconds(start), "-t", Seconds(length), "-i", media.Path,
-            "-map", "0:v:0", "-an", "-vf", "scale=" + size + ":flags=lanczos", "-c:v", "h264_nvenc", "-preset", "p5",
+            "-map", "0:v:0", "-an", "-vf", originalFilter, "-c:v", "h264_nvenc", "-preset", "p5",
             "-pix_fmt", "yuv420p", "-movflags", "+faststart", original], both.Token));
         try
         {

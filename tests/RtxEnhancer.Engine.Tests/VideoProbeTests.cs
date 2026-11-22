@@ -115,5 +115,83 @@ public sealed class VideoProbeTests : IDisposable
         Assert.Equal((320, 240), (info.Width, info.Height));
     }
 
+    // ---- Pixel aspect ratio, field order: read from ffprobe's JSON, no file needed ----
+
+    // One video stream as ffprobe prints it: the fields given (null = absent) on top of a fixed frame rate and duration.
+    private static VideoInfo Stream(int width, int height, string? sar = null, string? fieldOrder = null,
+        bool turned = false)
+    {
+        var fields = new List<string> { $"\"width\":{width}", $"\"height\":{height}" };
+        if (sar is not null) fields.Add($"\"sample_aspect_ratio\":\"{sar}\"");
+        if (fieldOrder is not null) fields.Add($"\"field_order\":\"{fieldOrder}\"");
+        if (turned) fields.Add("\"side_data_list\":[{\"rotation\":-90}]");
+        string json = "{\"streams\":[{\"codec_type\":\"video\",\"codec_name\":\"mpeg2video\",\"pix_fmt\":\"yuv420p\","
+            + "\"r_frame_rate\":\"30/1\",\"avg_frame_rate\":\"30/1\",\"nb_frames\":\"60\","
+            + string.Join(',', fields)
+            + "}],\"format\":{\"format_name\":\"mpeg\",\"duration\":\"2.0\"}}";
+        return VideoProbe.Parse(json, "clip.mpg");
+    }
+
+    [Fact]
+    public void Sar_8_9_makes_720x480_into_720x540()
+    {
+        var info = Stream(720, 480, sar: "8:9");
+
+        Assert.Equal((720, 540), (info.Width, info.Height));
+        Assert.Equal((720, 480), (info.CodedWidth, info.CodedHeight));
+    }
+
+    [Fact]
+    public void Sar_32_27_makes_720x480_into_854x480()
+    {
+        var info = Stream(720, 480, sar: "32:27");
+
+        Assert.Equal((854, 480), (info.Width, info.Height));
+    }
+
+    [Theory]
+    [InlineData("1:1")]
+    [InlineData("0:1")]
+    [InlineData("4:")]
+    [InlineData("x:y")]
+    [InlineData("")]
+    [InlineData(null)]
+    public void Sar_1_1_0_1_missing_and_garbage_leave_the_size(string? sar)
+    {
+        var info = Stream(720, 480, sar: sar);
+
+        Assert.Equal((720, 480), (info.Width, info.Height));
+    }
+
+    [Fact]
+    public void Rotation_is_applied_after_the_ratio()
+    {
+        // 720x480 at 8:9 is 720x540 as displayed; turned, it is 540x720.
+        var info = Stream(720, 480, sar: "8:9", turned: true);
+
+        Assert.Equal(90, info.Rotation);
+        Assert.Equal((540, 720), (info.Width, info.Height));
+        Assert.Equal((720, 480), (info.CodedWidth, info.CodedHeight));
+    }
+
+    [Theory]
+    [InlineData("tt")]
+    [InlineData("bb")]
+    [InlineData("tb")]
+    [InlineData("bt")]
+    public void Field_order_of_two_fields_is_interlaced(string order)
+    {
+        Assert.True(Stream(720, 480, fieldOrder: order).IsInterlaced);
+    }
+
+    [Theory]
+    [InlineData("progressive")]
+    [InlineData("unknown")]
+    [InlineData(null)]
+    public void Field_order_progressive_unknown_or_missing_is_not_interlaced(string? order)
+    {
+        Assert.False(Stream(720, 480, fieldOrder: order).IsInterlaced);
+    }
+
     public void Dispose() => _media.Dispose();
 }

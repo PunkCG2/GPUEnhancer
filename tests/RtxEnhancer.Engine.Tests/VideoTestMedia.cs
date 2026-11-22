@@ -59,8 +59,18 @@ public sealed class VideoTestMedia : IDisposable
         "-vf", "geq=lum='4*N':cb=128:cr=128",
         "-c:v", "libx264", "-pix_fmt", "yuv420p", "-an");
 
+    /// 720x480 MPEG-2 interlaced (top and bottom fields, from testsrc2 through interlace), 1 s, no audio.
+    public string Interlaced => Make("interlaced.mp4",
+        "-f", "lavfi", "-i", "testsrc2=size=720x480:rate=60000/1001:duration=1",
+        "-vf", "interlace=scan=tff", "-c:v", "mpeg2video", "-flags", "+ildct+ilme", "-b:v", "6M", "-an");
+
+    /// Stored 720x480 with a 32:27 pixel aspect ratio (displayed 854x480), 2 s at 30 fps, H.264, no audio.
+    public string Anamorphic => Make("anamorphic.mp4",
+        "-f", "lavfi", "-i", "testsrc2=size=720x480:rate=30", "-t", "2", "-vf", "setsar=32/27",
+        "-c:v", "libx264", "-pix_fmt", "yuv420p", "-an");
+
     /// 2 s, H.264, no audio.
-    public string Silent => Make("silent.mp4",
+    public string Silent =>Make("silent.mp4",
         "-f", "lavfi", "-i", Testsrc, "-t", "2", "-c:v", "libx264", "-pix_fmt", "yuv420p", "-an");
 
     /// 2 s at 30000/1001 fps, H.264 + AAC.

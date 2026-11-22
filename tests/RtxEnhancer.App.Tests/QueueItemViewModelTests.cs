@@ -83,6 +83,21 @@ public sealed class QueueItemViewModelTests
     }
 
     [Fact]
+    public async Task File_info_says_interlaced()
+    {
+        var fake = Samples.NewFake();
+        await using var queue = await Harness.ReadyAsync(fake);
+        fake.Files[Samples.Clip] = Samples.Video(Samples.Clip, 1280, 720, 30, 120) with { IsInterlaced = true };
+        fake.Files[Samples.Clip60] = Samples.Video(Samples.Clip60, 1280, 720, 60, 10);
+
+        var interlaced = await Harness.AddAsync(queue, Samples.Clip);
+        var progressive = await Harness.AddAsync(queue, Samples.Clip60);
+
+        Assert.Contains("entrelazado", interlaced.FileInfoText);
+        Assert.DoesNotContain("entrelazado", progressive.FileInfoText);
+    }
+
+    [Fact]
     public async Task Open_video()
     {
         var fake = Samples.NewFake();

@@ -16,6 +16,17 @@ public sealed class FfmpegPipePipelineTests : IDisposable
     private string Out(string name, string? folder = null) => Path.Combine(folder ?? _media.Dir, name);
 
     [Fact]
+    public void Anamorphic_source_at_2x_is_1708x960_with_square_pixels()
+    {
+        // Displayed 854x480 (stored 720x480 at 32:27), so 2x is 1708x960 with square pixels.
+        string output = Out("anamorphic_2x.mp4");
+        Run(new VideoJob(_media.Anamorphic, output, new ScaleRequest.Factor(2), 4));
+
+        var info = VideoProbe.Probe(output);
+        Assert.Equal((1708, 960), (info.Width, info.Height));
+    }
+
+    [Fact]
     public void Scales_2x()
     {
         string output = Out("basic_2x.mp4");

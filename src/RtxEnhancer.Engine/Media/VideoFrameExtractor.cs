@@ -32,18 +32,7 @@ public static class VideoFrameExtractor
         string temp = pngFull + ".tmp-" + Guid.NewGuid().ToString("N") + ".png";
         try
         {
-            var args = new List<string>
-            {
-                "-v", "error", "-y",
-                "-ss", at.TotalSeconds.ToString("0.000000", CultureInfo.InvariantCulture),
-                "-i", videoFull,
-                "-map", "0:v:0",
-                "-frames:v", "1",
-            };
-            if (width != info.Width || height != info.Height)
-                args.AddRange(["-vf", string.Create(CultureInfo.InvariantCulture, $"scale={width}:{height}:flags=lanczos")]);
-            args.AddRange(["-pix_fmt", "rgb24", "-c:v", "png", "-f", "image2", "-update", "1", temp]);
-
+            IReadOnlyList<string> args = Arguments(videoFull, info, at, width, height, temp);
             FfmpegRunner.Run(ffmpeg, args, cancel);
 
             if (!File.Exists(temp) || new FileInfo(temp).Length == 0)
@@ -56,6 +45,28 @@ public static class VideoFrameExtractor
             TryDelete(temp);
             throw;
         }
+    }
+
+    // The arguments of one frame: the source filters (deinterlace, square pixels) first, then the scale to width x
+    // height when that differs from the displayed size, in one -vf chain.
+    internal static IReadOnlyList<string> Arguments(string videoFull, VideoInfo info, TimeSpan at, int width, int height,
+        string temp)
+    {
+        var args = new List<string>
+        {
+            "-v", "error", "-y",
+            "-ss", at.TotalSeconds.ToString("0.000000", CultureInfo.InvariantCulture),
+            "-i", videoFull,
+            "-map", "0:v:0",
+            "-frames:v", "1",
+        };
+        var filters = new List<string>(FfmpegArguments.SourceFilters(info));
+        if (width != info.Width || height != info.Height)
+            filters.Add(string.Create(CultureInfo.InvariantCulture, $"scale={width}:{height}:flags=lanczos"));
+        if (filters.Count > 0)
+            args.AddRange(["-vf", string.Join(',', filters)]);
+        args.AddRange(["-pix_fmt", "rgb24", "-c:v", "png", "-f", "image2", "-update", "1", temp]);
+        return args;
     }
 
     // Keeps the time inside the video: not before zero, and not after the last frame. The last frame is taken

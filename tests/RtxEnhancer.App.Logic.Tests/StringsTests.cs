@@ -161,6 +161,7 @@ public sealed class StringsTests
             ("Option_Hevc", [], "HEVC"),
             ("Option_H264", [], "H.264"),
             ("Option_VariableFps", [], "(variable)"),
+            ("Option_Interlaced", [], "entrelazado"),
             ("Option_WithAlpha", [], "con transparencia"),
             ("Option_NoAudio", [], "sin audio"),
             ("Option_NoVsr", [], "sin VSR"),

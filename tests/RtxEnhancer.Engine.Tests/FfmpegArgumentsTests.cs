@@ -7,11 +7,13 @@ namespace RtxEnhancer.Engine.Tests;
 public sealed class FfmpegArgumentsTests
 {
     private static VideoInfo Info(int width = 320, int height = 240, int fpsNum = 30, int fpsDen = 1,
-        bool variable = false, string? audioCodec = "aac", ColorSpace? colorSpace = null) =>
+        bool variable = false, string? audioCodec = "aac", ColorSpace? colorSpace = null,
+        bool interlaced = false, int codedWidth = 0, int codedHeight = 0, int rotation = 0) =>
         new(Width: width, Height: height, FpsNum: fpsNum, FpsDen: fpsDen, IsVariableFrameRate: variable,
             Duration: TimeSpan.FromSeconds(2), EstimatedFrames: 60, VideoCodec: "h264", PixelFormat: "yuv420p",
-            ColorSpace: colorSpace ?? new ColorSpace(ColorMatrix.Bt709, false), IsHdr: false, Rotation: 0,
-            HasAudio: audioCodec is not null, AudioCodec: audioCodec);
+            ColorSpace: colorSpace ?? new ColorSpace(ColorMatrix.Bt709, false), IsHdr: false, Rotation: rotation,
+            HasAudio: audioCodec is not null, AudioCodec: audioCodec,
+            IsInterlaced: interlaced, CodedWidth: codedWidth, CodedHeight: codedHeight);
 
     private static IReadOnlyList<string> Encoder(VideoInfo info, VideoCodec codec = VideoCodec.Hevc,
         int width = 640, int height = 480, TimeSpan? start = null, TimeSpan? duration = null) =>
@@ -69,6 +71,105 @@ public sealed class FfmpegArgumentsTests
         int vf = args.ToList().IndexOf("-vf");
         Assert.True(vf >= 0);
         Assert.Contains("crop=trunc(iw/2)*2:trunc(ih/2)*2", args[vf + 1]);
+    }
+
+    // Captured from the decoder before the source filters (deinterlace, square pixels) existed: a progressive,
+    // square-pixel source must keep these exact argument lists.
+    [Fact]
+    public void Progressive_square_source_gives_the_same_decoder_arguments_as_before()
+    {
+        string[] plain =
+        [
+            "-v", "error", "-i", "in.mp4", "-map", "0:v:0", "-pix_fmt", "nv12", "-f", "rawvideo", "-",
+        ];
+        string[] variable =
+        [
+            "-v", "error", "-i", "in.mp4", "-map", "0:v:0", "-vf", "fps=30/1", "-pix_fmt", "nv12", "-f", "rawvideo", "-",
+        ];
+        string[] odd =
+        [
+            "-v", "error", "-i", "in.mkv", "-map", "0:v:0", "-vf", "crop=trunc(iw/2)*2:trunc(ih/2)*2",
+            "-pix_fmt", "nv12", "-f", "rawvideo", "-",
+        ];
+        string[] segment =
+        [
+            "-v", "error", "-ss", "1.500", "-t", "2.000", "-i", "in.mp4", "-map", "0:v:0",
+            "-pix_fmt", "nv12", "-f", "rawvideo", "-",
+        ];
+
+        Assert.Equal(plain, FfmpegArguments.Decoder("in.mp4", Info(), null, null));
+        Assert.Equal(variable, FfmpegArguments.Decoder("in.mp4", Info(variable: true), null, null));
+        Assert.Equal(odd, FfmpegArguments.Decoder("in.mkv", Info(width: 321, height: 241), null, null));
+        Assert.Equal(segment, FfmpegArguments.Decoder("in.mp4", Info(), TimeSpan.FromSeconds(1.5), TimeSpan.FromSeconds(2)));
+    }
+
+    [Fact]
+    public void Interlaced_source_starts_with_bwdif()
+    {
+        var args = FfmpegArguments.Decoder("in.mp4", Info(interlaced: true), null, null);
+
+        AssertSequence(args, "-vf", "bwdif=mode=send_frame:parity=auto:deint=interlaced");
+    }
+
+    [Fact]
+    public void Interlaced_variable_rate_deinterlaces_before_the_fps_filter()
+    {
+        var args = FfmpegArguments.Decoder("in.mp4", Info(interlaced: true, variable: true), null, null);
+
+        AssertSequence(args, "-vf", "bwdif=mode=send_frame:parity=auto:deint=interlaced,fps=30/1");
+    }
+
+    [Fact]
+    public void Non_square_source_scales_to_the_display_size_and_sets_sar_1()
+    {
+        // Stored 720x480 at 32:27: displayed 854x480.
+        var args = FfmpegArguments.Decoder("in.mp4", Info(width: 854, height: 480, codedWidth: 720, codedHeight: 480),
+            null, null);
+
+        AssertSequence(args, "-vf", "scale=854:480:flags=lanczos,setsar=1");
+    }
+
+    [Fact]
+    public void Rotated_non_square_source_scales_to_the_rotated_display_size()
+    {
+        // Stored 720x480 at 32:27 (displayed 854x480) and turned: ffmpeg hands the filters a 480x720 frame.
+        var args = FfmpegArguments.Decoder("in.mp4", Info(width: 480, height: 854, codedWidth: 720, codedHeight: 480,
+            rotation: 90), null, null);
+
+        AssertSequence(args, "-vf", "scale=480:854:flags=lanczos,setsar=1");
+    }
+
+    [Fact]
+    public void Rotated_square_source_gets_no_square_pixel_filter()
+    {
+        // Stored 720x480 turned, square pixels: the frame the filters see is already the display size.
+        var args = FfmpegArguments.Decoder("in.mp4", Info(width: 480, height: 720, codedWidth: 720, codedHeight: 480,
+            rotation: 90), null, null);
+
+        Assert.DoesNotContain("-vf", args);
+    }
+
+    [Fact]
+    public void Order_is_deinterlace_fps_scale_crop()
+    {
+        // Stored 320x241 at 4:3: displayed 426x241, an odd height, interlaced, variable rate.
+        var args = FfmpegArguments.Decoder("in.mp4", Info(width: 426, height: 241, codedWidth: 320, codedHeight: 241,
+            interlaced: true, variable: true), null, null);
+
+        AssertSequence(args, "-vf",
+            "bwdif=mode=send_frame:parity=auto:deint=interlaced,fps=30/1,scale=426:241:flags=lanczos,setsar=1,"
+            + "crop=trunc(iw/2)*2:trunc(ih/2)*2");
+    }
+
+    [Fact]
+    public void Source_filters_are_deinterlace_then_square_pixels()
+    {
+        var both = FfmpegArguments.SourceFilters(Info(width: 854, height: 480, codedWidth: 720, codedHeight: 480,
+            interlaced: true));
+        var none = FfmpegArguments.SourceFilters(Info());
+
+        Assert.Equal(["bwdif=mode=send_frame:parity=auto:deint=interlaced", "scale=854:480:flags=lanczos,setsar=1"], both);
+        Assert.Empty(none);
     }
 
     [Fact]

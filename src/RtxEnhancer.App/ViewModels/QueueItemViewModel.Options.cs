@@ -442,7 +442,14 @@ public sealed partial class QueueItemViewModel
                 ? L.Format("Option_FpsVariable", media.Fps)
                 : L.Format("Option_FpsValue", media.Fps);
             string audio = media.AudioCodec is { } codec ? L.Format("Option_Audio", codec) : L["Option_NoAudio"];
-            return string.Join(separator, name, size, fps, media.FormatName, audio);
+            var videoParts = new List<string> { name, size, fps };
+            if (media.IsInterlaced)
+            {
+                videoParts.Add(L["Option_Interlaced"]);
+            }
+            videoParts.Add(media.FormatName);
+            videoParts.Add(audio);
+            return string.Join(separator, videoParts);
         }
     }
 }

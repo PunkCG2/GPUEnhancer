@@ -97,9 +97,11 @@ public static class VideoProbe
         int rotation = ReadRotation(v);
         int codedWidth = GetInt(v, "width");
         int codedHeight = GetInt(v, "height");
+        // The pixel aspect ratio stretches the stored picture to its displayed shape; the rotation comes after it.
+        (int shapedWidth, int shapedHeight) = ApplyPixelAspect(codedWidth, codedHeight, GetString(v, "sample_aspect_ratio"));
         bool swap = rotation == 90 || rotation == 270;
-        int width = swap ? codedHeight : codedWidth;
-        int height = swap ? codedWidth : codedHeight;
+        int width = swap ? shapedHeight : shapedWidth;
+        int height = swap ? shapedWidth : shapedHeight;
         if (width < 1 || height < 1)
             throw new EngineException(EngineText.Format("Err_VideoDimensions", path));
 
@@ -132,11 +134,14 @@ public static class VideoProbe
 
         string? colorSpaceTag = GetString(v, "color_space");
         string pixelFormat = GetString(v, "pix_fmt") ?? "";
+        // The untagged guess uses the height as it was read before pixel aspect ratios existed here (turned, not
+        // stretched), so that no video changes its colours with this version.
+        int guessHeight = swap ? codedWidth : codedHeight;
         ColorMatrix matrix = colorSpaceTag switch
         {
             "bt709" => ColorMatrix.Bt709,
             "smpte170m" or "bt470bg" => ColorMatrix.Bt601,
-            _ => height >= 720 ? ColorMatrix.Bt709 : ColorMatrix.Bt601,
+            _ => guessHeight >= 720 ? ColorMatrix.Bt709 : ColorMatrix.Bt601,
         };
         bool fullRange = GetString(v, "color_range") == "pc" || pixelFormat.StartsWith("yuvj", StringComparison.Ordinal);
         string? transfer = GetString(v, "color_transfer");
@@ -145,6 +150,9 @@ public static class VideoProbe
         return new VideoInfo(
             Width: width,
             Height: height,
+            IsInterlaced: IsInterlacedOrder(GetString(v, "field_order")),
+            CodedWidth: codedWidth,
+            CodedHeight: codedHeight,
             FpsNum: fpsNum,
             FpsDen: fpsDen,
             IsVariableFrameRate: variable,
@@ -158,6 +166,31 @@ public static class VideoProbe
             HasAudio: audio is not null,
             AudioCodec: audio is null ? null : GetString(audio.Value, "codec_name"));
     }
+
+    // The stored size stretched by the pixel aspect ratio "n:d" (ffprobe's sample_aspect_ratio). Only a ratio that
+    // changes the shape counts: a missing one, 1:1, 0:1 or anything unparsable leaves the size as it is. The side
+    // that changes is rounded to the nearest even number, as the encoders need even sides.
+    internal static (int Width, int Height) ApplyPixelAspect(int width, int height, string? ratio)
+    {
+        if (width < 1 || height < 1 || string.IsNullOrEmpty(ratio)) return (width, height);
+        string[] parts = ratio.Split(':');
+        if (parts.Length != 2 ||
+            !int.TryParse(parts[0], NumberStyles.Integer, CultureInfo.InvariantCulture, out int n) ||
+            !int.TryParse(parts[1], NumberStyles.Integer, CultureInfo.InvariantCulture, out int d) ||
+            n <= 0 || d <= 0 || n == d)
+            return (width, height);
+
+        if (n > d) return (NearestEven(width * (double)n / d), height);
+        return (width, NearestEven(height * (double)d / n));
+    }
+
+    // The nearest even whole number, never below 2.
+    private static int NearestEven(double value) =>
+        Math.Max(2, (int)(Math.Round(value / 2, MidpointRounding.AwayFromZero) * 2));
+
+    // Field order of an interlaced picture: top or bottom field first, in either pairing. Anything else is progressive.
+    private static bool IsInterlacedOrder(string? fieldOrder) =>
+        fieldOrder is "tt" or "bb" or "tb" or "bt";
 
     // Still images read as video (image2, *_pipe demuxers) are not videos.
     private static bool IsImageContainer(string formatName) =>

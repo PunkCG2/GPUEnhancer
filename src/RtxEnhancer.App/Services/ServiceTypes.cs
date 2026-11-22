@@ -27,7 +27,8 @@ public sealed record DownloadSource(string Host, long SizeBytes);
 public sealed record MediaInfo(MediaKind Kind, string Path, int Width, int Height, long FileBytes,
     string FormatName,                       // "PNG", "JPG", "WebP", or the video codec ("H.264")
     bool HasAlpha,                           // images
-    double Fps, bool IsVariableFps, TimeSpan Duration, long Frames, string? AudioCodec);   // video
+    double Fps, bool IsVariableFps, TimeSpan Duration, long Frames, string? AudioCodec,   // video
+    bool IsInterlaced = false);              // video: the source is deinterlaced before anything else
 
 public sealed record JobRequest(MediaInfo Media, string OutputPath, ScaleChoice Scale, int Quality,
     ImageFormatChoice ImageFormat, int Compression, CodecChoice Codec, int? TargetFps, bool Overwrite,

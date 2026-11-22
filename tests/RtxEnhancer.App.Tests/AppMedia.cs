@@ -63,6 +63,11 @@ internal sealed class AppMedia : IDisposable
         "-f", "lavfi", "-i", "testsrc2=size=320x240:rate=30000/1001:duration=2",
         "-c:v", "libx264", "-pix_fmt", "yuv420p", "-an");
 
+    /// 2 s, stored 720x480 at 32:27 (displayed 854x480), interlaced MPEG-2, no audio.
+    public string InterlacedAnamorphic => Make("entrelazado.mp4",
+        "-f", "lavfi", "-i", "testsrc2=size=720x480:rate=60000/1001", "-t", "2",
+        "-vf", "interlace=scan=tff,setsar=32/27", "-c:v", "mpeg2video", "-flags", "+ildct+ilme", "-b:v", "6M", "-an");
+
     /// A text file named like a video.
     public string NotMedia
     {

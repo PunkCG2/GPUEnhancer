@@ -386,6 +386,39 @@ public sealed class EnhancerServiceTests
         Assert.Equal(processed.Height, sideBySide.Height);
     }
 
+    [Fact]
+    public async Task Probe_reports_interlaced_and_the_display_size()
+    {
+        using var media = new AppMedia();
+        var service = await SharedService.GetAsync();
+
+        MediaInfo info = await service.ProbeAsync(media.InterlacedAnamorphic, CancellationToken.None);
+        MediaInfo basic = await service.ProbeAsync(media.Basic, CancellationToken.None);
+
+        Assert.True(info.IsInterlaced);
+        Assert.Equal((854, 480), (info.Width, info.Height));
+        Assert.False(basic.IsInterlaced);
+    }
+
+    [Fact]
+    public async Task Preview_of_an_interlaced_anamorphic_source_runs_and_both_halves_have_the_same_size()
+    {
+        using var media = new AppMedia();
+        var service = await SharedService.GetAsync();
+        MediaInfo info = await service.ProbeAsync(media.InterlacedAnamorphic, CancellationToken.None);
+
+        PreviewResult preview = await service.PreviewAsync(Request(info, string.Empty, TwoX), TimeSpan.Zero,
+            CancellationToken.None);
+
+        Assert.True(preview.IsVideo);
+        Assert.NotNull(preview.SideBySidePath);
+        MediaInfo processed = await service.ProbeAsync(preview.ProcessedPath, CancellationToken.None);
+        MediaInfo sideBySide = await service.ProbeAsync(preview.SideBySidePath, CancellationToken.None);
+        Assert.Equal((1708, 960), (processed.Width, processed.Height));
+        Assert.Equal(2 * processed.Width, sideBySide.Width);
+        Assert.Equal(processed.Height, sideBySide.Height);
+    }
+
     // A 2 s video gives a 0.3 s preview. The Windows player cannot loop a clip that short (it plays once and
     // stops), so the side-by-side clip repeats the preview until it lasts long enough.
     [Fact]

@@ -155,6 +155,7 @@ internal static partial class Strings
         ["Option_AudioNone"] = "Sin audio",
         ["Option_Kbps"] = "{0} kbps",
         ["Option_VariableFps"] = "(variable)",
+        ["Option_Interlaced"] = "entrelazado",
         ["Option_WithAlpha"] = "con transparencia",
         ["Option_NoAudio"] = "sin audio",
         ["Option_NoVsr"] = "sin VSR",

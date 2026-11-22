@@ -250,6 +250,7 @@ internal static class Program
         Console.WriteLine($"Códec: {info.VideoCodec}");
         Console.WriteLine($"Color: {matrix}, {range}");
         Console.WriteLine($"Rotación: {info.Rotation.ToString(CultureInfo.InvariantCulture)}°");
+        Console.WriteLine($"Entrelazado: {(info.IsInterlaced ? "sí" : "no")}");
         Console.WriteLine($"Audio: {(info.HasAudio ? info.AudioCodec ?? "desconocido" : "sin audio")}");
         Console.WriteLine($"HDR: {(info.IsHdr ? "sí" : "no")}");
         return ExitOk;
