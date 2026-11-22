@@ -4,7 +4,16 @@ using Xunit;
 
 namespace RtxEnhancer.Engine.Tests;
 
+// These tests time the start of processes (limits of about a second). Run beside the rest of the suite, which
+// drives the GPU and many ffmpeg processes, two of them failed now and then on a busy machine. Their collection
+// does not run in parallel with any other.
+[CollectionDefinition("ProcessTiming", DisableParallelization = true)]
+public sealed class ProcessTimingCollection
+{
+}
+
 // Lanes are fake worker processes. Frames are 4x4 RGBA8 (64 bytes), so every byte of a frame has one value.
+[Collection("ProcessTiming")]
 public sealed class FrucLaneInterpolatorTests
 {
     private static readonly ColorSpace Bt709 = new(ColorMatrix.Bt709, false);
