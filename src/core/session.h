@@ -24,6 +24,8 @@
 #include <nvsdk_ngx_helpers.h>
 #include <nvsdk_ngx_defs_vsr.h>
 #include <nvsdk_ngx_helpers_vsr.h>
+#include <nvsdk_ngx_defs_truehdr.h>
+#include <nvsdk_ngx_helpers_truehdr.h>
 
 namespace rtxenh_core {
 
@@ -75,6 +77,9 @@ struct rtxenh_session {
     uint32_t driver_minor = 0;
     uint32_t vsr_min_driver_major = 0;
     uint32_t vsr_min_driver_minor = 0;
+    bool hdr_available = false;                 // nvngx_truehdr.dll is in dll_dir and NGX reports TrueHDR
+    uint32_t hdr_min_driver_major = 0;
+    uint32_t hdr_min_driver_minor = 0;
     std::string gpu_name;                       // UTF-8
 };
 

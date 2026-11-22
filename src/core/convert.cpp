@@ -10,7 +10,7 @@ using rtxenh_core::set_error;
 
 namespace rtxenh_core {
 
-namespace {
+// The helpers below are shared with hdr.cpp (declared in convert.h).
 
 // YCbCr colour space of an NV12 buffer for the given matrix and range.
 DXGI_COLOR_SPACE_TYPE ycbcr_space(NV12Colour c)
@@ -83,8 +83,6 @@ void set_colour(ID3D11VideoContext1* vctx, ID3D11VideoProcessor* proc,
     vctx->VideoProcessorSetStreamColorSpace1(proc, 0, stream_space);
     vctx->VideoProcessorSetOutputColorSpace1(proc, output_space);
 }
-
-}  // namespace
 
 ColorConverter::~ColorConverter()
 {

@@ -1633,6 +1633,233 @@ static void test_session_no_vsr_is_fast()
     CHECK(m_no * 2.0 < m_normal);
 }
 
+// ---------------------------------------------------------------------------
+// HDR (RTX Video TrueHDR): NV12 SDR in, P010 HDR10 out.
+
+static rtxenh_frame make_p010_frame(uint32_t w, uint32_t h, uint32_t stride, void* data)
+{
+    rtxenh_frame f = make_frame(w, h, stride, data);
+    f.format = RTXENH_FMT_P010;
+    return f;
+}
+
+// One 16-bit little-endian sample of a P010 buffer, as a 10-bit code (the significant bits are the high ones).
+static double p010_code(const std::vector<uint8_t>& px, size_t offset)
+{
+    return double((px[offset] | (px[offset + 1] << 8)) >> 6);
+}
+
+// Mean 10-bit luma of a P010 buffer.
+static double mean_y10(const std::vector<uint8_t>& px, uint32_t w, uint32_t h, uint32_t stride)
+{
+    double sum = 0.0;
+    for (uint32_t y = 0; y < h; ++y)
+        for (uint32_t x = 0; x < w; ++x)
+            sum += p010_code(px, size_t(y) * stride + size_t(x) * 2);
+    return sum / (double(w) * double(h));
+}
+
+// Mean 10-bit Cb (parity 0) or Cr (parity 1) of a P010 buffer.
+static double mean_chroma10(const std::vector<uint8_t>& px, uint32_t w, uint32_t h, uint32_t stride, uint32_t parity)
+{
+    double sum = 0.0;
+    const size_t uv = size_t(stride) * h;
+    for (uint32_t row = 0; row < h / 2; ++row)
+        for (uint32_t x = 0; x < w / 2; ++x)
+            sum += p010_code(px, uv + size_t(row) * stride + (size_t(x) * 2 + parity) * 2);
+    return sum / (double(w / 2) * double(h / 2));
+}
+
+// Converts one solid NV12 grey of luma `y` and returns the mean 10-bit luma of the result (-1 on failure).
+static double hdr_luma_of_grey(rtxenh_hdr* hdr, uint32_t w, uint32_t h, uint8_t y, double* cb = nullptr, double* cr = nullptr)
+{
+    std::vector<uint8_t> in = make_nv12_solid(w, h, w, y, 128, 128);
+    std::vector<uint8_t> out(size_t(w) * 2 * h * 3 / 2, 0);
+    rtxenh_frame fi = make_nv12_frame(w, h, w, in.data());
+    rtxenh_frame fo = make_p010_frame(w, h, w * 2, out.data());
+    // A few frames: the conversion adapts over time, so the settled value is the one compared.
+    for (int i = 0; i < 8; ++i) {
+        if (rtxenh_hdr_process(hdr, &fi, &fo) != RTXENH_OK) return -1.0;
+    }
+    if (cb) *cb = mean_chroma10(out, w, h, w * 2, 0);
+    if (cr) *cr = mean_chroma10(out, w, h, w * 2, 1);
+    return mean_y10(out, w, h, w * 2);
+}
+
+static void test_hdr_query()
+{
+    rtxenh_session* s = open_session();
+    if (!s) return;
+    int32_t available = -1;
+    uint32_t major = 12345, minor = 12345;
+    CHECK(rtxenh_hdr_query(s, &available, &major, &minor) == RTXENH_OK);
+    CHECK(available == 1);   // this machine has the library and the driver
+    std::printf("  info: hdr available=%d min driver %u.%u\n", (int)available, (unsigned)major, (unsigned)minor);
+    CHECK(rtxenh_hdr_query(s, nullptr, nullptr, nullptr) == RTXENH_OK);
+    CHECK(rtxenh_hdr_query(nullptr, &available, nullptr, nullptr) == RTXENH_ERR_INVALID_ARG);
+    rtxenh_session_destroy(s);
+}
+
+static void test_hdr_bad_args()
+{
+    rtxenh_session* s = open_session();
+    if (!s) return;
+    rtxenh_hdr* h = nullptr;
+    CHECK(rtxenh_hdr_create(s, 0, 360, &h) == RTXENH_ERR_INVALID_ARG);
+    CHECK(rtxenh_hdr_create(s, 641, 360, &h) == RTXENH_ERR_INVALID_ARG);     // odd width
+    CHECK(rtxenh_hdr_create(s, 640, 361, &h) == RTXENH_ERR_INVALID_ARG);     // odd height
+    CHECK(rtxenh_hdr_create(s, 640, 360, nullptr) == RTXENH_ERR_INVALID_ARG);
+    CHECK(rtxenh_hdr_create(nullptr, 640, 360, &h) == RTXENH_ERR_INVALID_ARG);
+    CHECK(h == nullptr);
+
+    CHECK(rtxenh_hdr_create(s, 640, 360, &h) == RTXENH_OK);
+    if (h) {
+        CHECK(rtxenh_hdr_set_settings(h, 201, 100, 50, 1000) == RTXENH_ERR_INVALID_ARG);
+        CHECK(rtxenh_hdr_set_settings(h, 100, 201, 50, 1000) == RTXENH_ERR_INVALID_ARG);
+        CHECK(rtxenh_hdr_set_settings(h, 100, 100, 9, 1000) == RTXENH_ERR_INVALID_ARG);
+        CHECK(rtxenh_hdr_set_settings(h, 100, 100, 101, 1000) == RTXENH_ERR_INVALID_ARG);
+        CHECK(rtxenh_hdr_set_settings(h, 100, 100, 50, 399) == RTXENH_ERR_INVALID_ARG);
+        CHECK(rtxenh_hdr_set_settings(h, 100, 100, 50, 2001) == RTXENH_ERR_INVALID_ARG);
+        CHECK(rtxenh_hdr_set_settings(h, 0, 200, 10, 400) == RTXENH_OK);
+        CHECK(rtxenh_hdr_set_settings(h, 200, 0, 100, 2000) == RTXENH_OK);
+        CHECK(rtxenh_hdr_set_colorspace(h, 7, 0) == RTXENH_ERR_INVALID_ARG);
+        CHECK(rtxenh_hdr_set_colorspace(h, RTXENH_MATRIX_BT601, 2) == RTXENH_ERR_INVALID_ARG);
+        CHECK(rtxenh_hdr_set_colorspace(h, RTXENH_MATRIX_BT601, 1) == RTXENH_OK);
+
+        std::vector<uint8_t> in = make_nv12_solid(640, 360, 640, 100, 128, 128);
+        std::vector<uint8_t> out(size_t(640) * 2 * 360 * 3 / 2, 0);
+        rtxenh_frame fi = make_nv12_frame(640, 360, 640, in.data());
+        rtxenh_frame fo = make_p010_frame(640, 360, 1280, out.data());
+        CHECK(rtxenh_hdr_process(nullptr, &fi, &fo) == RTXENH_ERR_INVALID_ARG);
+        CHECK(rtxenh_hdr_process(h, nullptr, &fo) == RTXENH_ERR_INVALID_ARG);
+        rtxenh_frame wrong_out = make_nv12_frame(640, 360, 1280, out.data());   // the output must be P010
+        CHECK(rtxenh_hdr_process(h, &fi, &wrong_out) == RTXENH_ERR_INVALID_ARG);
+        rtxenh_frame wrong_in = make_frame(640, 360, 640 * 4, in.data());       // the input must be NV12
+        CHECK(rtxenh_hdr_process(h, &wrong_in, &fo) == RTXENH_ERR_INVALID_ARG);
+        rtxenh_frame small_stride = make_p010_frame(640, 360, 1279, out.data());
+        CHECK(rtxenh_hdr_process(h, &fi, &small_stride) == RTXENH_ERR_INVALID_ARG);
+        rtxenh_frame wrong_size = make_p010_frame(642, 360, 1284, out.data());
+        CHECK(rtxenh_hdr_process(h, &fi, &wrong_size) == RTXENH_ERR_INVALID_ARG);
+    }
+    rtxenh_hdr_destroy(h);
+    rtxenh_hdr_destroy(nullptr);
+    rtxenh_session_destroy(s);
+}
+
+// Black stays black, greys keep their order, a neutral grey stays neutral, and the codes are in the limited range.
+static void test_hdr_grey_levels()
+{
+    rtxenh_session* s = open_session();
+    if (!s) return;
+    const uint32_t w = 640, h = 360;
+    rtxenh_hdr* hdr = nullptr;
+    CHECK(rtxenh_hdr_create(s, w, h, &hdr) == RTXENH_OK);
+    if (hdr) {
+        double cb = 0, cr = 0;
+        const double black = hdr_luma_of_grey(hdr, w, h, 16);
+        const double mid = hdr_luma_of_grey(hdr, w, h, 126, &cb, &cr);
+        const double white = hdr_luma_of_grey(hdr, w, h, 235);
+        std::printf("  info: 10-bit luma black=%.1f mid=%.1f white=%.1f; mid chroma cb=%.1f cr=%.1f\n", black, mid, white, cb, cr);
+        CHECK(black >= 60.0 && black <= 80.0);        // limited-range black is code 64
+        CHECK(mid > black + 100.0);
+        CHECK(white > mid + 50.0);
+        CHECK(white < 941.0);                         // 940 is the limited-range peak (10 000 nits in PQ)
+        CHECK(std::fabs(cb - 512.0) <= 4.0);
+        CHECK(std::fabs(cr - 512.0) <= 4.0);
+    }
+    rtxenh_hdr_destroy(hdr);
+    rtxenh_session_destroy(s);
+}
+
+// A brighter target display gives a brighter white.
+static void test_hdr_max_luminance()
+{
+    rtxenh_session* s = open_session();
+    if (!s) return;
+    const uint32_t w = 640, h = 360;
+    double at400 = -1.0, at2000 = -1.0;
+    for (uint32_t nits : { 400u, 2000u }) {
+        rtxenh_hdr* hdr = nullptr;
+        CHECK(rtxenh_hdr_create(s, w, h, &hdr) == RTXENH_OK);
+        if (hdr) {
+            CHECK(rtxenh_hdr_set_settings(hdr, 100, 100, 50, nits) == RTXENH_OK);
+            (nits == 400u ? at400 : at2000) = hdr_luma_of_grey(hdr, w, h, 235);
+        }
+        rtxenh_hdr_destroy(hdr);
+    }
+    std::printf("  info: white luma at 400 nits=%.1f, at 2000 nits=%.1f\n", at400, at2000);
+    CHECK(at400 > 0.0 && at2000 > at400);
+    rtxenh_session_destroy(s);
+}
+
+// A wider output stride: the bytes after each row are left alone.
+static void test_hdr_stride()
+{
+    rtxenh_session* s = open_session();
+    if (!s) return;
+    const uint32_t w = 320, h = 180, in_stride = 352, out_stride = 704;
+    rtxenh_hdr* hdr = nullptr;
+    CHECK(rtxenh_hdr_create(s, w, h, &hdr) == RTXENH_OK);
+    if (hdr) {
+        std::vector<uint8_t> in = make_nv12_solid(w, h, in_stride, 180, 128, 128);
+        std::vector<uint8_t> out(size_t(out_stride) * h * 3 / 2, 0xAB);
+        rtxenh_frame fi = make_nv12_frame(w, h, in_stride, in.data());
+        rtxenh_frame fo = make_p010_frame(w, h, out_stride, out.data());
+        CHECK(rtxenh_hdr_process(hdr, &fi, &fo) == RTXENH_OK);
+        bool padding_kept = true;
+        for (uint32_t y = 0; y < h * 3 / 2 && padding_kept; ++y)
+            for (uint32_t x = w * 2; x < out_stride; ++x)
+                if (out[size_t(y) * out_stride + x] != 0xAB) { padding_kept = false; break; }
+        CHECK(padding_kept);
+        CHECK(mean_y10(out, w, h, out_stride) > 100.0);
+    }
+    rtxenh_hdr_destroy(hdr);
+    rtxenh_session_destroy(s);
+}
+
+// HDR and VSR on the same session, used in turn, as the pipeline does.
+static void test_hdr_with_vsr()
+{
+    rtxenh_session* s = open_session();
+    if (!s) return;
+    const uint32_t iw = 320, ih = 180, ow = 640, oh = 360;
+    rtxenh_vsr* v = nullptr;
+    rtxenh_hdr* hdr = nullptr;
+    CHECK(rtxenh_vsr_create(s, iw, ih, ow, oh, 4, &v) == RTXENH_OK);
+    CHECK(rtxenh_hdr_create(s, ow, oh, &hdr) == RTXENH_OK);
+    if (v && hdr) {
+        std::vector<uint8_t> in = make_nv12_gradient(iw, ih, iw, 0);
+        std::vector<uint8_t> up(nv12_bytes(ow, oh), 0);
+        std::vector<uint8_t> out(size_t(ow) * 2 * oh * 3 / 2, 0);
+        rtxenh_frame fi = make_nv12_frame(iw, ih, iw, in.data());
+        rtxenh_frame fu = make_nv12_frame(ow, oh, ow, up.data());
+        rtxenh_frame fo = make_p010_frame(ow, oh, ow * 2, out.data());
+        for (int i = 0; i < 3; ++i) {
+            CHECK(rtxenh_vsr_process(v, &fi, &fu) == RTXENH_OK);
+            CHECK(rtxenh_hdr_process(hdr, &fu, &fo) == RTXENH_OK);
+        }
+        CHECK(mean_y10(out, ow, oh, ow * 2) > 80.0);
+    }
+    rtxenh_hdr_destroy(hdr);
+    rtxenh_vsr_destroy(v);
+    rtxenh_session_destroy(s);
+}
+
+// A session made without VSR never touches NGX, so it has no HDR either.
+static void test_hdr_no_vsr_session()
+{
+    rtxenh_session* s = nullptr;
+    CHECK(rtxenh_session_create_ex(nullptr, RTXENH_SESSION_NO_VSR, &s) == RTXENH_OK);
+    if (!s) return;
+    int32_t available = -1;
+    CHECK(rtxenh_hdr_query(s, &available, nullptr, nullptr) == RTXENH_OK);
+    CHECK(available == 0);
+    rtxenh_hdr* hdr = nullptr;
+    CHECK(rtxenh_hdr_create(s, 640, 360, &hdr) == RTXENH_ERR_HDR_UNAVAILABLE);
+    CHECK(hdr == nullptr);
+    rtxenh_session_destroy(s);
+}
+
 struct TestCase {
     const char* name;
     void (*fn)();
@@ -1687,6 +1914,13 @@ static const TestCase kTests[] = {
     { "session_no_vsr_fruc_works", test_session_no_vsr_fruc_works },
     { "session_no_vsr_without_vsr_dll", test_session_no_vsr_without_vsr_dll },
     { "session_no_vsr_is_fast", test_session_no_vsr_is_fast },
+    { "hdr_query",          test_hdr_query },
+    { "hdr_bad_args",       test_hdr_bad_args },
+    { "hdr_grey_levels",    test_hdr_grey_levels },
+    { "hdr_max_luminance",  test_hdr_max_luminance },
+    { "hdr_stride",         test_hdr_stride },
+    { "hdr_with_vsr",       test_hdr_with_vsr },
+    { "hdr_no_vsr_session", test_hdr_no_vsr_session },
 };
 
 int main()

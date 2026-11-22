@@ -26,11 +26,14 @@ typedef enum rtxenh_status {
     RTXENH_ERR_OUT_OF_MEMORY = 7,
     RTXENH_ERR_NOT_IMPLEMENTED = 8,
     RTXENH_ERR_FRUC_UNAVAILABLE = 9,
+    RTXENH_ERR_HDR_UNAVAILABLE = 10,
     RTXENH_ERR_INTERNAL = 100
 } rtxenh_status;
 
 typedef enum rtxenh_mem { RTXENH_MEM_CPU = 0, RTXENH_MEM_D3D11 = 1 } rtxenh_mem;
-typedef enum rtxenh_format { RTXENH_FMT_RGBA8 = 0, RTXENH_FMT_NV12 = 1 } rtxenh_format;
+/* P010: like NV12 with 16-bit little-endian samples, the 10 significant bits in the high bits. Only the output of
+   rtxenh_hdr_process uses it; its stride is in bytes and is >= width * 2. */
+typedef enum rtxenh_format { RTXENH_FMT_RGBA8 = 0, RTXENH_FMT_NV12 = 1, RTXENH_FMT_P010 = 2 } rtxenh_format;
 
 typedef struct rtxenh_session rtxenh_session;
 typedef struct rtxenh_vsr rtxenh_vsr;
@@ -102,6 +105,31 @@ RTXENH_API void          rtxenh_fruc_destroy(rtxenh_fruc* fruc);
 /* Like rtxenh_session_create, with flags. flags == 0 behaves exactly like rtxenh_session_create. */
 RTXENH_API rtxenh_status rtxenh_session_create_ex(const wchar_t* nvidia_dll_dir, uint32_t flags,
                                                   rtxenh_session** out_session);
+
+typedef struct rtxenh_hdr rtxenh_hdr;
+
+/* SDR to HDR10 with RTX Video TrueHDR. *out_available is 1 when a session can create the converter (nvngx_truehdr.dll
+   is next to rtxenh.dll and the driver has the feature). The minimum driver is 0.0 when NGX does not say. A session
+   created with RTXENH_SESSION_NO_VSR never has it. Any of the three output pointers may be NULL. */
+RTXENH_API rtxenh_status rtxenh_hdr_query(rtxenh_session* session, int32_t* out_available,
+                                          uint32_t* out_min_driver_major, uint32_t* out_min_driver_minor);
+
+/* One converter for frames of a fixed size; width and height must be even. */
+RTXENH_API rtxenh_status rtxenh_hdr_create(rtxenh_session* session, uint32_t width, uint32_t height,
+                                           rtxenh_hdr** out_hdr);
+
+/* Colour interpretation of the NV12 input. Default: BT.709, limited range. */
+RTXENH_API rtxenh_status rtxenh_hdr_set_colorspace(rtxenh_hdr* hdr, int32_t matrix, int32_t full_range);
+
+/* contrast and saturation: 0..200 (100 = neutral). middle_gray: 10..100 (default 50). max_luminance: 400..2000 nits,
+   the peak of the display the result is made for (default 1000). They apply from the next frame. */
+RTXENH_API rtxenh_status rtxenh_hdr_set_settings(rtxenh_hdr* hdr, uint32_t contrast, uint32_t saturation,
+                                                 uint32_t middle_gray, uint32_t max_luminance);
+
+/* in_frame: NV12, CPU memory, SDR. out_frame: P010, CPU memory, same size: HDR10, that is PQ (SMPTE ST 2084) with
+   BT.2020 primaries, BT.2020 non-constant-luminance matrix, limited range. */
+RTXENH_API rtxenh_status rtxenh_hdr_process(rtxenh_hdr* hdr, const rtxenh_frame* in_frame, rtxenh_frame* out_frame);
+RTXENH_API void          rtxenh_hdr_destroy(rtxenh_hdr* hdr);
 
 #ifdef __cplusplus
 }

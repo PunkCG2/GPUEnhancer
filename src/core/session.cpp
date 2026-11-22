@@ -24,6 +24,7 @@ using rtxenh_core::to_utf8;
 namespace {
 
 constexpr wchar_t kVsrDllName[] = L"nvngx_vsr.dll";
+constexpr wchar_t kHdrDllName[] = L"nvngx_truehdr.dll";
 constexpr unsigned long long kNgxApplicationId = 0;  // APP_ID in the NGX samples
 constexpr uint32_t kNvidiaVendorId = 0x10DE;
 constexpr uint32_t kKnownSessionFlags = RTXENH_SESSION_NO_VSR;
@@ -294,6 +295,24 @@ RTXENH_API rtxenh_status rtxenh_session_create_ex(const wchar_t* nvidia_dll_dir,
                     }
                     if (NVSDK_NGX_SUCCEED(s->ngx_params->Get(NVSDK_NGX_Parameter_VSR_MinDriverVersionMinor, &min_minor))) {
                         s->vsr_min_driver_minor = min_minor;
+                    }
+
+                    // TrueHDR is a second NGX feature with its own library. Without the file it is not offered,
+                    // whatever the driver says.
+                    std::error_code hdr_ec;
+                    if (fs::is_regular_file(fs::path(dir) / kHdrDllName, hdr_ec)) {
+                        int hdr_available = 0;
+                        if (NVSDK_NGX_SUCCEED(s->ngx_params->Get(NVSDK_NGX_Parameter_TrueHDR_Available, &hdr_available))) {
+                            s->hdr_available = hdr_available != 0;
+                        }
+                    }
+                    unsigned int hdr_major = 0;
+                    unsigned int hdr_minor = 0;
+                    if (NVSDK_NGX_SUCCEED(s->ngx_params->Get(NVSDK_NGX_Parameter_TrueHDR_MinDriverVersionMajor, &hdr_major))) {
+                        s->hdr_min_driver_major = hdr_major;
+                    }
+                    if (NVSDK_NGX_SUCCEED(s->ngx_params->Get(NVSDK_NGX_Parameter_TrueHDR_MinDriverVersionMinor, &hdr_minor))) {
+                        s->hdr_min_driver_minor = hdr_minor;
                     }
                 }
             }

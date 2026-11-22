@@ -18,6 +18,26 @@ struct NV12Colour {
     bool full_range = false;  // false: limited (studio) range
 };
 
+// Building blocks of a colour conversion with the video processor, shared by ColorConverter and the HDR converter.
+
+// YCbCr colour space of an NV12 buffer for the given matrix and range.
+DXGI_COLOR_SPACE_TYPE ycbcr_space(NV12Colour c);
+
+// Enumerator and processor for one conversion; input and output sizes are equal (pure colour conversion).
+rtxenh_status make_processor(ID3D11VideoDevice* vdev, uint32_t w, uint32_t h,
+                             ID3D11VideoProcessorEnumerator** out_enum, ID3D11VideoProcessor** out_proc);
+
+// True when the enumerator's processor takes `format` as input or gives it as output (D3D11_VIDEO_PROCESSOR_FORMAT_SUPPORT_*).
+bool format_supported(ID3D11VideoProcessorEnumerator* e, DXGI_FORMAT format, UINT capability);
+
+// One blit: stream 0 from `in` to `out`, no scaling.
+rtxenh_status blt(ID3D11VideoContext1* vctx, ID3D11VideoProcessor* proc,
+                  ID3D11VideoProcessorInputView* in, ID3D11VideoProcessorOutputView* out);
+
+// Colour spaces of the stream (input) and of the output of a processor.
+void set_colour(ID3D11VideoContext1* vctx, ID3D11VideoProcessor* proc,
+                DXGI_COLOR_SPACE_TYPE stream_space, DXGI_COLOR_SPACE_TYPE output_space);
+
 // NV12 <-> RGBA8 conversion at fixed sizes, with two video processors:
 //   NV12 -> RGBA at the input size, writing into the caller's RGBA input texture;
 //   RGBA -> NV12 at the output size, reading the caller's RGBA output texture.

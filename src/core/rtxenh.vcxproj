@@ -69,10 +69,11 @@
       <SubSystem>Windows</SubSystem>
       <GenerateDebugInformation>true</GenerateDebugInformation>
       <AdditionalLibraryDirectories>$(ProjectDir)..\..\third_party\rtx_video_sdk\lib\Windows\x64;%(AdditionalLibraryDirectories)</AdditionalLibraryDirectories>
-      <AdditionalDependencies>nvsdk_ngx_s_dbg.lib;d3d11.lib;dxgi.lib;%(AdditionalDependencies)</AdditionalDependencies>
+      <AdditionalDependencies>nvsdk_ngx_s_dbg.lib;d3d11.lib;dxgi.lib;d3dcompiler.lib;%(AdditionalDependencies)</AdditionalDependencies>
     </Link>
     <PostBuildEvent>
       <Command>copy /Y "$(ProjectDir)..\..\third_party\rtx_video_sdk\bin\Windows\x64\rel\nvngx_vsr.dll" "$(OutDir)nvngx_vsr.dll"
+copy /Y "$(ProjectDir)..\..\third_party\rtx_video_sdk\bin\Windows\x64\rel\nvngx_truehdr.dll" "$(OutDir)nvngx_truehdr.dll"
 copy /Y "$(ProjectDir)..\..\third_party\optical_flow_sdk\NvOFFRUC\NvOFFRUCSample\bin\win64\NvOFFRUC.dll" "$(OutDir)NvOFFRUC.dll"
 copy /Y "$(ProjectDir)..\..\third_party\optical_flow_sdk\NvOFFRUC\NvOFFRUCSample\bin\win64\cudart64_110.dll" "$(OutDir)cudart64_110.dll"</Command>
     </PostBuildEvent>
@@ -102,10 +103,11 @@ copy /Y "$(ProjectDir)..\..\third_party\optical_flow_sdk\NvOFFRUC\NvOFFRUCSample
       <OptimizeReferences>true</OptimizeReferences>
       <LinkTimeCodeGeneration>UseLinkTimeCodeGeneration</LinkTimeCodeGeneration>
       <AdditionalLibraryDirectories>$(ProjectDir)..\..\third_party\rtx_video_sdk\lib\Windows\x64;%(AdditionalLibraryDirectories)</AdditionalLibraryDirectories>
-      <AdditionalDependencies>nvsdk_ngx_s.lib;d3d11.lib;dxgi.lib;%(AdditionalDependencies)</AdditionalDependencies>
+      <AdditionalDependencies>nvsdk_ngx_s.lib;d3d11.lib;dxgi.lib;d3dcompiler.lib;%(AdditionalDependencies)</AdditionalDependencies>
     </Link>
     <PostBuildEvent>
       <Command>copy /Y "$(ProjectDir)..\..\third_party\rtx_video_sdk\bin\Windows\x64\rel\nvngx_vsr.dll" "$(OutDir)nvngx_vsr.dll"
+copy /Y "$(ProjectDir)..\..\third_party\rtx_video_sdk\bin\Windows\x64\rel\nvngx_truehdr.dll" "$(OutDir)nvngx_truehdr.dll"
 copy /Y "$(ProjectDir)..\..\third_party\optical_flow_sdk\NvOFFRUC\NvOFFRUCSample\bin\win64\NvOFFRUC.dll" "$(OutDir)NvOFFRUC.dll"
 copy /Y "$(ProjectDir)..\..\third_party\optical_flow_sdk\NvOFFRUC\NvOFFRUCSample\bin\win64\cudart64_110.dll" "$(OutDir)cudart64_110.dll"</Command>
     </PostBuildEvent>
@@ -119,6 +121,7 @@ copy /Y "$(ProjectDir)..\..\third_party\optical_flow_sdk\NvOFFRUC\NvOFFRUCSample
     <ClCompile Include="fruc.cpp" />
     <ClCompile Include="session.cpp" />
     <ClCompile Include="vsr.cpp" />
+    <ClCompile Include="hdr.cpp" />
   </ItemGroup>
   <ItemGroup>
     <ClInclude Include="..\..\include\rtxenh.h" />
