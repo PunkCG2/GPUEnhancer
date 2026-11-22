@@ -15,17 +15,27 @@ public sealed record CliOptions(string Command, string? Input, string? Output, S
     int EncodeQuality = 80, AudioMode Audio = AudioMode.Original, int AudioBitrateKbps = 192,   // video
     bool Lossless = false,                                                                  // image, WebP only
     int MixIntensity = 50,                                                                  // mixed only: 10..90 in steps of 10
-    HdrSettings? Hdr = null)                                                                // video: null = SDR output, else HDR10
+    HdrSettings? Hdr = null,                                                                // video: null = SDR output, else HDR10
+    CropRect? Crop = null,                                                                  // video: null = no crop
+    IReadOnlyList<SlowSection>? Slow = null,                                                // video: null or empty = no slow section
+    int Volume = 100,                                                                       // video: percent, 100 = unchanged
+    SlowAudio SlowAudio = SlowAudio.Silence)                                                // video: audio of the slow sections
 {
     private static readonly double[] AllowedScales = [1, 1.5, 2, 3, 4];
     private static readonly int[] AllowedFps = [60, 120];
+    private const int MaxSlowSections = 3;
+
+    // True when the job changes the video in some way besides scale, frame rate or HDR (trim, crop, slow, volume).
+    public bool HasEdits => Crop is not null || Slow is { Count: > 0 } || Volume != 100
+        || Start is not null || Duration is not null;
 
     // Options shared by 'image' and 'video'.
     private static readonly string[] SharedOptions = ["-o", "--scale", "--size", "--quality", "--overwrite", "--method", "--intensity"];
     private static readonly string[] ImageOnlyOptions = ["--format", "--compression", "--lossless"];
     private static readonly string[] VideoOnlyOptions =
         ["--codec", "--start", "--duration", "--fps", "--order", "--no-upscale", "--encode-quality", "--audio", "--audio-bitrate",
-         "--hdr", "--hdr-contrast", "--hdr-saturation", "--hdr-middle-gray", "--hdr-max-nits"];
+         "--hdr", "--hdr-contrast", "--hdr-saturation", "--hdr-middle-gray", "--hdr-max-nits",
+         "--crop", "--slow", "--slow-audio", "--volume"];
     // The four HDR settings: each one needs '--hdr'.
     private static readonly string[] HdrSettingOptions =
         ["--hdr-contrast", "--hdr-saturation", "--hdr-middle-gray", "--hdr-max-nits"];
@@ -66,16 +76,17 @@ public sealed record CliOptions(string Command, string? Input, string? Output, S
 
     // Default video output name: always MP4, same label rules as the images. rate is the output frame rate
     // when frames are interpolated (label "60fps", "59.94fps"); scale is null with --no-upscale.
-    // With hdr the name ends in "_hdr", after the scale and the rate labels.
+    // With hdr the name ends in "_hdr", after the scale and the rate labels. An edit-only job (trim, crop, slow,
+    // volume, no scale and no rate) is named "_edit", so it does not need a scale to get a name.
     public static string DefaultVideoOutputPath(string input, int outWidth, int outHeight, ScaleRequest? scale,
-        (int Num, int Den)? rate = null, bool hdr = false)
+        (int Num, int Den)? rate = null, bool hdr = false, bool edited = false)
     {
         ArgumentNullException.ThrowIfNull(input);
-        return WithLabel(input, outWidth, outHeight, scale, "mp4", rate, hdr);
+        return WithLabel(input, outWidth, outHeight, scale, "mp4", rate, hdr, edited);
     }
 
     private static string WithLabel(string input, int outWidth, int outHeight, ScaleRequest? scale, string extension,
-        (int Num, int Den)? rate = null, bool hdr = false)
+        (int Num, int Den)? rate = null, bool hdr = false, bool edited = false)
     {
         var parts = new List<string>();
         if (scale is not null)
@@ -93,6 +104,7 @@ public sealed record CliOptions(string Command, string? Input, string? Output, S
             parts.Add(fps.ToString("0.##", CultureInfo.InvariantCulture) + "fps");
         }
         if (hdr) parts.Add("hdr");
+        if (edited && parts.Count == 0) parts.Add("edit");
         if (parts.Count == 0)
             throw new UsageException("Nada que hacer: indique una escala o unos fotogramas por segundo.");
 
@@ -154,6 +166,10 @@ public sealed record CliOptions(string Command, string? Input, string? Output, S
         int hdrSaturation = 100;
         int hdrMiddleGray = 50;
         int hdrMaxNits = 1000;
+        CropRect? crop = null;
+        var slow = new List<SlowSection>();
+        int volume = 100;
+        SlowAudio slowAudio = SlowAudio.Silence;
 
         var seen = new HashSet<string>(StringComparer.Ordinal);
 
@@ -175,7 +191,8 @@ public sealed record CliOptions(string Command, string? Input, string? Output, S
                 throw new UsageException($"Opción desconocida: '{arg}'.");
             }
 
-            if (!seen.Add(arg))
+            // '--slow' repeats (up to MaxSlowSections); every other option appears once.
+            if (!seen.Add(arg) && arg != "--slow")
                 throw new UsageException($"La opción '{arg}' aparece más de una vez.");
 
             switch (arg)
@@ -260,6 +277,20 @@ public sealed record CliOptions(string Command, string? Input, string? Output, S
                     hdrMaxNits = ParseRange(NextValue(args, ref i, arg), 400, 2000,
                         "La opción '--hdr-max-nits' debe estar entre 400 y 2000.");
                     break;
+                case "--crop":
+                    crop = ParseCrop(NextValue(args, ref i, arg));
+                    break;
+                case "--slow":
+                    if (slow.Count == MaxSlowSections)
+                        throw new UsageException($"La opción '--slow' admite como máximo {MaxSlowSections} veces.");
+                    slow.Add(ParseSlow(NextValue(args, ref i, arg)));
+                    break;
+                case "--slow-audio":
+                    slowAudio = ParseSlowAudio(NextValue(args, ref i, arg));
+                    break;
+                case "--volume":
+                    volume = ParseVolume(NextValue(args, ref i, arg));
+                    break;
             }
         }
 
@@ -278,8 +309,11 @@ public sealed record CliOptions(string Command, string? Input, string? Output, S
 
         if (noUpscale)
         {
-            // HDR alone is a job: without a frame rate, --no-upscale is valid with '--hdr'.
-            if (fps is null && !hdrOn)
+            // HDR alone is a job, and so is a trim, crop, slow section or volume change: without a frame rate,
+            // --no-upscale is valid with any of them.
+            bool edits = crop is not null || slow.Count > 0 || seen.Contains("--volume")
+                || seen.Contains("--start") || seen.Contains("--duration");
+            if (fps is null && !hdrOn && !edits)
                 throw new UsageException("La opción '--no-upscale' necesita '--fps'.");
             if (seen.Contains("--scale") || seen.Contains("--size") || seen.Contains("--quality"))
                 throw new UsageException("La opción '--no-upscale' no se combina con '--scale', '--size' ni '--quality'.");
@@ -302,7 +336,56 @@ public sealed record CliOptions(string Command, string? Input, string? Output, S
         HdrSettings? hdr = hdrOn ? new HdrSettings(hdrContrast, hdrSaturation, hdrMiddleGray, hdrMaxNits) : null;
         return new CliOptions(command, input, output, effectiveScale,
             quality, format, compression, overwrite, codec, start, duration, fps, order, noUpscale, method,
-            encodeQuality, audio, audioBitrate, lossless, mixIntensity, hdr);
+            encodeQuality, audio, audioBitrate, lossless, mixIntensity, hdr,
+            crop, slow.Count > 0 ? slow : null, volume, slowAudio);
+    }
+
+    // x,y,w,h: four integers. The engine checks the ranges.
+    private static CropRect ParseCrop(string text)
+    {
+        string[] parts = text.Split(',');
+        if (parts.Length != 4
+            || !int.TryParse(parts[0], NumberStyles.Integer, CultureInfo.InvariantCulture, out int x)
+            || !int.TryParse(parts[1], NumberStyles.Integer, CultureInfo.InvariantCulture, out int y)
+            || !int.TryParse(parts[2], NumberStyles.Integer, CultureInfo.InvariantCulture, out int width)
+            || !int.TryParse(parts[3], NumberStyles.Integer, CultureInfo.InvariantCulture, out int height))
+            throw new UsageException("El recorte debe tener la forma x,y,ancho,alto, con cuatro números enteros.");
+        return new CropRect(x, y, width, height);
+    }
+
+    // start-end:factor, seconds with a dot, factor 2 or 4. The engine checks the rest.
+    private static SlowSection ParseSlow(string text)
+    {
+        const string message = "La opción '--slow' debe tener la forma inicio-fin:factor, por ejemplo 3.5-5:4, con factor 2 o 4.";
+        string[] halves = text.Split(':');
+        if (halves.Length != 2)
+            throw new UsageException(message);
+        string[] bounds = halves[0].Split('-');
+        if (bounds.Length != 2
+            || !int.TryParse(halves[1], NumberStyles.None, CultureInfo.InvariantCulture, out int factor)
+            || factor is not (2 or 4))
+            throw new UsageException(message);
+
+        TimeSpan start = ParseSeconds(bounds[0], allowZero: true, message);
+        TimeSpan end = ParseSeconds(bounds[1], allowZero: true, message);
+        if (end <= start)
+            throw new UsageException(message);
+        return new SlowSection(start, end, factor);
+    }
+
+    private static SlowAudio ParseSlowAudio(string text) => text.ToLowerInvariant() switch
+    {
+        "silence" => SlowAudio.Silence,
+        "stretch" => SlowAudio.Stretch,
+        _ => throw new UsageException("La opción '--slow-audio' debe ser silence o stretch."),
+    };
+
+    // Whole number of percent. The engine checks the range (0 to 200, steps of 10).
+    private static int ParseVolume(string text)
+    {
+        if (!int.TryParse(text, NumberStyles.Integer, CultureInfo.InvariantCulture, out int value))
+            throw new UsageException("La opción '--volume' debe ser un número entero de por ciento.");
+        return value;
     }
 
     // 10, 20, ..., 90: the share of the generative result in the mixed method.

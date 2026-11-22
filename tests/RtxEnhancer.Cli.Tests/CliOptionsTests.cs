@@ -597,4 +597,139 @@ public class CliOptionsTests
         Assert.Equal(@"C:\x\clip_hdr.mp4",
             CliOptions.DefaultVideoOutputPath(@"C:\x\clip.mp4", 1280, 720, null, hdr: true));
     }
+
+    [Fact]
+    public void Crop_needs_four_ints()
+    {
+        CliOptions o = CliOptions.Parse(new[] { "video", "a.mp4", "--crop", "10,20,640,360" });
+
+        Assert.Equal(new CropRect(10, 20, 640, 360), o.Crop);
+    }
+
+    public static TheoryData<string[]> BadCropArgs => new()
+    {
+        new[] { "video", "a.mp4", "--crop", "10,20,640" },
+        new[] { "video", "a.mp4", "--crop", "10,20,640,360,1" },
+        new[] { "video", "a.mp4", "--crop", "10,20,abc,360" },
+        new[] { "video", "a.mp4", "--crop", "10.5,20,640,360" },
+        new[] { "video", "a.mp4", "--crop", "" },
+    };
+
+    [Theory]
+    [MemberData(nameof(BadCropArgs))]
+    public void Crop_bad_values_are_usage_errors(string[] args)
+    {
+        Assert.Throws<UsageException>(() => CliOptions.Parse(args));
+    }
+
+    [Fact]
+    public void Slow_parses_three()
+    {
+        CliOptions o = CliOptions.Parse(new[]
+        {
+            "video", "a.mp4", "--slow", "3.5-5:4", "--slow", "10-12:2", "--slow", "20-21.5:2",
+        });
+
+        Assert.NotNull(o.Slow);
+        Assert.Equal(3, o.Slow.Count);
+        Assert.Equal(new SlowSection(TimeSpan.FromSeconds(3.5), TimeSpan.FromSeconds(5), 4), o.Slow[0]);
+        Assert.Equal(new SlowSection(TimeSpan.FromSeconds(10), TimeSpan.FromSeconds(12), 2), o.Slow[1]);
+        Assert.Equal(new SlowSection(TimeSpan.FromSeconds(20), TimeSpan.FromSeconds(21.5), 2), o.Slow[2]);
+    }
+
+    [Fact]
+    public void Slow_fourth_is_error()
+    {
+        UsageException ex = Assert.Throws<UsageException>(() => CliOptions.Parse(new[]
+        {
+            "video", "a.mp4", "--slow", "1-2:2", "--slow", "3-4:2", "--slow", "5-6:2", "--slow", "7-8:2",
+        }));
+        Assert.Contains("'--slow'", ex.Message, StringComparison.Ordinal);
+    }
+
+    public static TheoryData<string[]> BadSlowArgs => new()
+    {
+        new[] { "video", "a.mp4", "--slow", "3.5-5:3" },
+        new[] { "video", "a.mp4", "--slow", "3.5-5:1" },
+        new[] { "video", "a.mp4", "--slow", "3.5-5" },
+        new[] { "video", "a.mp4", "--slow", "5-3.5:2" },
+        new[] { "video", "a.mp4", "--slow", "5-5:2" },
+        new[] { "video", "a.mp4", "--slow", "-1-5:2" },
+        new[] { "video", "a.mp4", "--slow", "3.5-5:abc" },
+    };
+
+    [Theory]
+    [MemberData(nameof(BadSlowArgs))]
+    public void Slow_bad_values_are_usage_errors(string[] args)
+    {
+        Assert.Throws<UsageException>(() => CliOptions.Parse(args));
+    }
+
+    [Theory]
+    [InlineData("silence", SlowAudio.Silence)]
+    [InlineData("stretch", SlowAudio.Stretch)]
+    public void Slow_audio_values(string value, SlowAudio expected)
+    {
+        CliOptions o = CliOptions.Parse(new[] { "video", "a.mp4", "--slow-audio", value });
+
+        Assert.Equal(expected, o.SlowAudio);
+    }
+
+    [Fact]
+    public void Slow_audio_defaults_to_silence_and_rejects_other_values()
+    {
+        CliOptions o = CliOptions.Parse(new[] { "video", "a.mp4" });
+
+        Assert.Equal(SlowAudio.Silence, o.SlowAudio);
+        Assert.Throws<UsageException>(() => CliOptions.Parse(new[] { "video", "a.mp4", "--slow-audio", "mute" }));
+    }
+
+    [Fact]
+    public void Volume_parses()
+    {
+        CliOptions o = CliOptions.Parse(new[] { "video", "a.mp4", "--volume", "150" });
+        CliOptions none = CliOptions.Parse(new[] { "video", "a.mp4" });
+
+        Assert.Equal(150, o.Volume);
+        Assert.Equal(100, none.Volume);
+        Assert.Throws<UsageException>(() => CliOptions.Parse(new[] { "video", "a.mp4", "--volume", "loud" }));
+    }
+
+    public static TheoryData<string[]> EditOptionsInImage => new()
+    {
+        new[] { "image", "a.png", "--crop", "0,0,10,10" },
+        new[] { "image", "a.png", "--slow", "1-2:2" },
+        new[] { "image", "a.png", "--slow-audio", "stretch" },
+        new[] { "image", "a.png", "--volume", "50" },
+    };
+
+    [Theory]
+    [MemberData(nameof(EditOptionsInImage))]
+    public void Edit_options_are_video_only(string[] args)
+    {
+        UsageException ex = Assert.Throws<UsageException>(() => CliOptions.Parse(args));
+        Assert.Contains("'video'", ex.Message, StringComparison.Ordinal);
+    }
+
+    [Theory]
+    [InlineData("--crop", "0,0,640,360")]
+    [InlineData("--volume", "50")]
+    [InlineData("--start", "1")]
+    public void No_upscale_with_an_edit_needs_no_fps(string flag, string value)
+    {
+        CliOptions o = CliOptions.Parse(new[] { "video", "a.mp4", "--no-upscale", flag, value });
+
+        Assert.Null(o.Scale);
+        Assert.True(o.NoUpscale);
+        Assert.Null(o.Fps);
+    }
+
+    [Fact]
+    public void Edit_only_default_name_uses_edit_label()
+    {
+        Assert.Equal(@"C:\x\clip_edit.mp4",
+            CliOptions.DefaultVideoOutputPath(@"C:\x\clip.mp4", 640, 360, null, edited: true));
+        Assert.Equal(@"C:\x\clip_2x.mp4",
+            CliOptions.DefaultVideoOutputPath(@"C:\x\clip.mp4", 1280, 720, new ScaleRequest.Factor(2), edited: true));
+    }
 }

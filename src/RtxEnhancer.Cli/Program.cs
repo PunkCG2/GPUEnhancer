@@ -26,6 +26,8 @@ internal static class Program
                        [--method vsr|generative|mixed] [--intensity 10-90] [--encode-quality 10-100] [--audio original|aac|none]
                        [--audio-bitrate 96|128|160|192|256|320]
                        [--hdr [--hdr-contrast 0-200] [--hdr-saturation 0-200] [--hdr-middle-gray 10-100] [--hdr-max-nits 400-2000]]
+                       [--crop <x,y,ancho,alto>] [--slow <inicio-fin>:2|4 (hasta 3 veces, segundos con punto)]
+                       [--slow-audio silence|stretch] [--volume 0-200]
           rtxenh probe <entrada>
 
         Valores por defecto: image --scale 2, --quality 4, --format same, --compression 92, --method vsr;
@@ -34,7 +36,8 @@ internal static class Program
                            --intensity 50 (solo con --method mixed; 10, 20, ..., 90),
                            --encode-quality 80, --audio original, --audio-bitrate 192 (solo con --audio aac),
                            --hdr-contrast 100, --hdr-saturation 100, --hdr-middle-gray 50, --hdr-max-nits 1000
-                           (solo con --hdr; HDR necesita --codec hevc o av1).
+                           (solo con --hdr; HDR necesita --codec hevc o av1),
+                           --slow-audio silence, --volume 100 (porcentaje, pasos de 10).
         """;
 
     private static int Main(string[] args)
@@ -189,7 +192,8 @@ internal static class Program
         var job = new VideoJob(input, output, options.Scale, options.Quality, options.Codec,
             options.Start, options.Duration, options.Overwrite, options.Fps, options.Order, worker,
             Method: options.Method, EncodeQuality: options.EncodeQuality, Audio: options.Audio,
-            AudioBitrateKbps: options.AudioBitrateKbps, MixIntensity: options.MixIntensity, Hdr: options.Hdr);
+            AudioBitrateKbps: options.AudioBitrateKbps, MixIntensity: options.MixIntensity, Hdr: options.Hdr,
+            Crop: options.Crop, Slow: options.Slow, Volume: options.Volume, SlowAudio: options.SlowAudio);
         using var progress = new VideoProgressWriter();
         VideoResult result = new FfmpegPipePipeline(core).Run(job, progress, cancel);
         progress.Finish();
@@ -236,7 +240,8 @@ internal static class Program
             FrameSchedule schedule = FrameSchedule.Create(info.FpsNum, info.FpsDen, fps);
             rate = (schedule.OutNum, schedule.OutDen);
         }
-        return CliOptions.DefaultVideoOutputPath(input, width, height, options.Scale, rate, hdr: options.Hdr is not null);
+        return CliOptions.DefaultVideoOutputPath(input, width, height, options.Scale, rate,
+            hdr: options.Hdr is not null, edited: options.HasEdits);
     }
 
     private static int RunProbe(CliOptions options, CancellationToken cancel)
