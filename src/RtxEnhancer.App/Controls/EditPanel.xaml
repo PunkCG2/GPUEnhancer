@@ -1,0 +1,9 @@
+<UserControl x:Class="RtxEnhancer.App.Controls.EditPanel"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:loc="clr-namespace:RtxEnhancer.App.Localization">
+    <!-- The Edit tab: the editor is not built yet, so the tab only says so. -->
+    <TextBlock Text="{Binding Path=[Edit_Empty], Mode=OneWay, Source={x:Static loc:Loc.Source}}"
+               Style="{StaticResource Secondary}" HorizontalAlignment="Center" VerticalAlignment="Center"
+               TextAlignment="Center" FontSize="16"/>
+</UserControl>

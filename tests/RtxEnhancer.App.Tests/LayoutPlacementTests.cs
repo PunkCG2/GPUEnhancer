@@ -177,11 +177,11 @@ public sealed class LayoutPlacementTests
 
     // ---------- helpers ----------
 
-    private static MainWindow Open(double width, double height, LayoutMode expected) =>
+    internal static MainWindow Open(double width, double height, LayoutMode expected) =>
         Open(new QueueViewModel(new FakeEnhancerService(), new FakeOutputPlanner(), new FakeSettingsStore(),
             new FakeShell(), TimeSpan.FromMilliseconds(10)), width, height, expected);
 
-    private static MainWindow Open(QueueViewModel queue, double width, double height, LayoutMode expected)
+    internal static MainWindow Open(QueueViewModel queue, double width, double height, LayoutMode expected)
     {
         var window = new MainWindow(queue, (path, time) => Task.FromResult(path));
         window.WindowStartupLocation = WindowStartupLocation.Manual;
@@ -195,7 +195,7 @@ public sealed class LayoutPlacementTests
         return window;
     }
 
-    private static void Resize(MainWindow window, double width, double height, LayoutMode expected)
+    internal static void Resize(MainWindow window, double width, double height, LayoutMode expected)
     {
         window.Width = width;
         window.Height = height;
@@ -203,11 +203,11 @@ public sealed class LayoutPlacementTests
         PumpUntil(() => window.Layout == expected, expected.ToString());
     }
 
-    private static T Panel<T>(MainWindow window) where T : UIElement =>
+    internal static T Panel<T>(MainWindow window) where T : UIElement =>
         window.Board.Children.OfType<T>().Single();
 
     // Runs the message loop until the condition holds, with a time limit.
-    private static void PumpUntil(Func<bool> condition, string what)
+    internal static void PumpUntil(Func<bool> condition, string what)
     {
         DateTime deadline = DateTime.UtcNow.AddSeconds(5);
         while (!condition())

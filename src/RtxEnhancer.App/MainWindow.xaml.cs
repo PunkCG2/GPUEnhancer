@@ -6,6 +6,9 @@ using RtxEnhancer.App.Localization;
 using RtxEnhancer.App.Logic;
 using RtxEnhancer.App.ViewModels;
 
+// The drop rule (AcceptsFiles, DropFiles) is internal so that the tests can drive it without a real drag.
+[assembly: System.Runtime.CompilerServices.InternalsVisibleTo("RtxEnhancer.App.Tests")]
+
 namespace RtxEnhancer.App;
 
 // Code-behind only for what the view model cannot do: drag and drop, closing, and the layout. The layout chooses one
@@ -27,12 +30,15 @@ public partial class MainWindow : Window
     private LayoutMode _placed;
     private bool _disposing;
     private bool _closed;
+    private AppTab _tab = AppTab.Enhance;
 
     public MainWindow(QueueViewModel queue, Func<string, TimeSpan, Task<string>> frameProvider)
     {
         // The bindings of {loc:T} read the localizer of the queue: it is set before the XAML is loaded.
         Loc.Use(queue.Localizer);
         InitializeComponent();
+        // Enhance is the first tab. Checking it is a no-op for the handler: the tab is already Enhance.
+        Tab_Enhance.IsChecked = true;
         // The window title is bound in code: a markup extension cannot give a Binding to Window.Title.
         SetBinding(TitleProperty, new System.Windows.Data.Binding("[Header_AppName]")
         {
@@ -48,6 +54,20 @@ public partial class MainWindow : Window
 
     // The layout in effect (the one the panels are placed for).
     public LayoutMode Layout => _placed;
+
+    // The tab in effect. Setting it places the panels again: Edit collapses the four blocks and the queue buttons and
+    // puts the empty editor under the header; Enhance brings them back as they were.
+    public AppTab SelectedTab
+    {
+        get => _tab;
+        set
+        {
+            _tab = value;
+            Tab_Enhance.IsChecked = value == AppTab.Enhance;
+            Tab_Edit.IsChecked = value == AppTab.Edit;
+            Place(_placed);
+        }
+    }
 
     // The grid the panels live in. Read-only: the placement is done by this window only.
     public Grid Board => RootGrid;
@@ -113,7 +133,31 @@ public partial class MainWindow : Window
         QueuePanel.Mode = mode;
         SettingsPanel.Mode = mode;
         FooterPanel.Mode = mode;
+
+        // Collapsed, never removed: the same controls come back in Enhance with their state. The editor takes the
+        // rows and columns under the header, whatever the layout, so it is placed the same way in both tabs.
+        bool edit = _tab == AppTab.Edit;
+        Visibility enhanceVisibility = edit ? Visibility.Collapsed : Visibility.Visible;
+        QueueButtons.Visibility = enhanceVisibility;
+        QueuePanel.Visibility = enhanceVisibility;
+        PreviewPanel.Visibility = enhanceVisibility;
+        SettingsPanel.Visibility = enhanceVisibility;
+        FooterPanel.Visibility = enhanceVisibility;
+        PlaceElement(EditPanel, 1, 0, columnSpan: RootGrid.ColumnDefinitions.Count);
+        Grid.SetRowSpan(EditPanel, RootGrid.RowDefinitions.Count - 1);
+        EditPanel.Visibility = edit ? Visibility.Visible : Visibility.Collapsed;
+
         UpdateSettingsHeight();
+    }
+
+    // A tab is chosen by its radio button; the tab itself is set through SelectedTab.
+    private void Tab_Checked(object sender, RoutedEventArgs e)
+    {
+        AppTab tab = ReferenceEquals(sender, Tab_Edit) ? AppTab.Edit : AppTab.Enhance;
+        if (tab != _tab)
+        {
+            SelectedTab = tab;
+        }
     }
 
     // Portrait only: the settings take the height left by the header, the queue, the minimum preview and the footer,
@@ -158,22 +202,34 @@ public partial class MainWindow : Window
 
     // ---------- Drag and drop: files and folders, anywhere in the window ----------
 
+    // The queue takes files only in Enhance, and not while the download panel covers the window.
+    internal bool AcceptsFiles => _tab == AppTab.Enhance && _queue.ContentEnabled;
+
     private void Window_DragOver(object sender, DragEventArgs e)
     {
-        // While the download panel is shown, the queue takes no files.
-        e.Effects = HasFiles(e) && _queue.ContentEnabled ? DragDropEffects.Copy : DragDropEffects.None;
+        e.Effects = HasFiles(e) && AcceptsFiles ? DragDropEffects.Copy : DragDropEffects.None;
         e.Handled = true;
     }
 
     private void Window_Drop(object sender, DragEventArgs e)
     {
-        if (!HasFiles(e) || !_queue.ContentEnabled)
+        if (!HasFiles(e) || !AcceptsFiles)
         {
             return;
         }
-        string[] paths = (string[])e.Data.GetData(DataFormats.FileDrop)!;
-        _ = _queue.AddAsync(paths);
+        DropFiles((string[])e.Data.GetData(DataFormats.FileDrop)!);
         e.Handled = true;
+    }
+
+    // Adds the dropped paths to the queue. The same rule as the drag handlers applies here, so nothing gets in
+    // through a path that skips them.
+    internal void DropFiles(string[] paths)
+    {
+        if (!AcceptsFiles)
+        {
+            return;
+        }
+        _ = _queue.AddAsync(paths);
     }
 
     private static bool HasFiles(DragEventArgs e) => e.Data.GetDataPresent(DataFormats.FileDrop);

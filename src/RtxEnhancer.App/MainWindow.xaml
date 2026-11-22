@@ -16,7 +16,38 @@
         <!-- Header: the queue buttons, the detected hardware, the language and a startup error. The window title
              already names the program, so there is no title here. -->
         <Grid x:Name="HeaderBar" Margin="0,0,0,6">
+            <Grid.Resources>
+                <!-- A tab: its text, with a line under it in the accent colour while it is the selected one. -->
+                <Style x:Key="TabRadio" TargetType="RadioButton">
+                    <Setter Property="Margin" Value="0,0,4,0"/>
+                    <Setter Property="Padding" Value="12,4"/>
+                    <Setter Property="VerticalAlignment" Value="Center"/>
+                    <Setter Property="Template">
+                        <Setter.Value>
+                            <ControlTemplate TargetType="RadioButton">
+                                <Border x:Name="Frame" Padding="{TemplateBinding Padding}" BorderThickness="0,0,0,2"
+                                        BorderBrush="Transparent" Background="Transparent" CornerRadius="4,4,0,0">
+                                    <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                                </Border>
+                                <ControlTemplate.Triggers>
+                                    <Trigger Property="IsMouseOver" Value="True">
+                                        <Setter TargetName="Frame" Property="Background" Value="{DynamicResource SubtleFillColorSecondaryBrush}"/>
+                                    </Trigger>
+                                    <Trigger Property="IsChecked" Value="True">
+                                        <Setter TargetName="Frame" Property="BorderBrush" Value="{DynamicResource AccentFillColorDefaultBrush}"/>
+                                        <Setter Property="FontWeight" Value="SemiBold"/>
+                                    </Trigger>
+                                    <Trigger Property="IsEnabled" Value="False">
+                                        <Setter Property="Opacity" Value="0.45"/>
+                                    </Trigger>
+                                </ControlTemplate.Triggers>
+                            </ControlTemplate>
+                        </Setter.Value>
+                    </Setter>
+                </Style>
+            </Grid.Resources>
             <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="Auto"/>
                 <ColumnDefinition Width="Auto"/>
                 <ColumnDefinition Width="*"/>
                 <ColumnDefinition Width="Auto"/>
@@ -25,8 +56,18 @@
                 <RowDefinition Height="Auto"/>
                 <RowDefinition Height="Auto"/>
             </Grid.RowDefinitions>
-            <!-- Queue buttons: an icon each; the name is the tooltip and the accessible name. -->
+            <!-- The two tabs: Enhance (the queue and its settings) and Edit (the editor, empty for now). The queue buttons
+                 are collapsed in Edit; the hardware, the language and a startup error stay in both. -->
             <StackPanel Grid.Column="0" Orientation="Horizontal" VerticalAlignment="Center">
+                <RadioButton x:Name="Tab_Enhance" GroupName="AppTab" Style="{StaticResource TabRadio}"
+                             Content="{Binding Path=[Tab_Enhance], Mode=OneWay, Source={x:Static loc:Loc.Source}}"
+                             Checked="Tab_Checked"/>
+                <RadioButton x:Name="Tab_Edit" GroupName="AppTab" Style="{StaticResource TabRadio}"
+                             Content="{Binding Path=[Tab_Edit], Mode=OneWay, Source={x:Static loc:Loc.Source}}"
+                             Checked="Tab_Checked"/>
+            </StackPanel>
+            <!-- Queue buttons: an icon each; the name is the tooltip and the accessible name. -->
+            <StackPanel x:Name="QueueButtons" Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center">
                 <Button Width="36" Height="32" Padding="0" Margin="0,0,6,0" Click="Add_Click"
                         ToolTip="{Binding Path=[Queue_AddTip], Mode=OneWay, Source={x:Static loc:Loc.Source}}" AutomationProperties.Name="{Binding Path=[Queue_Add], Mode=OneWay, Source={x:Static loc:Loc.Source}}">
                     <TextBlock Text="{x:Static controls:Glyphs.Add}" FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets" FontSize="16"/>
@@ -45,12 +86,12 @@
                 </Button>
             </StackPanel>
             <!-- The detected hardware takes the space left and is trimmed in a narrow window; the full text is its tooltip. -->
-            <TextBlock Grid.Column="1" VerticalAlignment="Center" HorizontalAlignment="Right" Text="{Binding GpuStatusText}"
+            <TextBlock Grid.Column="2" VerticalAlignment="Center" HorizontalAlignment="Right" Text="{Binding GpuStatusText}"
                        Style="{StaticResource Secondary}" Margin="16,0,12,0" TextTrimming="CharacterEllipsis" TextWrapping="NoWrap"
                        ToolTip="{Binding GpuStatusText}"/>
             <!-- Closed, the selector shows two letters (ES); the list shows the full names. A ComboBoxItem exists only
                  around the entries of the list, so its absence tells the template it is the closed box. -->
-            <ComboBox Grid.Column="2" ItemsSource="{Binding Languages}" SelectedItem="{Binding SelectedLanguage, Mode=TwoWay}"
+            <ComboBox Grid.Column="3" ItemsSource="{Binding Languages}" SelectedItem="{Binding SelectedLanguage, Mode=TwoWay}"
                       VerticalAlignment="Center" TextSearch.TextPath="NativeName"
                       ToolTip="{Binding SelectedLanguage.NativeName}"
                       AutomationProperties.Name="{Binding Path=[Header_LanguageName], Mode=OneWay, Source={x:Static loc:Loc.Source}}">
@@ -65,11 +106,11 @@
                     </DataTemplate>
                 </ComboBox.ItemTemplate>
             </ComboBox>
-            <TextBlock Grid.Row="1" Grid.ColumnSpan="3" HorizontalAlignment="Left" Margin="0,4,0,0" TextWrapping="Wrap"
+            <TextBlock Grid.Row="1" Grid.ColumnSpan="4" HorizontalAlignment="Left" Margin="0,4,0,0" TextWrapping="Wrap"
                        Text="{Binding StartupError}" Foreground="{DynamicResource SystemFillColorCriticalBrush}"
                        Visibility="{Binding StartupError, Converter={StaticResource TextToVisibility}}"/>
             <!-- ffmpeg missing and the panel closed: the download can be started from here again. -->
-            <Button Grid.Row="1" Grid.Column="2" HorizontalAlignment="Right" Margin="0,4,0,0" Padding="12,4"
+            <Button Grid.Row="1" Grid.Column="3" HorizontalAlignment="Right" Margin="0,4,0,0" Padding="12,4"
                     Command="{Binding DownloadFfmpegCommand}"
                     Content="{Binding Path=[Msg_DownloadButton], Mode=OneWay, Source={x:Static loc:Loc.Source}}"
                     Visibility="{Binding CanDownloadFfmpeg, Converter={StaticResource BoolToVisibility}}"/>
@@ -84,6 +125,9 @@
                                 IsEnabled="{Binding IsReady, FallbackValue=False}"/>
 
         <controls:FooterBar x:Name="FooterPanel"/>
+
+        <!-- The Edit tab: shown under the header only while the tab is Edit (MainWindow.Place). -->
+        <controls:EditPanel x:Name="EditPanel" Visibility="Collapsed"/>
     </Grid>
 
         <!-- The download panel covers the whole window (this grid is the window's content, the board is inside it).

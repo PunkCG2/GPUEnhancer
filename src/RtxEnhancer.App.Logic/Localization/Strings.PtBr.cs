@@ -10,6 +10,11 @@ internal static partial class Strings
         ["Header_FfmpegMissing"] = "ffmpeg não encontrado",
         ["Header_Starting"] = "Detectando a GPU…",
 
+        // Tabs
+        ["Tab_Enhance"] = "Melhorar",
+        ["Tab_Edit"] = "Editar",
+        ["Edit_Empty"] = "O editor ficará aqui.",
+
         // Queue
         ["Queue_Add"] = "Adicionar arquivos…",
         ["Queue_Remove"] = "Remover",
