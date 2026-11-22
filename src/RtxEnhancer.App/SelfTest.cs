@@ -10,6 +10,9 @@ namespace RtxEnhancer.App;
 //   RtxEnhancer.exe --selftest --out <carpeta> <entrada> [<entrada>...] [--fps 60|120] [--scale 1|1.5|2|3|4|none] [--method vsr|generative|mixed] [--intensity 10|20|...|90] [--hdr [--hdr-contrast 0-200] [--hdr-saturation 0-200] [--hdr-middle-gray 10-100] [--hdr-max-nits 400-2000]] [--lang es|en|pt-BR]
 // The options are set on the first row of each kind (image, video) and copied with "Aplicar a todos". The HDR options
 // are set on the video rows only.
+//   RtxEnhancer.exe --selftest --edit --out <carpeta> <video> [--lang es|en|pt-BR]
+// The Edit tab with one fixed edit (trim 2-6 s, slow section 3-4 s at 2x with CPU frames, crop 9:16, volume 50 %,
+// pitch-kept slow audio). The file goes to <carpeta>. Batch options are a usage error with --edit.
 // One line per file on stdout: "Listo: <salida>" or "Error: <archivo>: <motivo>" (in the language of --lang; Spanish by default).
 // Exit code 0 when every file is ready; 1 when any failed; 2 for a usage error.
 public static class SelfTest
@@ -25,11 +28,32 @@ public static class SelfTest
     private sealed record Options(string Out, IReadOnlyList<string> Inputs, int? Fps, string Scale, string Method,
         AppLanguage Language, int? Intensity, HdrChoice? Hdr);
 
+    // --edit: one video and the output folder only.
+    private sealed record EditOptions(string Out, string Input, AppLanguage Language);
+
     // createService is the seam of the tests: the real service is used when it is not given.
     public static async Task<int> RunAsync(IReadOnlyList<string> args, Func<Localizer, IEnhancerService>? createService = null)
     {
         // The language of the usage message is the one of --lang when it is valid, else Spanish.
         var usageLocalizer = new Localizer(LanguageArgument(args) ?? AppLanguage.Es);
+        if (args.Contains("--edit", StringComparer.Ordinal))
+        {
+            if (!TryParseEdit(args, out EditOptions? edit))
+            {
+                Console.Error.WriteLine(usageLocalizer["Msg_SelfUsage"]);
+                return ExitUsage;
+            }
+
+            try
+            {
+                return await RunEditAsync(edit!, createService).ConfigureAwait(false);
+            }
+            catch (Exception ex)
+            {
+                return Fail(usageLocalizer, ex.Message);
+            }
+        }
+
         if (!TryParse(args, out Options? options))
         {
             Console.Error.WriteLine(usageLocalizer["Msg_SelfUsage"]);
@@ -97,6 +121,120 @@ public static class SelfTest
             Console.WriteLine(message);
         }
         return allReady ? ExitOk : ExitFailure;
+    }
+
+    // Opens the video, makes the fixed edit and exports it to the output folder. Runs without a GPU gate of the queue.
+    private static async Task<int> RunEditAsync(EditOptions options, Func<Localizer, IEnhancerService>? createService)
+    {
+        var localizer = new Localizer(options.Language);
+        await using IEnhancerService service = createService?.Invoke(localizer) ?? new EnhancerService(localizer);
+
+        // Same startup as the batch, without a download: a missing ffmpeg is the reason it cannot run.
+        StartupInfo startup = await service.InitializeAsync(CancellationToken.None).ConfigureAwait(false);
+        if (startup.FfmpegMissing)
+        {
+            return Fail(localizer, localizer["Header_FfmpegMissing"]);
+        }
+
+        Directory.CreateDirectory(options.Out);
+        // No frames are shown and the export is never blocked by a queue: the gate is the command line's own.
+        var editor = new EditorViewModel(service, new GpuWorkGate(), localizer, () => false,
+            (_, _) => Task.FromResult(string.Empty), _ => true, TimeSpan.Zero)
+        {
+            OutputFolder = options.Out,
+        };
+
+        await editor.OpenAsync([options.Input]).ConfigureAwait(false);
+        if (editor.Timeline is not { } timeline)
+        {
+            return Fail(localizer, editor.ErrorText ?? editor.NoticeText ?? localizer["Msg_SelfOptionsFailed"]);
+        }
+
+        // The fixed edit: trim 2-6 s, then one slow section 3-4 s at 2x with CPU frames.
+        timeline.MarkIn = TimeSpan.FromSeconds(2);
+        timeline.MarkOut = TimeSpan.FromSeconds(6);
+        bool edited = timeline.Trim();
+        timeline.MarkIn = TimeSpan.FromSeconds(3);
+        timeline.MarkOut = TimeSpan.FromSeconds(4);
+        edited &= timeline.AddSlow(2);
+        if (!edited)
+        {
+            return Fail(localizer, localizer["Msg_SelfOptionsFailed"]);
+        }
+
+        // Crop, volume and slow audio: refused without an audio track (the volume and the slow audio are then not set).
+        editor.CropPreset = CropPreset.R9x16;
+        editor.Volume = 50;
+        editor.SlowAudio = SlowAudioChoice.Pitch;
+        if (editor.CropPreset != CropPreset.R9x16 || editor.Volume != 50 || editor.SlowAudio != SlowAudioChoice.Pitch)
+        {
+            return Fail(localizer, localizer["Msg_SelfOptionsFailed"]);
+        }
+
+        if (!editor.ExportCommand.CanExecute(null))
+        {
+            return Fail(localizer, editor.ExportBlockReason ?? localizer["Msg_SelfOptionsFailed"]);
+        }
+
+        editor.ExportCommand.Execute(null);
+        await WaitUntilAsync(() => !editor.IsExporting).ConfigureAwait(false);
+
+        if (editor.OutputPath is { Length: > 0 } output)
+        {
+            Console.WriteLine(localizer.Format("Msg_SelfReady", output));
+            return ExitOk;
+        }
+        return Fail(localizer, editor.ErrorText ?? localizer["Msg_SelfEditFailed"]);
+    }
+
+    // The command line of --edit: --out <carpeta> and exactly one input, plus --lang. Anything else is a usage error.
+    private static bool TryParseEdit(IReadOnlyList<string> args, out EditOptions? options)
+    {
+        options = null;
+        string? outFolder = null;
+        var inputs = new List<string>();
+        AppLanguage language = AppLanguage.Es;
+
+        for (int i = 0; i < args.Count; i++)
+        {
+            string a = args[i];
+            switch (a)
+            {
+                case "--selftest":
+                case "--edit":
+                    break;
+                case "--out":
+                    if (i + 1 >= args.Count || outFolder is not null || args[i + 1].StartsWith("--", StringComparison.Ordinal))
+                    {
+                        return false;
+                    }
+                    outFolder = args[++i];
+                    break;
+                case "--lang":
+                    if (i + 1 >= args.Count || LanguageDetector.Parse(args[i + 1]) is not { } parsedLanguage)
+                    {
+                        return false;
+                    }
+                    language = parsedLanguage;
+                    i++;
+                    break;
+                default:
+                    // Every other option (--fps, --scale, --hdr...) belongs to the batch: a usage error here.
+                    if (a.StartsWith("--", StringComparison.Ordinal))
+                    {
+                        return false;
+                    }
+                    inputs.Add(a);
+                    break;
+            }
+        }
+
+        if (outFolder is null || inputs.Count != 1)
+        {
+            return false;
+        }
+        options = new EditOptions(Path.GetFullPath(outFolder), Path.GetFullPath(inputs[0]), language);
+        return true;
     }
 
     // Sets the options on the first row of each kind and copies them to the rows of that kind.

@@ -233,7 +233,7 @@ internal static partial class Strings
         ["Err_RowNotQueued"] = "A linha não está na fila.",
         ["Msg_AudioReencoded"] = "Aviso: o áudio foi recodificado para AAC.",
         ["Msg_FrameRateNormalized"] = "Aviso: taxa de quadros variável; normalizada para {0:0.###} fps.",
-        ["Msg_SelfUsage"] = "Uso: RtxEnhancer.exe --selftest --out <pasta> <entrada> [<entrada>...] [--fps 60|120] [--scale 1|1.5|2|3|4|none] [--method vsr|generative|mixed] [--intensity 10|20|...|90] [--hdr [--hdr-contrast 0-200] [--hdr-saturation 0-200] [--hdr-middle-gray 10-100] [--hdr-max-nits 400-2000]]",
+        ["Msg_SelfUsage"] = "Uso: RtxEnhancer.exe --selftest --out <pasta> <entrada> [<entrada>...] [--fps 60|120] [--scale 1|1.5|2|3|4|none] [--method vsr|generative|mixed] [--intensity 10|20|...|90] [--hdr [--hdr-contrast 0-200] [--hdr-saturation 0-200] [--hdr-middle-gray 10-100] [--hdr-max-nits 400-2000]] | RtxEnhancer.exe --selftest --edit --out <pasta> <vídeo> [--lang es|en|pt-BR]",
         ["Msg_SelfMissing"] = "Erro: {0}: o arquivo não existe.",
         ["Msg_SelfOptionsFailed"] = "Não foi possível aplicar as opções.",
         ["Msg_SelfFpsUnavailable"] = "Essa taxa de quadros não está disponível.",
@@ -241,6 +241,7 @@ internal static partial class Strings
         ["Msg_SelfReady"] = "Pronto: {0}",
         ["Msg_SelfRowError"] = "Erro: {0}: {1}",
         ["Msg_SelfError"] = "Erro: {0}",
+        ["Msg_SelfEditFailed"] = "A exportação não terminou.",
 
         // Batch folder checks
         ["Err_BatchFolderEmpty"] = "Escolha uma pasta para o lote.",

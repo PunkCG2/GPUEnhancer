@@ -233,7 +233,7 @@ internal static partial class Strings
         ["Err_RowNotQueued"] = "The row is not queued.",
         ["Msg_AudioReencoded"] = "Notice: the audio was re-encoded to AAC.",
         ["Msg_FrameRateNormalized"] = "Notice: variable frame rate, normalized to {0:0.###} fps.",
-        ["Msg_SelfUsage"] = "Usage: RtxEnhancer.exe --selftest --out <folder> <input> [<input>...] [--fps 60|120] [--scale 1|1.5|2|3|4|none] [--method vsr|generative|mixed] [--intensity 10|20|...|90] [--hdr [--hdr-contrast 0-200] [--hdr-saturation 0-200] [--hdr-middle-gray 10-100] [--hdr-max-nits 400-2000]]",
+        ["Msg_SelfUsage"] = "Usage: RtxEnhancer.exe --selftest --out <folder> <input> [<input>...] [--fps 60|120] [--scale 1|1.5|2|3|4|none] [--method vsr|generative|mixed] [--intensity 10|20|...|90] [--hdr [--hdr-contrast 0-200] [--hdr-saturation 0-200] [--hdr-middle-gray 10-100] [--hdr-max-nits 400-2000]] | RtxEnhancer.exe --selftest --edit --out <folder> <video> [--lang es|en|pt-BR]",
         ["Msg_SelfMissing"] = "Error: {0}: the file does not exist.",
         ["Msg_SelfOptionsFailed"] = "The options could not be applied.",
         ["Msg_SelfFpsUnavailable"] = "That frame rate is not available.",
@@ -241,6 +241,7 @@ internal static partial class Strings
         ["Msg_SelfReady"] = "Done: {0}",
         ["Msg_SelfRowError"] = "Error: {0}: {1}",
         ["Msg_SelfError"] = "Error: {0}",
+        ["Msg_SelfEditFailed"] = "The export did not finish.",
 
         // Batch folder checks
         ["Err_BatchFolderEmpty"] = "Choose a folder for the batch.",

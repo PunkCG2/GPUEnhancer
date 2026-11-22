@@ -2,6 +2,7 @@ using System.Globalization;
 using System.Windows.Input;
 using RtxEnhancer.App.Logic;
 using RtxEnhancer.App.Services;
+using Engine = RtxEnhancer.Engine;
 
 namespace RtxEnhancer.App.ViewModels;
 
@@ -579,6 +580,11 @@ public sealed class EditorViewModel : ObservableObject
         private set => SetProperty(ref _outputPath, value);
     }
 
+    /// <summary>
+    /// Folder of the export, or null for the folder of the source. The file name is the suggested one, made unique in this folder.
+    /// </summary>
+    public string? OutputFolder { get; set; }
+
     public ICommand ExportCommand => _exportCommand;
 
     public ICommand CancelCommand => _cancelCommand;
@@ -713,9 +719,16 @@ public sealed class EditorViewModel : ObservableObject
             .ToList();
         (int X, int Y, int W, int H)? crop = _cropPreset == CropPreset.Original ? null : _cropRect;
 
+        // The suggested name, moved to OutputFolder when it is set (made unique there).
+        string output = _service.SuggestEditPath(media.Path);
+        if (OutputFolder is { Length: > 0 } folder)
+        {
+            output = Engine.OutputNaming.MakeUnique(System.IO.Path.Combine(folder, System.IO.Path.GetFileName(output)));
+        }
+
         return new EditRequest(
             media,
-            _service.SuggestEditPath(media.Path),
+            output,
             current.Start,
             current.End - current.Start,
             slow,

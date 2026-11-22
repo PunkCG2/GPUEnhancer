@@ -229,6 +229,20 @@ public sealed class EditorViewModelTests
         Assert.False(request.Overwrite);
     }
 
+    // With an output folder, the export goes there under the suggested name.
+    [Fact]
+    public async Task Export_goes_to_the_output_folder_when_set()
+    {
+        var h = Create();
+        h.Editor.OutputFolder = @"C:\salida";
+        await h.Editor.OpenAsync([Samples.Clip]);
+
+        h.Editor.ExportCommand.Execute(null);
+
+        Assert.Single(h.Fake.EditCalls);
+        Assert.Equal(Path.Combine(@"C:\salida", "clip_edit.mp4"), h.Fake.EditCalls[0].Request.OutputPath);
+    }
+
     [Fact]
     public async Task Export_without_crop_sends_no_crop()
     {
