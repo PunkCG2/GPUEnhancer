@@ -104,6 +104,10 @@ public static partial class EngineText
         ["Err_InvalidFps"] = "A taxa de quadros do vídeo não é válida.",
         ["Err_TargetFps"] = "A taxa de quadros de destino deve ser 60 ou 120; foi pedido {0}.",
         ["Err_AlreadyTargetFps"] = "O vídeo já tem {0}/{1} fps, igual ou acima de {2} fps; não há quadros para interpolar.",
+        ["Err_SlowTooMany"] = "São permitidos no máximo 3 trechos em câmera lenta.",
+        ["Err_SlowFactor"] = "O fator de câmera lenta deve ser 2 ou 4; foi pedido {0}.",
+        ["Err_SlowOverlap"] = "Os trechos em câmera lenta não podem se sobrepor.",
+        ["Err_SlowEmpty"] = "Um trecho em câmera lenta fica vazio ao ser ajustado aos quadros do vídeo.",
 
         // FRUC helper and interpolation
         ["Err_FrucCreateFailed"] = "Não foi possível criar a interpolação FRUC:",

@@ -9,7 +9,7 @@ public readonly record struct OutputFrame(long Index, long SourceIndex, double P
 /// Maps output frames to source frames for a constant frame-rate conversion (25, 24, 30 -> 60 or 120).
 /// Output frame j is at position j * src / out, in units of source frames. All of it is exact integer arithmetic
 /// (BigInteger); the phase becomes a double only when it is returned.
-public sealed class FrameSchedule
+public sealed class FrameSchedule : IFrameSchedule
 {
     // Position in source frames of output frame j is j * A / B, with A = srcNum * outDen and B = srcDen * outNum.
     private readonly BigInteger _a;

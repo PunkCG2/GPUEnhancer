@@ -103,6 +103,10 @@ public static partial class EngineText
         ["Err_InvalidFps"] = "La velocidad de fotogramas del video no es válida.",
         ["Err_TargetFps"] = "Los fotogramas por segundo de destino deben ser 60 o 120; se pidió {0}.",
         ["Err_AlreadyTargetFps"] = "El video ya tiene {0}/{1} fps, igual o superior a {2} fps; no hay fotogramas que interpolar.",
+        ["Err_SlowTooMany"] = "Se admiten como máximo 3 tramos a cámara lenta.",
+        ["Err_SlowFactor"] = "El factor de cámara lenta debe ser 2 o 4; se pidió {0}.",
+        ["Err_SlowOverlap"] = "Los tramos a cámara lenta no pueden solaparse.",
+        ["Err_SlowEmpty"] = "Un tramo a cámara lenta queda vacío al ajustarlo a los fotogramas del video.",
 
         // FRUC helper and interpolation
         ["Err_FrucCreateFailed"] = "No se pudo crear la interpolación FRUC:",

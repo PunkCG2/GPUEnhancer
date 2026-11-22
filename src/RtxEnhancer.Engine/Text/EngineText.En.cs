@@ -103,6 +103,10 @@ public static partial class EngineText
         ["Err_InvalidFps"] = "The video frame rate is not valid.",
         ["Err_TargetFps"] = "The target frame rate must be 60 or 120; {0} was requested.",
         ["Err_AlreadyTargetFps"] = "The video already has {0}/{1} fps, equal to or above {2} fps, so there is nothing to interpolate.",
+        ["Err_SlowTooMany"] = "At most 3 slow-motion sections are allowed.",
+        ["Err_SlowFactor"] = "The slow-motion factor must be 2 or 4; {0} was requested.",
+        ["Err_SlowOverlap"] = "Slow-motion sections cannot overlap.",
+        ["Err_SlowEmpty"] = "A slow-motion section is empty once it is snapped to the video frames.",
 
         // FRUC helper and interpolation
         ["Err_FrucCreateFailed"] = "The FRUC interpolation could not be created:",
