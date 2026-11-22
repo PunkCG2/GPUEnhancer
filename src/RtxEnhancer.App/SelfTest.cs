@@ -7,8 +7,9 @@ using RtxEnhancer.App.ViewModels;
 namespace RtxEnhancer.App;
 
 // Command-line check of the batch below the window: no window, no Explorer, no saved settings.
-//   RtxEnhancer.exe --selftest --out <carpeta> <entrada> [<entrada>...] [--fps 60|120] [--scale 1|1.5|2|3|4|none] [--method vsr|generative|mixed] [--intensity 10|20|...|90] [--lang es|en|pt-BR]
-// The options are set on the first row of each kind (image, video) and copied with "Aplicar a todos".
+//   RtxEnhancer.exe --selftest --out <carpeta> <entrada> [<entrada>...] [--fps 60|120] [--scale 1|1.5|2|3|4|none] [--method vsr|generative|mixed] [--intensity 10|20|...|90] [--hdr [--hdr-contrast 0-200] [--hdr-saturation 0-200] [--hdr-middle-gray 10-100] [--hdr-max-nits 400-2000]] [--lang es|en|pt-BR]
+// The options are set on the first row of each kind (image, video) and copied with "Aplicar a todos". The HDR options
+// are set on the video rows only.
 // One line per file on stdout: "Listo: <salida>" or "Error: <archivo>: <motivo>" (in the language of --lang; Spanish by default).
 // Exit code 0 when every file is ready; 1 when any failed; 2 for a usage error.
 public static class SelfTest
@@ -20,8 +21,9 @@ public static class SelfTest
     private static readonly TimeSpan PreviewDebounce = TimeSpan.FromMilliseconds(300);
 
     // Intensity: null when --intensity is not given (the rows keep their default, 50).
+    // Hdr: null when --hdr is not given; otherwise the four settings (the defaults unless given).
     private sealed record Options(string Out, IReadOnlyList<string> Inputs, int? Fps, string Scale, string Method,
-        AppLanguage Language, int? Intensity);
+        AppLanguage Language, int? Intensity, HdrChoice? Hdr);
 
     // createService is the seam of the tests: the real service is used when it is not given.
     public static async Task<int> RunAsync(IReadOnlyList<string> args, Func<Localizer, IEnhancerService>? createService = null)
@@ -156,6 +158,16 @@ public static class SelfTest
             // "none" is 1x with "Limpiar imagen" unticked. The row ignores it for an image or another scale.
             source.CleanImage = options.Scale != "none";
 
+            // HDR is a video option: the row takes it and its four settings; the engine checks the ranges.
+            if (kind == MediaKind.Video && options.Hdr is { } hdr)
+            {
+                source.Hdr = true;
+                source.HdrContrast = hdr.Contrast;
+                source.HdrSaturation = hdr.Saturation;
+                source.HdrMiddleGray = hdr.MiddleGray;
+                source.HdrMaxNits = hdr.MaxNits;
+            }
+
             if (rows.Length > 1 && queue.ApplyToAllCommand.CanExecute(null))
             {
                 queue.ApplyToAllCommand.Execute(null);
@@ -220,6 +232,12 @@ public static class SelfTest
         string method = "vsr";
         int? intensity = null;
         AppLanguage language = AppLanguage.Es;
+        bool hdrOn = false;
+        int hdrContrast = 100;
+        int hdrSaturation = 100;
+        int hdrMiddleGray = 50;
+        int hdrMaxNits = 1000;
+        var hdrSettingsSeen = new List<string>();
 
         for (int i = 0; i < args.Count; i++)
         {
@@ -280,6 +298,25 @@ public static class SelfTest
                     language = parsedLanguage;
                     i++;
                     break;
+                case "--hdr":
+                    hdrOn = true;
+                    break;
+                case "--hdr-contrast":
+                    hdrSettingsSeen.Add(a);
+                    if (!TryIntValue(args, ref i, 0, 200, out hdrContrast)) return false;
+                    break;
+                case "--hdr-saturation":
+                    hdrSettingsSeen.Add(a);
+                    if (!TryIntValue(args, ref i, 0, 200, out hdrSaturation)) return false;
+                    break;
+                case "--hdr-middle-gray":
+                    hdrSettingsSeen.Add(a);
+                    if (!TryIntValue(args, ref i, 10, 100, out hdrMiddleGray)) return false;
+                    break;
+                case "--hdr-max-nits":
+                    hdrSettingsSeen.Add(a);
+                    if (!TryIntValue(args, ref i, 400, 2000, out hdrMaxNits)) return false;
+                    break;
                 default:
                     if (a.StartsWith("--", StringComparison.Ordinal))
                     {
@@ -299,8 +336,27 @@ public static class SelfTest
         {
             return false;
         }
+        // The HDR settings need --hdr: a usage error without it.
+        if (!hdrOn && hdrSettingsSeen.Count > 0)
+        {
+            return false;
+        }
+        HdrChoice? hdr = hdrOn ? new HdrChoice(hdrContrast, hdrSaturation, hdrMiddleGray, hdrMaxNits) : null;
         options = new Options(Path.GetFullPath(outFolder), inputs.Select(Path.GetFullPath).ToArray(), fps, scale, method, language,
-            intensity);
+            intensity, hdr);
+        return true;
+    }
+
+    // The integer after the option at args[i], within min..max (NumberStyles.None: digits only). Moves i past it.
+    private static bool TryIntValue(IReadOnlyList<string> args, ref int i, int min, int max, out int value)
+    {
+        value = 0;
+        if (i + 1 >= args.Count || !int.TryParse(args[i + 1], NumberStyles.None, CultureInfo.InvariantCulture, out value)
+            || value < min || value > max)
+        {
+            return false;
+        }
+        i++;
         return true;
     }
 

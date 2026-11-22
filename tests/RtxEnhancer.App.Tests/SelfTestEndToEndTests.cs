@@ -220,6 +220,42 @@ public sealed class SelfTestEndToEndTests
         Assert.False(Directory.Exists(batch));
     }
 
+    // --hdr on a video with 1x not cleaned and no fps: the file is 10-bit. Nothing to do where HDR is not available.
+    [Fact]
+    public async Task Batch_hdr_video_is_10_bit()
+    {
+        using var media = new AppMedia();
+        var service = await SharedService.GetAsync();
+        StartupInfo info = await service.InitializeAsync(CancellationToken.None);
+        if (!info.HdrAvailable) return;
+        string batch = Path.Combine(media.Dir, "lote-hdr");
+
+        RunResult r = await RunAsync("--out", batch, media.Basic, "--scale", "none", "--hdr");
+
+        Assert.Equal(0, r.ExitCode);
+        string[] videos = Directory.GetFiles(Path.Combine(batch, "Video"));
+        Assert.Single(videos);
+        Assert.Equal("basic_hdr.mp4", Path.GetFileName(videos[0]));
+        Assert.Equal("yuv420p10le", Engine.VideoProbe.Probe(videos[0]).PixelFormat);
+    }
+
+    // The HDR settings need --hdr and their ranges: a usage error otherwise (exit 2, nothing written).
+    [Theory]
+    [InlineData("--hdr-contrast", "120")]
+    [InlineData("--hdr-max-nits", "1500")]
+    [InlineData("--hdr", "--hdr-max-nits", "399")]
+    [InlineData("--hdr", "--hdr-contrast", "201")]
+    public async Task Bad_hdr_options_exit_with_2(params string[] options)
+    {
+        using var media = new AppMedia();
+        string batch = Path.Combine(media.Dir, "lote-hdr-mal");
+
+        RunResult r = await RunAsync(new[] { "--out", batch, media.Basic, "--scale", "none" }.Concat(options).ToArray());
+
+        Assert.Equal(2, r.ExitCode);
+        Assert.False(Directory.Exists(batch));
+    }
+
     // The self-test never creates a window: the main window handle of the process stays zero while it runs.
     [Fact]
     public async Task Selftest_no_window()

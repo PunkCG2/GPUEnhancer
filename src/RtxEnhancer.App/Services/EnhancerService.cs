@@ -155,7 +155,9 @@ public sealed class EnhancerService : IEnhancerService
                 caps.MaxDimension,
                 generative,
                 generative ? null : generativeReason,
-                ffmpegMissing);
+                ffmpegMissing,
+                caps.HdrAvailable,
+                caps.HdrAvailable ? null : HdrUnavailableReason(caps));
 
             lock (_gate)
             {
@@ -169,6 +171,18 @@ public sealed class EnhancerService : IEnhancerService
         {
             throw Failure(ex);
         }
+    }
+
+    // Why the HDR conversion is not available: a driver below the minimum the core reports (with that minimum), or
+    // otherwise the missing library or GPU.
+    private string HdrUnavailableReason(Engine.CoreCapabilities caps)
+    {
+        bool driverTooOld = caps.HdrMinDriverMajor > 0
+            && (caps.DriverMajor < caps.HdrMinDriverMajor
+                || (caps.DriverMajor == caps.HdrMinDriverMajor && caps.DriverMinor < caps.HdrMinDriverMinor));
+        return driverTooOld
+            ? _localizer.Format("Msg_HdrDriver", caps.HdrMinDriverMajor, caps.HdrMinDriverMinor.ToString("00", CultureInfo.InvariantCulture))
+            : _localizer["Msg_HdrUnavailable"];
     }
 
     // True when ffmpeg and ffprobe can be found and are usable (see Engine.FfmpegProvider.FindUsable).
@@ -348,7 +362,7 @@ public sealed class EnhancerService : IEnhancerService
                 num = schedule.OutNum;
                 den = schedule.OutDen;
             }
-            string video = Engine.OutputNaming.ForVideo(media.Path, width, height, scale, num, den);
+            string video = Engine.OutputNaming.ForVideo(media.Path, width, height, scale, num, den, hdr: request.Hdr is not null);
             return Path.GetFileName(video);
         }
         catch (Engine.EngineException ex)
@@ -454,7 +468,7 @@ public sealed class EnhancerService : IEnhancerService
             Worker: request.TargetFps is null ? null : worker, EncodeMaxSide: null,
             Method: ToEngineMethod(request.Method), ModelDirectory: ModelDirectory,
             EncodeQuality: request.EncodeQuality, Audio: ToEngineAudio(request.Audio),
-            AudioBitrateKbps: request.AudioBitrateKbps, MixIntensity: request.MixIntensity);
+            AudioBitrateKbps: request.AudioBitrateKbps, MixIntensity: request.MixIntensity, Hdr: ToEngineHdr(request.Hdr));
 
         var relay = new Relay<Engine.VideoProgress>(p =>
             progress.Report(new ProgressInfo(p.FramesDone, p.FramesTotal, p.FramesPerSecond, p.Elapsed)));
@@ -571,7 +585,8 @@ public sealed class EnhancerService : IEnhancerService
         string original = Path.Combine(folder, id + "-original.mp4");
         string sideBySide = Path.Combine(folder, id + "-sidebyside.mp4");
 
-        // Processed segment: H.264, capped at 1920 px per side, without audio.
+        // Processed segment: H.264, capped at 1920 px per side, without audio. Never HDR: the preview is SDR, and the
+        // engine refuses HDR with EncodeMaxSide.
         var job = new Engine.VideoJob(media.Path, processed,
             request.Scale.Kind == ScaleKind.None ? null : ToEngineScale(request.Scale), request.Quality,
             Engine.VideoCodec.H264, Start: start, Duration: length, Overwrite: true,
@@ -794,6 +809,9 @@ public sealed class EnhancerService : IEnhancerService
         CodecChoice.Av1 => Engine.VideoCodec.Av1,
         _ => Engine.VideoCodec.Hevc,
     };
+
+    private static Engine.HdrSettings? ToEngineHdr(HdrChoice? hdr) =>
+        hdr is null ? null : new Engine.HdrSettings(hdr.Contrast, hdr.Saturation, hdr.MiddleGray, hdr.MaxNits);
 
     private static Engine.AudioMode ToEngineAudio(AudioChoice audio) => audio switch
     {

@@ -349,6 +349,92 @@ public sealed partial class QueueItemViewModel
         }
     }
 
+    // SDR to HDR10 conversion of a video, the last step of its job. Plain settings: the engine checks the ranges.
+    public bool Hdr
+    {
+        get => _hdr;
+        set
+        {
+            lock (_host.Gate)
+            {
+                if (!IsEditable)
+                {
+                    return;
+                }
+                _hdr = value;
+                OptionChanged(affectsPreview: false);
+            }
+        }
+    }
+
+    public int HdrContrast
+    {
+        get => _hdrContrast;
+        set
+        {
+            lock (_host.Gate)
+            {
+                if (!IsEditable)
+                {
+                    return;
+                }
+                _hdrContrast = value;
+                OptionChanged(affectsPreview: false);
+            }
+        }
+    }
+
+    public int HdrSaturation
+    {
+        get => _hdrSaturation;
+        set
+        {
+            lock (_host.Gate)
+            {
+                if (!IsEditable)
+                {
+                    return;
+                }
+                _hdrSaturation = value;
+                OptionChanged(affectsPreview: false);
+            }
+        }
+    }
+
+    public int HdrMiddleGray
+    {
+        get => _hdrMiddleGray;
+        set
+        {
+            lock (_host.Gate)
+            {
+                if (!IsEditable)
+                {
+                    return;
+                }
+                _hdrMiddleGray = value;
+                OptionChanged(affectsPreview: false);
+            }
+        }
+    }
+
+    public int HdrMaxNits
+    {
+        get => _hdrMaxNits;
+        set
+        {
+            lock (_host.Gate)
+            {
+                if (!IsEditable)
+                {
+                    return;
+                }
+                _hdrMaxNits = value;
+                OptionChanged(affectsPreview: false);
+            }
+        }
+    }
+
     // The intensity is only read by the mixed method: the slider is shown with it.
     public bool IsMixIntensityVisible
     {

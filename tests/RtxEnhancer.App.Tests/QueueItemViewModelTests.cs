@@ -669,6 +669,42 @@ public sealed class QueueItemViewModelTests
         Assert.True(clip.IsMethodEditable);
     }
 
+    // ---------- HDR (a video option) ----------
+
+    [Fact]
+    public async Task Hdr_alone_makes_an_unticked_1x_row_with_no_fps_valid()
+    {
+        var fake = Samples.NewFake();
+        await using var queue = await Harness.ReadyAsync(fake);
+        var clip = await Harness.AddAsync(queue, Samples.Clip);
+        clip.SelectedScale = Pick.ScaleFactor(clip, 1);
+        clip.CleanImage = false;
+
+        Assert.False(clip.IsValid);
+        clip.Hdr = true;
+        Assert.True(clip.IsValid);
+        Assert.Null(clip.InvalidReason);
+    }
+
+    [Fact]
+    public async Task Request_carries_the_hdr_settings_of_a_video()
+    {
+        var fake = Samples.NewFake();
+        await using var queue = await Harness.ReadyAsync(fake);
+        var clip = await Harness.AddAsync(queue, Samples.Clip);
+        clip.SelectedScale = Pick.ScaleFactor(clip, 1);
+        clip.CleanImage = false;
+        clip.Hdr = true;
+        clip.HdrMaxNits = 1500;
+
+        queue.ProcessCommand.Execute(null);
+        await Wait.UntilAsync(() => fake.ProcessCalls.Count == 1, "proceso");
+
+        JobRequest request = fake.ProcessCalls[0].Request;
+        Assert.Equal(ScaleKind.None, request.Scale.Kind);
+        Assert.Equal(new HdrChoice(100, 100, 50, 1500), request.Hdr);
+    }
+
     // ---------- Clean image (1x of a video) ----------
 
     [Fact]

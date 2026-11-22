@@ -120,6 +120,8 @@ public sealed class StringsTests
             ("Header_Starting", [], "Detectando la GPU…"),
             ("Msg_VsrUnavailable", [], "VSR no está disponible en este equipo."),
             ("Msg_FrucUnavailable", [], "FRUC no está disponible en este equipo."),
+            ("Msg_HdrUnavailable", [], "La conversión a HDR no está disponible: falta nvngx_truehdr.dll o esta GPU no la admite."),
+            ("Msg_HdrDriver", [571, "16"], "La conversión a HDR necesita el controlador NVIDIA 571.16 o superior."),
             ("Msg_NotReady", ["X"], "La aplicación no puede procesar: X"),
             ("Msg_Analyzing", [], "Analizando el archivo…"),
             ("Msg_NotSupported", [], "El archivo no es una imagen ni un video admitido."),

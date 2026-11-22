@@ -495,4 +495,106 @@ public class CliOptionsTests
         UsageException ex = Assert.Throws<UsageException>(() => CliOptions.Parse(args));
         Assert.Contains("--intensity", ex.Message, StringComparison.Ordinal);
     }
+
+    [Fact]
+    public void Hdr_is_off_by_default()
+    {
+        CliOptions o = CliOptions.Parse(new[] { "video", "a.mp4" });
+
+        Assert.Null(o.Hdr);
+    }
+
+    [Fact]
+    public void Hdr_flag_takes_the_engine_defaults()
+    {
+        CliOptions o = CliOptions.Parse(new[] { "video", "a.mp4", "--hdr" });
+
+        Assert.Equal(new HdrSettings(), o.Hdr);
+    }
+
+    [Fact]
+    public void Hdr_values_are_read_in_any_order()
+    {
+        CliOptions o = CliOptions.Parse(new[]
+        {
+            "video", "a.mp4", "--hdr-max-nits", "1500", "--hdr", "--hdr-contrast", "120",
+            "--hdr-middle-gray", "40", "--hdr-saturation", "80",
+        });
+
+        Assert.Equal(new HdrSettings(120, 80, 40, 1500), o.Hdr);
+    }
+
+    public static TheoryData<string[]> BadHdrValueArgs => new()
+    {
+        new[] { "video", "a.mp4", "--hdr", "--hdr-contrast", "201" },
+        new[] { "video", "a.mp4", "--hdr", "--hdr-contrast", "-1" },
+        new[] { "video", "a.mp4", "--hdr", "--hdr-saturation", "201" },
+        new[] { "video", "a.mp4", "--hdr", "--hdr-middle-gray", "9" },
+        new[] { "video", "a.mp4", "--hdr", "--hdr-middle-gray", "101" },
+        new[] { "video", "a.mp4", "--hdr", "--hdr-max-nits", "399" },
+        new[] { "video", "a.mp4", "--hdr", "--hdr-max-nits", "2001" },
+        new[] { "video", "a.mp4", "--hdr", "--hdr-max-nits", "abc" },
+    };
+
+    [Theory]
+    [MemberData(nameof(BadHdrValueArgs))]
+    public void Hdr_values_out_of_range_are_usage_errors(string[] args)
+    {
+        Assert.Throws<UsageException>(() => CliOptions.Parse(args));
+    }
+
+    public static TheoryData<string[]> HdrSettingWithoutHdrArgs => new()
+    {
+        new[] { "video", "a.mp4", "--hdr-contrast", "120" },
+        new[] { "video", "a.mp4", "--hdr-saturation", "80" },
+        new[] { "video", "a.mp4", "--hdr-middle-gray", "40" },
+        new[] { "video", "a.mp4", "--hdr-max-nits", "1500" },
+    };
+
+    [Theory]
+    [MemberData(nameof(HdrSettingWithoutHdrArgs))]
+    public void Hdr_settings_need_hdr(string[] args)
+    {
+        UsageException ex = Assert.Throws<UsageException>(() => CliOptions.Parse(args));
+        Assert.Contains("'--hdr'", ex.Message, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void Hdr_is_video_only()
+    {
+        Assert.Throws<UsageException>(() => CliOptions.Parse(new[] { "image", "a.png", "--hdr" }));
+        Assert.Throws<UsageException>(() => CliOptions.Parse(new[] { "image", "a.png", "--hdr-contrast", "120" }));
+    }
+
+    // Without scale and without fps, HDR alone is a job: --no-upscale is accepted with it.
+    [Fact]
+    public void Hdr_with_no_upscale_and_no_fps_is_accepted()
+    {
+        CliOptions o = CliOptions.Parse(new[] { "video", "a.mp4", "--no-upscale", "--hdr" });
+
+        Assert.Null(o.Scale);
+        Assert.True(o.NoUpscale);
+        Assert.Null(o.Fps);
+        Assert.Equal(new HdrSettings(), o.Hdr);
+    }
+
+    [Fact]
+    public void Hdr_with_no_upscale_still_refuses_scale_and_quality()
+    {
+        Assert.Throws<UsageException>(() =>
+            CliOptions.Parse(new[] { "video", "a.mp4", "--no-upscale", "--hdr", "--scale", "2" }));
+        Assert.Throws<UsageException>(() =>
+            CliOptions.Parse(new[] { "video", "a.mp4", "--no-upscale", "--hdr", "--quality", "3" }));
+    }
+
+    [Fact]
+    public void Default_names_end_in_hdr_after_the_other_labels()
+    {
+        Assert.Equal(@"C:\x\clip_2x_60fps_hdr.mp4",
+            CliOptions.DefaultVideoOutputPath(@"C:\x\clip.mp4", 1280, 720, new ScaleRequest.Factor(2), (60, 1), hdr: true));
+        Assert.Equal(@"C:\x\clip_2x_hdr.mp4",
+            CliOptions.DefaultVideoOutputPath(@"C:\x\clip.mp4", 1280, 720, new ScaleRequest.Factor(2), hdr: true));
+        Assert.Equal(@"C:\x\clip_hdr.mp4",
+            CliOptions.DefaultVideoOutputPath(@"C:\x\clip.mp4", 1280, 720, null, hdr: true));
+    }
 }

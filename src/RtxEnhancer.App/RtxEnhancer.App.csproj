@@ -38,6 +38,9 @@
   <ItemGroup>
     <Content Include="$(NativeBuildDir)rtxenh.dll" Link="rtxenh.dll" CopyToOutputDirectory="PreserveNewest" />
     <Content Include="$(NativeBuildDir)nvngx_vsr.dll" Link="nvngx_vsr.dll" CopyToOutputDirectory="PreserveNewest" />
+    <!-- The RTX Video TrueHDR library: optional, without it the HDR conversion is reported as not available. -->
+    <Content Include="$(NativeBuildDir)nvngx_truehdr.dll" Link="nvngx_truehdr.dll" CopyToOutputDirectory="PreserveNewest"
+             Condition="Exists('$(NativeBuildDir)nvngx_truehdr.dll')" />
     <Content Include="$(NativeBuildDir)NvOFFRUC.dll" Link="NvOFFRUC.dll" CopyToOutputDirectory="PreserveNewest" />
     <Content Include="$(NativeBuildDir)cudart64_110.dll" Link="cudart64_110.dll" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>

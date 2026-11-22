@@ -14,7 +14,8 @@ public sealed record CliOptions(string Command, string? Input, string? Output, S
     UpscaleMethod Method = UpscaleMethod.Vsr,
     int EncodeQuality = 80, AudioMode Audio = AudioMode.Original, int AudioBitrateKbps = 192,   // video
     bool Lossless = false,                                                                  // image, WebP only
-    int MixIntensity = 50)                                                                  // mixed only: 10..90 in steps of 10
+    int MixIntensity = 50,                                                                  // mixed only: 10..90 in steps of 10
+    HdrSettings? Hdr = null)                                                                // video: null = SDR output, else HDR10
 {
     private static readonly double[] AllowedScales = [1, 1.5, 2, 3, 4];
     private static readonly int[] AllowedFps = [60, 120];
@@ -23,7 +24,11 @@ public sealed record CliOptions(string Command, string? Input, string? Output, S
     private static readonly string[] SharedOptions = ["-o", "--scale", "--size", "--quality", "--overwrite", "--method", "--intensity"];
     private static readonly string[] ImageOnlyOptions = ["--format", "--compression", "--lossless"];
     private static readonly string[] VideoOnlyOptions =
-        ["--codec", "--start", "--duration", "--fps", "--order", "--no-upscale", "--encode-quality", "--audio", "--audio-bitrate"];
+        ["--codec", "--start", "--duration", "--fps", "--order", "--no-upscale", "--encode-quality", "--audio", "--audio-bitrate",
+         "--hdr", "--hdr-contrast", "--hdr-saturation", "--hdr-middle-gray", "--hdr-max-nits"];
+    // The four HDR settings: each one needs '--hdr'.
+    private static readonly string[] HdrSettingOptions =
+        ["--hdr-contrast", "--hdr-saturation", "--hdr-middle-gray", "--hdr-max-nits"];
 
     // Parses the arguments after the executable. Throws UsageException on any invalid or contradictory argument.
     public static CliOptions Parse(string[] args)
@@ -61,15 +66,16 @@ public sealed record CliOptions(string Command, string? Input, string? Output, S
 
     // Default video output name: always MP4, same label rules as the images. rate is the output frame rate
     // when frames are interpolated (label "60fps", "59.94fps"); scale is null with --no-upscale.
+    // With hdr the name ends in "_hdr", after the scale and the rate labels.
     public static string DefaultVideoOutputPath(string input, int outWidth, int outHeight, ScaleRequest? scale,
-        (int Num, int Den)? rate = null)
+        (int Num, int Den)? rate = null, bool hdr = false)
     {
         ArgumentNullException.ThrowIfNull(input);
-        return WithLabel(input, outWidth, outHeight, scale, "mp4", rate);
+        return WithLabel(input, outWidth, outHeight, scale, "mp4", rate, hdr);
     }
 
     private static string WithLabel(string input, int outWidth, int outHeight, ScaleRequest? scale, string extension,
-        (int Num, int Den)? rate = null)
+        (int Num, int Den)? rate = null, bool hdr = false)
     {
         var parts = new List<string>();
         if (scale is not null)
@@ -86,6 +92,7 @@ public sealed record CliOptions(string Command, string? Input, string? Output, S
             double fps = r.Num / (double)r.Den;
             parts.Add(fps.ToString("0.##", CultureInfo.InvariantCulture) + "fps");
         }
+        if (hdr) parts.Add("hdr");
         if (parts.Count == 0)
             throw new UsageException("Nada que hacer: indique una escala o unos fotogramas por segundo.");
 
@@ -142,6 +149,11 @@ public sealed record CliOptions(string Command, string? Input, string? Output, S
         int audioBitrate = 192;
         bool lossless = false;
         int mixIntensity = 50;
+        bool hdrOn = false;
+        int hdrContrast = 100;
+        int hdrSaturation = 100;
+        int hdrMiddleGray = 50;
+        int hdrMaxNits = 1000;
 
         var seen = new HashSet<string>(StringComparer.Ordinal);
 
@@ -229,6 +241,25 @@ public sealed record CliOptions(string Command, string? Input, string? Output, S
                 case "--intensity":
                     mixIntensity = ParseIntensity(NextValue(args, ref i, arg));
                     break;
+                case "--hdr":
+                    hdrOn = true;
+                    break;
+                case "--hdr-contrast":
+                    hdrContrast = ParseRange(NextValue(args, ref i, arg), 0, 200,
+                        "La opción '--hdr-contrast' debe estar entre 0 y 200.");
+                    break;
+                case "--hdr-saturation":
+                    hdrSaturation = ParseRange(NextValue(args, ref i, arg), 0, 200,
+                        "La opción '--hdr-saturation' debe estar entre 0 y 200.");
+                    break;
+                case "--hdr-middle-gray":
+                    hdrMiddleGray = ParseRange(NextValue(args, ref i, arg), 10, 100,
+                        "La opción '--hdr-middle-gray' debe estar entre 10 y 100.");
+                    break;
+                case "--hdr-max-nits":
+                    hdrMaxNits = ParseRange(NextValue(args, ref i, arg), 400, 2000,
+                        "La opción '--hdr-max-nits' debe estar entre 400 y 2000.");
+                    break;
             }
         }
 
@@ -238,9 +269,17 @@ public sealed record CliOptions(string Command, string? Input, string? Output, S
             throw new UsageException("--scale y --size son excluyentes; use solo una.");
         if (seen.Contains("--order") && fps is null)
             throw new UsageException("La opción '--order' necesita '--fps'.");
+        // The HDR settings are refused without '--hdr'.
+        foreach (string option in HdrSettingOptions)
+        {
+            if (seen.Contains(option) && !hdrOn)
+                throw new UsageException($"La opción '{option}' necesita '--hdr'.");
+        }
+
         if (noUpscale)
         {
-            if (fps is null)
+            // HDR alone is a job: without a frame rate, --no-upscale is valid with '--hdr'.
+            if (fps is null && !hdrOn)
                 throw new UsageException("La opción '--no-upscale' necesita '--fps'.");
             if (seen.Contains("--scale") || seen.Contains("--size") || seen.Contains("--quality"))
                 throw new UsageException("La opción '--no-upscale' no se combina con '--scale', '--size' ni '--quality'.");
@@ -260,9 +299,10 @@ public sealed record CliOptions(string Command, string? Input, string? Output, S
             order = UpscaleMethods.DefaultOrder(method);
 
         ScaleRequest? effectiveScale = noUpscale ? null : size ?? scale ?? new ScaleRequest.Factor(2);
+        HdrSettings? hdr = hdrOn ? new HdrSettings(hdrContrast, hdrSaturation, hdrMiddleGray, hdrMaxNits) : null;
         return new CliOptions(command, input, output, effectiveScale,
             quality, format, compression, overwrite, codec, start, duration, fps, order, noUpscale, method,
-            encodeQuality, audio, audioBitrate, lossless, mixIntensity);
+            encodeQuality, audio, audioBitrate, lossless, mixIntensity, hdr);
     }
 
     // 10, 20, ..., 90: the share of the generative result in the mixed method.

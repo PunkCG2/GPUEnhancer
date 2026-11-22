@@ -236,6 +236,46 @@ public class VideoEndToEndTests
         Assert.Contains("HDR", r.Stderr, StringComparison.Ordinal);
     }
 
+    // HDR needs the converter of the driver: the GPU tests do nothing where the core reports it as not available.
+    [Fact]
+    public void Video_with_hdr_writes_a_10_bit_hdr_file()
+    {
+        using var media = new CliVideoTestMedia();
+        if (!HdrAvailable()) return;
+        string output = Path.Combine(media.Dir, "basic_2x_hdr.mp4");
+
+        CliResult r = Run("video", media.Basic, "--hdr");
+
+        AssertOk(r);
+        Assert.Equal("yuv420p10le", VideoProbe.Probe(output).PixelFormat);
+    }
+
+    [Fact]
+    public void Video_hdr_without_scale_or_fps_writes_the_hdr_name()
+    {
+        using var media = new CliVideoTestMedia();
+        if (!HdrAvailable()) return;
+        string output = Path.Combine(media.Dir, "basic_hdr.mp4");
+
+        CliResult r = Run("video", media.Basic, "--no-upscale", "--hdr");
+
+        AssertOk(r);
+        Assert.Equal("yuv420p10le", VideoProbe.Probe(output).PixelFormat);
+    }
+
+    [Fact]
+    public void Info_says_whether_hdr_is_available()
+    {
+        CliResult r = Run("info");
+
+        AssertOk(r);
+        Assert.True(r.Stdout.Contains("Conversión a HDR: disponible", StringComparison.Ordinal)
+                    || r.Stdout.Contains("Conversión a HDR: no disponible", StringComparison.Ordinal), r.Stdout);
+    }
+
+    private static bool HdrAvailable() =>
+        Run("info").Stdout.Contains("Conversión a HDR: disponible", StringComparison.Ordinal);
+
     [Fact]
     public void Not_a_video()
     {

@@ -26,6 +26,11 @@ public sealed partial class QueueItemViewModel
         _encodeQuality = DefaultEncodeQuality;
         _imageQuality = DefaultImageQuality;
         _mixIntensity = DefaultMixIntensity;
+        _hdr = false;
+        _hdrContrast = DefaultHdrContrast;
+        _hdrSaturation = DefaultHdrSaturation;
+        _hdrMiddleGray = DefaultHdrMiddleGray;
+        _hdrMaxNits = DefaultHdrMaxNits;
         _lossless = false;
         _selectedAudio = _audioOriginal;
         _selectedAudioBitrate = _audioBitrateDefault;
@@ -402,7 +407,8 @@ public sealed partial class QueueItemViewModel
         {
             return _outputSizeText;
         }
-        if (_selectedFps.Value is null && EffectiveScale().Kind == ScaleKind.None)
+        // Unticked 1x with no frame rate has nothing to do, unless HDR is the job.
+        if (_selectedFps.Value is null && EffectiveScale().Kind == ScaleKind.None && !HdrApplies)
         {
             return L["Msg_NoUpscaleNeedsFps"];
         }
@@ -466,8 +472,16 @@ public sealed partial class QueueItemViewModel
         {
             return CurrentErrorText() ?? L["Msg_Analyzing"];
         }
+        // A preview is never HDR: a row whose only job is HDR has no preview to show.
+        if (HdrApplies && EffectiveScale().Kind == ScaleKind.None && _selectedFps.Value is null)
+        {
+            return L["Msg_NoUpscaleNeedsFps"];
+        }
         return OptionsBlockReason();
     }
+
+    // HDR is the job of a video row: the request carries its settings, and the output name gets "_hdr".
+    private bool HdrApplies => IsVideo && _hdr;
 
     private bool CanGeneratePreview
     {
@@ -531,7 +545,8 @@ public sealed partial class QueueItemViewModel
             MixIntensity: EffectiveMethod() == MethodChoice.Mixed ? _mixIntensity : DefaultMixIntensity,
             Lossless: IsLosslessVisible && _lossless,
             Audio: IsVideo ? _selectedAudio.Value : AudioChoice.Original,
-            AudioBitrateKbps: IsVideo ? _selectedAudioBitrate.Value : DefaultAudioBitrateKbps);
+            AudioBitrateKbps: IsVideo ? _selectedAudioBitrate.Value : DefaultAudioBitrateKbps,
+            Hdr: HdrApplies ? new HdrChoice(_hdrContrast, _hdrSaturation, _hdrMiddleGray, _hdrMaxNits) : null);
 
     private ImageFormatChoice EffectiveImageFormat()
     {

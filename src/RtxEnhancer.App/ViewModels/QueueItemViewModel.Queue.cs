@@ -178,6 +178,11 @@ public sealed partial class QueueItemViewModel
         _selectedQuality = QualityOptions.Single(o => o.Value == source._selectedQuality.Value);
         _imageQuality = source._imageQuality;
         _mixIntensity = source._mixIntensity;
+        _hdr = source._hdr;
+        _hdrContrast = source._hdrContrast;
+        _hdrSaturation = source._hdrSaturation;
+        _hdrMiddleGray = source._hdrMiddleGray;
+        _hdrMaxNits = source._hdrMaxNits;
         _encodeQuality = source._encodeQuality;
         _lossless = source._lossless;
         _selectedAudio = AudioOptions.Single(o => o.Value == source._selectedAudio.Value);

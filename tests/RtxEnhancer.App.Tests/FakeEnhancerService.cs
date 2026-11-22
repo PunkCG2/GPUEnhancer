@@ -13,7 +13,7 @@ public sealed class FakeEnhancerService : IEnhancerService
     private readonly List<PreviewCall> _previewCalls = new();
 
     public StartupInfo Startup { get; set; } =
-        new("RTX 5070 Ti", "571.00", true, null, true, null, 4, 16384, true, null);
+        new("RTX 5070 Ti", "571.00", true, null, true, null, 4, 16384, true, null, HdrAvailable: true);
 
     public Exception? InitializeException { get; set; }
 
@@ -186,6 +186,10 @@ public sealed class FakeEnhancerService : IEnhancerService
         if (request.TargetFps is { } fps)
         {
             parts.Add($"{fps}fps");
+        }
+        if (request.Hdr is not null)
+        {
+            parts.Add("hdr");
         }
         string label = string.Join("_", parts);
         string stem = label.Length == 0 ? name : $"{name}_{label}";

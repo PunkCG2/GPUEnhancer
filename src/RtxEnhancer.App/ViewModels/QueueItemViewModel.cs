@@ -23,6 +23,10 @@ public sealed partial class QueueItemViewModel : ObservableObject
     private const int DefaultImageQuality = 90;
     private const int DefaultAudioBitrateKbps = 192;
     public const int DefaultMixIntensity = 50;
+    public const int DefaultHdrContrast = 100;
+    public const int DefaultHdrSaturation = 100;
+    public const int DefaultHdrMiddleGray = 50;
+    public const int DefaultHdrMaxNits = 1000;
     private static readonly char[] ForbiddenNameChars =
         Path.GetInvalidFileNameChars().Concat(new[] { '/', '\\' }).ToArray();
 
@@ -84,6 +88,11 @@ public sealed partial class QueueItemViewModel : ObservableObject
     private OptionViewModel<MethodChoice> _selectedMethod;
     private int _encodeQuality = DefaultEncodeQuality;
     private int _mixIntensity = DefaultMixIntensity;
+    private bool _hdr;
+    private int _hdrContrast = DefaultHdrContrast;
+    private int _hdrSaturation = DefaultHdrSaturation;
+    private int _hdrMiddleGray = DefaultHdrMiddleGray;
+    private int _hdrMaxNits = DefaultHdrMaxNits;
     private int _imageQuality = DefaultImageQuality;
     private bool _lossless;
     private OptionViewModel<AudioChoice> _selectedAudio;

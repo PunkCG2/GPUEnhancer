@@ -25,13 +25,16 @@ internal static class Program
                        [--fps 60|120] [--order interp-first|upscale-first] [--no-upscale]
                        [--method vsr|generative|mixed] [--intensity 10-90] [--encode-quality 10-100] [--audio original|aac|none]
                        [--audio-bitrate 96|128|160|192|256|320]
+                       [--hdr [--hdr-contrast 0-200] [--hdr-saturation 0-200] [--hdr-middle-gray 10-100] [--hdr-max-nits 400-2000]]
           rtxenh probe <entrada>
 
         Valores por defecto: image --scale 2, --quality 4, --format same, --compression 92, --method vsr;
                              video --scale 2, --quality 4, --codec hevc, --method vsr,
                            --order interp-first (upscale-first con --method generative o mixed),
                            --intensity 50 (solo con --method mixed; 10, 20, ..., 90),
-                           --encode-quality 80, --audio original, --audio-bitrate 192 (solo con --audio aac).
+                           --encode-quality 80, --audio original, --audio-bitrate 192 (solo con --audio aac),
+                           --hdr-contrast 100, --hdr-saturation 100, --hdr-middle-gray 50, --hdr-max-nits 1000
+                           (solo con --hdr; HDR necesita --codec hevc o av1).
         """;
 
     private static int Main(string[] args)
@@ -106,6 +109,7 @@ internal static class Program
             ? "disponible"
             : $"no disponible ({generativeReason})";
         Console.WriteLine("Generativo: " + generative);
+        Console.WriteLine("Conversión a HDR: " + (caps.HdrAvailable ? "disponible" : "no disponible"));
         Console.WriteLine("ffmpeg: " + FindFfmpeg());
         return ExitOk;
     }
@@ -173,8 +177,9 @@ internal static class Program
         string input = Path.GetFullPath(options.Input!);
         // Without upscaling the job never touches VSR: skipping it saves the ~2.7 s NGX takes to initialise.
         // The generative method never uses VSR either, so it is skipped for that method as well (mixed runs VSR).
+        // HDR is the exception: the core learns whether its converter is there while it initialises NGX, so HDR keeps NGX on.
         using var core = new NativeCore(AppContext.BaseDirectory,
-            enableVsr: options.Scale is not null && options.Method != UpscaleMethod.Generative);
+            enableVsr: options.Hdr is not null || (options.Scale is not null && options.Method != UpscaleMethod.Generative));
         CoreCapabilities caps = core.Capabilities;
 
         VideoInfo info = VideoProbe.Probe(input, cancel);
@@ -184,7 +189,7 @@ internal static class Program
         var job = new VideoJob(input, output, options.Scale, options.Quality, options.Codec,
             options.Start, options.Duration, options.Overwrite, options.Fps, options.Order, worker,
             Method: options.Method, EncodeQuality: options.EncodeQuality, Audio: options.Audio,
-            AudioBitrateKbps: options.AudioBitrateKbps, MixIntensity: options.MixIntensity);
+            AudioBitrateKbps: options.AudioBitrateKbps, MixIntensity: options.MixIntensity, Hdr: options.Hdr);
         using var progress = new VideoProgressWriter();
         VideoResult result = new FfmpegPipePipeline(core).Run(job, progress, cancel);
         progress.Finish();
@@ -231,7 +236,7 @@ internal static class Program
             FrameSchedule schedule = FrameSchedule.Create(info.FpsNum, info.FpsDen, fps);
             rate = (schedule.OutNum, schedule.OutDen);
         }
-        return CliOptions.DefaultVideoOutputPath(input, width, height, options.Scale, rate);
+        return CliOptions.DefaultVideoOutputPath(input, width, height, options.Scale, rate, hdr: options.Hdr is not null);
     }
 
     private static int RunProbe(CliOptions options, CancellationToken cancel)

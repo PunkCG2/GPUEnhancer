@@ -13,9 +13,9 @@ public sealed class EnhancerServiceTests
     private static JobRequest Request(MediaInfo media, string output, ScaleChoice scale, int? fps = null,
         CodecChoice codec = CodecChoice.Hevc, ImageFormatChoice format = ImageFormatChoice.Same, bool overwrite = false,
         MethodChoice method = MethodChoice.Vsr, int encodeQuality = 80, bool lossless = false,
-        AudioChoice audio = AudioChoice.Original, int audioBitrate = 192, int mixIntensity = 50) =>
+        AudioChoice audio = AudioChoice.Original, int audioBitrate = 192, int mixIntensity = 50, HdrChoice? hdr = null) =>
         new(media, output, scale, 3, format, 92, codec, fps, overwrite, method, encodeQuality, lossless, audio, audioBitrate,
-            mixIntensity);
+            mixIntensity, hdr);
 
     private static MediaInfo Video(int width, int height, double fps, TimeSpan duration) =>
         new(MediaKind.Video, @"C:\x\video.mp4", width, height, 1_000_000, "H.264", false, fps, false, duration,
@@ -156,7 +156,58 @@ public sealed class EnhancerServiceTests
         Assert.Equal(Path.Combine(batch, "Img", "foto_2x (2).png"), second);
     }
 
+    [Fact]
+    public async Task Suggested_name_ends_in_hdr()
+    {
+        using var media = new AppMedia();
+        var service = await SharedService.GetAsync();
+        MediaInfo basic = await service.ProbeAsync(media.Basic, CancellationToken.None);
+
+        Assert.Equal("basic_2x_hdr.mp4", service.SuggestOutputName(Request(basic, string.Empty, TwoX, hdr: new HdrChoice())));
+        Assert.Equal("basic_hdr.mp4", service.SuggestOutputName(Request(basic, string.Empty, NoScale, hdr: new HdrChoice())));
+    }
+
     // ---------- Processing ----------
+
+    // HDR is the last step of the job: the file is 10-bit. The preview never carries HDR, so it is not 10-bit.
+    [Fact]
+    public async Task Hdr_job_writes_hdr_and_its_preview_is_sdr()
+    {
+        using var media = new AppMedia();
+        var service = await SharedService.GetAsync();
+        StartupInfo info = await service.InitializeAsync(CancellationToken.None);
+        if (!info.HdrAvailable) return;
+        MediaInfo basic = await service.ProbeAsync(media.Basic, CancellationToken.None);
+        string output = Path.Combine(media.Dir, "hdr_2x_servicio.mp4");
+
+        await service.ProcessAsync(Request(basic, output, TwoX, hdr: new HdrChoice()), new Progress<ProgressInfo>(),
+            CancellationToken.None);
+
+        Assert.Equal("yuv420p10le", Engine.VideoProbe.Probe(output).PixelFormat);
+        PreviewResult preview = await service.PreviewAsync(Request(basic, string.Empty, TwoX, hdr: new HdrChoice()),
+            TimeSpan.Zero, CancellationToken.None);
+        Engine.VideoInfo processed = Engine.VideoProbe.Probe(preview.ProcessedPath);
+        Assert.Equal("h264", processed.VideoCodec);
+        Assert.NotEqual("yuv420p10le", processed.PixelFormat);
+    }
+
+    // HDR without scale and without target fps: the frames are converted at their own size and rate.
+    [Fact]
+    public async Task Hdr_alone_without_scale_or_fps_runs()
+    {
+        using var media = new AppMedia();
+        var service = await SharedService.GetAsync();
+        StartupInfo info = await service.InitializeAsync(CancellationToken.None);
+        if (!info.HdrAvailable) return;
+        MediaInfo basic = await service.ProbeAsync(media.Basic, CancellationToken.None);
+        string output = Path.Combine(media.Dir, "hdr_solo.mp4");
+
+        ProcessResult result = await service.ProcessAsync(Request(basic, output, NoScale, hdr: new HdrChoice()),
+            new Progress<ProgressInfo>(), CancellationToken.None);
+
+        Assert.Equal((320, 240), (result.Width, result.Height));
+        Assert.Equal("yuv420p10le", Engine.VideoProbe.Probe(output).PixelFormat);
+    }
 
     [Fact]
     public async Task Process_image()
