@@ -377,6 +377,50 @@ public sealed class FfmpegPipePipelineTests : IDisposable
         Assert.False(File.Exists(output));
     }
 
+    private static string Model => GenerativeModelFiles.PreparedDirectory;
+
+    [Fact]
+    public void Mixed_video_has_the_same_frame_count_as_vsr()
+    {
+        var vsr = Run(new VideoJob(_media.Basic, Out("mix_vsr_2x.mp4"), new ScaleRequest.Factor(2), 4));
+        string output = Out("mix_50_2x.mp4");
+        var mixed = Run(new VideoJob(_media.Basic, output, new ScaleRequest.Factor(2), 4,
+            Method: UpscaleMethod.Mixed, ModelDirectory: Model));
+
+        Assert.Equal(vsr.Frames, mixed.Frames);
+        var info = VideoProbe.Probe(output);
+        Assert.Equal((640, 480), (info.Width, info.Height));
+    }
+
+    [Fact]
+    public void Mixed_video_with_intensity_55_is_rejected()
+    {
+        string output = Out("mix_55_2x.mp4");
+        var pipeline = new FfmpegPipePipeline(_core);
+
+        var ex = Assert.Throws<EngineException>(() => pipeline.Run(new VideoJob(_media.Basic, output,
+            new ScaleRequest.Factor(2), 4, Method: UpscaleMethod.Mixed, ModelDirectory: Model, MixIntensity: 55)));
+
+        Assert.Equal(EngineText.Get("Err_MixIntensityRange"), ex.Message);
+        Assert.False(File.Exists(output));
+    }
+
+    [Fact]
+    public void Cancel_in_a_mixed_video_leaves_nothing()
+    {
+        string output = Out("mix_cancelled_2x.mp4");
+        _core.FrameDelay = TimeSpan.FromMilliseconds(20);
+        var pipeline = new FfmpegPipePipeline(_core);
+        using var cts = new CancellationTokenSource();
+        cts.CancelAfter(TimeSpan.FromMilliseconds(300));
+
+        Assert.Throws<OperationCanceledException>(() =>
+            pipeline.Run(new VideoJob(_media.Basic, output, new ScaleRequest.Factor(2), 4,
+                Method: UpscaleMethod.Mixed, ModelDirectory: Model), null, cts.Token));
+
+        AssertNoLeftovers(output, pipeline);
+    }
+
     private static FfmpegLocation Location()
     {
         string ffmpeg = FfmpegLocator.Find("ffmpeg.exe");

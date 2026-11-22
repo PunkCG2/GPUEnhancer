@@ -145,5 +145,6 @@ public static partial class EngineText
         ["Err_FfmpegUnusableAfterDownload"] = "El ffmpeg descargado no sirve: no lista los codificadores h264_nvenc, hevc_nvenc y aac.",
         ["Err_EncodeQualityRange"] = "La calidad de codificación debe ser 10, 20, …, 100.",
         ["Err_AudioBitrate"] = "La tasa de audio debe ser una de: 96, 128, 160, 192, 256, 320 kbps.",
+        ["Err_MixIntensityRange"] = "La intensidad debe ser 10, 20, …, 90.",
     };
 }

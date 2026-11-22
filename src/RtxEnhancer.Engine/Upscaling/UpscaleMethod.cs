@@ -1,7 +1,8 @@
 namespace RtxEnhancer.Engine;
 
-/// How frames are enlarged. Vsr is the native core (NVIDIA VSR); Generative is the ONNX model in GenerativeUpscaler.
-public enum UpscaleMethod { Vsr = 0, Generative = 1 }
+/// How frames are enlarged. Vsr is the native core (NVIDIA VSR); Generative is the ONNX model in GenerativeUpscaler;
+/// Mixed runs both on every frame and blends the results (MixedUpscaler).
+public enum UpscaleMethod { Vsr = 0, Generative = 1, Mixed = 2 }
 
 public static class UpscaleMethods
 {
@@ -10,5 +11,5 @@ public static class UpscaleMethods
     /// more per frame than the interpolation does, so it must only see the source frames: upscale first. Measured
     /// on 720x1280 at 2x to 60 fps: 43.6 s interpolating first, 24.4 s upscaling first.
     public static FrameOrder DefaultOrder(UpscaleMethod method) =>
-        method == UpscaleMethod.Generative ? FrameOrder.UpscaleFirst : FrameOrder.InterpolateFirst;
+        method is UpscaleMethod.Generative or UpscaleMethod.Mixed ? FrameOrder.UpscaleFirst : FrameOrder.InterpolateFirst;
 }

@@ -27,7 +27,7 @@ public sealed class ImageProcessor(ICore core)
         // 2. Probe and decode.
         ImageInfo info = ImageIo.Probe(inputFull, cancel);
         // The generative model has an input limit; it is checked before the picture is decoded.
-        if (job.Method == UpscaleMethod.Generative)
+        if (job.Method is UpscaleMethod.Generative or UpscaleMethod.Mixed)
             GenerativeUpscaler.CheckInputSize(info.Width, info.Height);
         RgbaImage source = ImageIo.Decode(inputFull, info, cancel);
         ImageFormat format = job.OutputFormat ?? info.Format;
@@ -46,7 +46,8 @@ public sealed class ImageProcessor(ICore core)
         {
             cancel.ThrowIfCancellationRequested();
             using IVsr vsr = Upscalers.Create(core, job.Method, job.ModelDirectory, info.Width, info.Height,
-                outWidth, outHeight, job.Quality, PixelFormat.Rgba8, new ColorSpace(ColorMatrix.Bt709, FullRange: false));
+                outWidth, outHeight, job.Quality, PixelFormat.Rgba8, new ColorSpace(ColorMatrix.Bt709, FullRange: false),
+                job.MixIntensity);
             vsr.Process(source.Pixels, pixels);
         }
 
@@ -94,7 +95,8 @@ public sealed class ImageProcessor(ICore core)
         if (outputFolder is null || !Directory.Exists(outputFolder))
             throw new EngineException(EngineText.Format("Err_OutputFolderMissing", outputFolder));
 
-        if (job.Method == UpscaleMethod.Vsr)
+        // Mixed runs both methods: it needs the VSR and the generative model.
+        if (job.Method is UpscaleMethod.Vsr or UpscaleMethod.Mixed)
         {
             if (!caps.VsrAvailable)
                 throw new EngineException(EngineText.Get("Err_VsrUnavailable"));
@@ -102,7 +104,12 @@ public sealed class ImageProcessor(ICore core)
             if (job.Quality < caps.VsrQualityMin || job.Quality > caps.VsrQualityMax)
                 throw new EngineException(EngineText.Format("Err_QualityRange", caps.VsrQualityMin, caps.VsrQualityMax));
         }
-        else if (!GenerativeUpscaler.IsAvailable(Upscalers.ModelDirectory(job.ModelDirectory), out string reason))
+
+        if (job.Method == UpscaleMethod.Mixed && !MixedUpscaler.IsValidIntensity(job.MixIntensity))
+            throw new EngineException(EngineText.Get("Err_MixIntensityRange"));
+
+        if (job.Method is UpscaleMethod.Generative or UpscaleMethod.Mixed
+            && !GenerativeUpscaler.IsAvailable(Upscalers.ModelDirectory(job.ModelDirectory), out string reason))
         {
             throw new EngineException(reason);
         }

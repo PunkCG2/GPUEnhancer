@@ -7,6 +7,7 @@ public sealed record ImageJob(string InputPath, string OutputPath, ScaleRequest 
     bool FastPng = false,               // PNG written with light compression: larger file, written and read faster (previews)
     UpscaleMethod Method = UpscaleMethod.Vsr,
     string? ModelDirectory = null,      // Generative only: folder of the model; null = the default folder
-    bool Lossless = false);             // WebP only: lossless encoding, Compression is not used
+    bool Lossless = false,              // WebP only: lossless encoding, Compression is not used
+    int MixIntensity = 50);             // Mixed only: 10, 20, ..., 90, the share of the generative result
 
 public sealed record ImageResult(string OutputPath, int Width, int Height, TimeSpan Elapsed);

@@ -57,7 +57,7 @@ public sealed class FfmpegPipePipeline(ICore core) : IVideoPipeline
         // 4. Size: the displayed size rounded down to even, then the scale rules of the core.
         (int inWidth, int inHeight, int outWidth, int outHeight) = Sizes(job, caps, info.Width, info.Height);
         // The generative model has an input limit; the input size is known only now, before any process starts.
-        if (job.Scale is not null && job.Method == UpscaleMethod.Generative)
+        if (job.Scale is not null && job.Method is UpscaleMethod.Generative or UpscaleMethod.Mixed)
             GenerativeUpscaler.CheckInputSize(inWidth, inHeight);
         // The codec limit applies to the encoded size, which EncodeMaxSide may reduce.
         (int encWidth, int encHeight) = FfmpegArguments.EncodedSize(outWidth, outHeight, job.EncodeMaxSide);
@@ -86,7 +86,7 @@ public sealed class FfmpegPipePipeline(ICore core) : IVideoPipeline
         // 5. Core session for NV12 frames, only when the frames are upscaled.
         using IVsr? vsr = upscale
             ? Upscalers.Create(core, job.Method, job.ModelDirectory, inWidth, inHeight, outWidth, outHeight,
-                job.Quality, PixelFormat.Nv12, info.ColorSpace)
+                job.Quality, PixelFormat.Nv12, info.ColorSpace, job.MixIntensity)
             : null;
 
         // Buffers: no allocation per frame. Every stage holds a few; the rest wait in the queues.
@@ -409,7 +409,8 @@ public sealed class FfmpegPipePipeline(ICore core) : IVideoPipeline
 
         if (job.Scale is not null)
         {
-            if (job.Method == UpscaleMethod.Vsr)
+            // Mixed runs both methods: it needs the VSR and the generative model.
+            if (job.Method is UpscaleMethod.Vsr or UpscaleMethod.Mixed)
             {
                 if (!caps.VsrAvailable)
                     throw new EngineException(EngineText.Get("Err_VsrUnavailable"));
@@ -417,7 +418,12 @@ public sealed class FfmpegPipePipeline(ICore core) : IVideoPipeline
                 if (job.Quality < caps.VsrQualityMin || job.Quality > caps.VsrQualityMax)
                     throw new EngineException(EngineText.Format("Err_QualityRange", caps.VsrQualityMin, caps.VsrQualityMax));
             }
-            else if (!GenerativeUpscaler.IsAvailable(Upscalers.ModelDirectory(job.ModelDirectory), out string reason))
+
+            if (job.Method == UpscaleMethod.Mixed && !MixedUpscaler.IsValidIntensity(job.MixIntensity))
+                throw new EngineException(EngineText.Get("Err_MixIntensityRange"));
+
+            if (job.Method is UpscaleMethod.Generative or UpscaleMethod.Mixed
+                && !GenerativeUpscaler.IsAvailable(Upscalers.ModelDirectory(job.ModelDirectory), out string reason))
             {
                 throw new EngineException(reason);
             }

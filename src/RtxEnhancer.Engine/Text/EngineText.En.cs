@@ -145,5 +145,6 @@ public static partial class EngineText
         ["Err_FfmpegUnusableAfterDownload"] = "The downloaded ffmpeg is not usable: it does not list the h264_nvenc, hevc_nvenc and aac encoders.",
         ["Err_EncodeQualityRange"] = "Encoding quality must be 10, 20, …, 100.",
         ["Err_AudioBitrate"] = "Audio bitrate must be one of: 96, 128, 160, 192, 256, 320 kbps.",
+        ["Err_MixIntensityRange"] = "The intensity must be 10, 20, …, 90.",
     };
 }
