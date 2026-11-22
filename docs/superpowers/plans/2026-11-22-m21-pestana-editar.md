@@ -195,7 +195,7 @@ public IFrameSchedule ForDecodedFrames();
 **Produces:**
 ```csharp
 public sealed record TimeRange(TimeSpan Start, TimeSpan End);
-public sealed record SlowMark(TimeRange Range, int Factor, bool CpuFrames = false);   // CpuFrames: ffmpeg mci, better with text
+public sealed record SlowMark(TimeRange Range, int Factor, bool CpuFrames = true);   // default CPU: the user judged it best (2026-11-22)   // CpuFrames: ffmpeg mci, better with text
 public sealed class EditTimeline
 {
     public EditTimeline(TimeSpan duration);
@@ -292,7 +292,7 @@ public sealed class GpuWorkGate                 // shared by the queue and the e
   - Opening: `OpenAsync(string path)`, which refuses images and several files with a notice. If the current edit has changes it asks `confirm` before it replaces it.
   - State: `Media`, `Timeline` (`EditTimeline`), `CursorSeconds`, `FramePath`. The frame is refreshed with a 150 ms debounce.
   - Encuadre: `CropPreset`, `CropRect`.
-  - Volume and slow audio: `Volume` (snapped to 10, 0..200) and `SlowAudio` (three choices: Silencio, Grave, Estirado). Each slow section has its frames choice, GPU (FRUC) or CPU (mejor con texto, más lento), with that notice beside it. Both are disabled with `AudioChoice.None`.
+  - Volume and slow audio: `Volume` (snapped to 10, 0..200) and `SlowAudio` (three choices: Silencio, Grave, Estirado). Each slow section has its frames choice, CPU (default; mejor calidad, más lento) or GPU (FRUC, rápido), with the slowness notice beside the CPU choice. Both are disabled with `AudioChoice.None`.
   - Export: the members named in Task 5. Their notice says that "Original" becomes AAC when there are slow sections or the volume is not 100.
   - Commands: `MarkInCommand`, `MarkOutCommand`, `TrimCommand`, `UndoTrimCommand`, `AddSlowCommand(factor)`, `RemoveSlowCommand`, `ExportCommand`, `CancelCommand`.
   - Export status: `ExportBlockReason` (the queue is running, or no video), `Progress`, `IsExporting`, `ResultText`, `ErrorText`.
