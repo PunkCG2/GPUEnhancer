@@ -19,6 +19,53 @@ public sealed class EditPipelineTests : IDisposable
     private static SlowSection Sec(double from, double to, int factor) =>
         new(TimeSpan.FromSeconds(from), TimeSpan.FromSeconds(to), factor);
 
+    private static SlowSection CpuSec(double from, double to, int factor) =>
+        new(TimeSpan.FromSeconds(from), TimeSpan.FromSeconds(to), factor, SlowFrames.Ffmpeg);
+
+    [Fact]
+    public void Cpu_4x_section_frame_count()
+    {
+        // 300 plain frames + 3 x 30 extra from the 4x section (30 source frames -> 120): 390 frames, 13 s.
+        string output = Out("cpu_4x_1s.mp4");
+
+        var result = Run(new VideoJob(_media.Long10s, output, null, 4, Slow: [CpuSec(1, 2, 4)]));
+
+        Assert.True(Math.Abs(result.Frames - 390) <= 1, $"fotogramas {result.Frames}");
+        double videoSeconds = VideoProbe.Probe(output).Duration.TotalSeconds;
+        Assert.True(Math.Abs(videoSeconds - 13) <= FrameSeconds, $"video {videoSeconds:0.###} s");
+        double audioSeconds = AudioSeconds(output);
+        Assert.True(Math.Abs(audioSeconds - videoSeconds) <= FrameSeconds,
+            $"audio {audioSeconds:0.###} s, video {videoSeconds:0.###} s");
+    }
+
+    [Fact]
+    public void Cpu_section_on_last_frame()
+    {
+        // Source frames 297 to 299 at 4x: 12 frames. The last source frame has no successor for minterpolate, and
+        // the decoder pads the piece to its exact count: 300 + 9 = 309 frames.
+        string output = Out("cpu_last.mp4");
+
+        var result = Run(new VideoJob(_media.Long10s, output, null, 4, Slow: [CpuSec(9.9, 10, 4)]));
+
+        Assert.Equal(309, result.Frames);
+        double seconds = VideoProbe.Probe(output).Duration.TotalSeconds;
+        Assert.True(Math.Abs(seconds - 10.3) <= FrameSeconds, $"duracion {seconds:0.###} s");
+    }
+
+    [Fact]
+    public void Mixed_fruc_and_cpu_sections()
+    {
+        // FRUC 2x over 30 source frames (+30) and CPU 4x over 30 source frames (+90): 300 + 120 = 420 frames.
+        string output = Out("mixed_fruc_cpu.mp4");
+
+        var result = Run(new VideoJob(_media.Long10s, output, null, 4,
+            Worker: FakeWorkerTools.Command(),
+            Slow: [Sec(0.5, 1.5, 2), CpuSec(3, 4, 4)]));
+
+        Assert.Equal(420, result.Frames);
+        Assert.Equal(420, VideoProbe.Probe(output).EstimatedFrames);
+    }
+
     private VideoResult Run(VideoJob job, FfmpegPipePipeline? pipeline = null) =>
         (pipeline ?? new FfmpegPipePipeline(_core)).Run(job);
 

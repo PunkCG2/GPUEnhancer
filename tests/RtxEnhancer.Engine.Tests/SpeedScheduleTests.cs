@@ -21,6 +21,39 @@ public sealed class SpeedScheduleTests
     private static SlowSection Section(double startSeconds, double endSeconds, int factor) =>
         new(TimeSpan.FromSeconds(startSeconds), TimeSpan.FromSeconds(endSeconds), factor);
 
+    private static SlowSection CpuSection(double startSeconds, double endSeconds, int factor) =>
+        new(TimeSpan.FromSeconds(startSeconds), TimeSpan.FromSeconds(endSeconds), factor, SlowFrames.Ffmpeg);
+
+    [Fact]
+    public void ForDecodedFrames_treats_cpu_ranges_as_plain()
+    {
+        // The only section is a 4x CPU one at frames 30..60: decoded, it is 120 plain frames, so no lane is needed.
+        var s = SpeedSchedule.Create(30, 1, TimeSpan.Zero, [CpuSection(1, 2, 4)]);
+
+        var decoded = (SpeedSchedule)s.ForDecodedFrames();
+
+        Assert.Empty(decoded.Ranges);
+        Assert.Equal(1, decoded.Lanes);
+        Assert.Equal(30, decoded.OutNum);
+        Assert.Equal(1, decoded.OutDen);
+    }
+
+    [Fact]
+    public void ForDecodedFrames_shifts_later_fruc_ranges_by_cpu_expansion()
+    {
+        // CPU 4x at 30..60 becomes 120 decoded frames (+90). The FRUC 4x at 90..120 moves to 180..210.
+        var s = SpeedSchedule.Create(30, 1, TimeSpan.Zero, [CpuSection(1, 2, 4), Section(3, 4, 4)]);
+
+        var decoded = (SpeedSchedule)s.ForDecodedFrames();
+
+        Assert.Equal(new SlowRange(180, 210, 4), Assert.Single(decoded.Ranges));
+        Assert.Equal(3, decoded.Lanes);
+        AssertPhases(Phases(decoded, 180), 0.0, 0.25, 0.5, 0.75);
+        // The source schedule keeps both ranges in source space.
+        Assert.Equal(2, s.Ranges.Count);
+        Assert.Equal(SlowFrames.Ffmpeg, s.Ranges[0].Frames);
+    }
+
     [Fact]
     public void No_sections_is_one_frame_per_source()
     {

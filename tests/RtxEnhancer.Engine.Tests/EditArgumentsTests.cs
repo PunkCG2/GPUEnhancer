@@ -80,7 +80,7 @@ public sealed class EditArgumentsTests
         const string expected =
             "[1:a:0]asplit=3[p0][p1][p2];" +
             "[p0]atrim=start=0.000000:end=1.000000,asetpts=PTS-STARTPTS[a0];" +
-            "[p1]atrim=start=1.000000:end=2.000000,asetpts=PTS-STARTPTS,atempo=0.5,apad=whole_dur=2.000000,atrim=end=2.000000,volume=0[a1];" +
+            "[p1]atrim=start=1.000000:end=2.000000,asetpts=PTS-STARTPTS,aresample=48000,asetrate=24000,aresample=48000,volume=0,apad=whole_dur=2.000000,atrim=end=2.000000[a1];" +
             "[p2]atrim=start=2.000000,asetpts=PTS-STARTPTS[a2];" +
             "[a0][a1][a2]concat=n=3:v=0:a=1,volume=1[aout]";
 
@@ -91,16 +91,83 @@ public sealed class EditArgumentsTests
     }
 
     [Fact]
-    public void Four_x_stretch_uses_two_atempo()
+    public void Two_x_pitch_graph_has_no_volume_step()
+    {
+        var slow = new[] { new SlowRange(30, 60, 2) };
+        const string expected =
+            "[1:a:0]asplit=3[p0][p1][p2];" +
+            "[p0]atrim=start=0.000000:end=1.000000,asetpts=PTS-STARTPTS[a0];" +
+            "[p1]atrim=start=1.000000:end=2.000000,asetpts=PTS-STARTPTS,aresample=48000,asetrate=24000,aresample=48000,apad=whole_dur=2.000000,atrim=end=2.000000[a1];" +
+            "[p2]atrim=start=2.000000,asetpts=PTS-STARTPTS[a2];" +
+            "[a0][a1][a2]concat=n=3:v=0:a=1,volume=1[aout]";
+
+        Assert.Equal(expected, EditAudioGraph.Build(slow, 30, 1, 100, SlowAudio.Pitch));
+    }
+
+    [Fact]
+    public void Four_x_pitch_uses_asetrate_12000()
     {
         var slow = new[] { new SlowRange(0, 30, 4) };
         const string expected =
             "[1:a:0]asplit=2[p0][p1];" +
-            "[p0]atrim=start=0.000000:end=1.000000,asetpts=PTS-STARTPTS,atempo=0.5,atempo=0.5,apad=whole_dur=4.000000,atrim=end=4.000000[a0];" +
+            "[p0]atrim=start=0.000000:end=1.000000,asetpts=PTS-STARTPTS,aresample=48000,asetrate=12000,aresample=48000,apad=whole_dur=4.000000,atrim=end=4.000000[a0];" +
+            "[p1]atrim=start=1.000000,asetpts=PTS-STARTPTS[a1];" +
+            "[a0][a1]concat=n=2:v=0:a=1,volume=1[aout]";
+
+        Assert.Equal(expected, EditAudioGraph.Build(slow, 30, 1, 100, SlowAudio.Pitch));
+    }
+
+    [Fact]
+    public void Four_x_stretch_uses_rubberband_quarter_tempo()
+    {
+        var slow = new[] { new SlowRange(0, 30, 4) };
+        const string expected =
+            "[1:a:0]asplit=2[p0][p1];" +
+            "[p0]atrim=start=0.000000:end=1.000000,asetpts=PTS-STARTPTS,rubberband=tempo=0.25:transients=smooth:window=long:formant=preserved,apad=whole_dur=4.000000,atrim=end=4.000000[a0];" +
             "[p1]atrim=start=1.000000,asetpts=PTS-STARTPTS[a1];" +
             "[a0][a1]concat=n=2:v=0:a=1,volume=1[aout]";
 
         Assert.Equal(expected, EditAudioGraph.Build(slow, 30, 1, 100, SlowAudio.Stretch));
+    }
+
+    [Fact]
+    public void Decoder_cpu_range_graph()
+    {
+        // One 4x section at frames 240..270 of a 30 fps source: 240 + 120 + 90 = 450 decoded frames.
+        var cpu = new[] { new SlowRange(240, 270, 4, SlowFrames.Ffmpeg) };
+        var args = FfmpegArguments.Decoder("in.mp4", Info(), null, null, cpuSlow: cpu);
+
+        const string graph =
+            "[0:v:0]split=3[v0][v1][v2];" +
+            "[v0]trim=start_frame=0:end_frame=240,setpts=PTS-STARTPTS[o0];" +
+            "[v1]trim=start_frame=240:end_frame=270,setpts=PTS-STARTPTS,minterpolate=fps=120/1:mi_mode=mci:mc_mode=aobmc:me_mode=bidir:vsbmc=1,setpts=4*PTS,fps=30/1,tpad=stop_mode=clone:stop=120,trim=end_frame=120,setpts=PTS-STARTPTS[o1];" +
+            "[v2]trim=start_frame=270,setpts=PTS-STARTPTS[o2];" +
+            "[o0][o1][o2]concat=n=3:v=1:a=0,format=nv12[vout]";
+        AssertSequence(args, "-i", "in.mp4", "-filter_complex", graph, "-map", "[vout]",
+            "-fps_mode", "passthrough", "-pix_fmt", "nv12", "-f", "rawvideo", "-");
+        Assert.DoesNotContain("-vf", args);
+        Assert.DoesNotContain("0:v:0", args);
+    }
+
+    [Fact]
+    public void Decoder_without_cpu_ranges_unchanged()
+    {
+        var info = Info();
+        var plain = FfmpegArguments.Decoder("in.mp4", info, null, null);
+
+        Assert.Equal(plain, FfmpegArguments.Decoder("in.mp4", info, null, null, cpuSlow: null));
+        Assert.Equal(plain, FfmpegArguments.Decoder("in.mp4", info, null, null, cpuSlow: Array.Empty<SlowRange>()));
+        AssertSequence(plain, "-i", "in.mp4", "-map", "0:v:0", "-pix_fmt", "nv12", "-f", "rawvideo", "-");
+        Assert.DoesNotContain("-filter_complex", plain);
+    }
+
+    [Fact]
+    public void Four_x_silence_uses_pitch_chain_and_volume_zero()
+    {
+        var slow = new[] { new SlowRange(0, 30, 4) };
+        string graph = EditAudioGraph.Build(slow, 30, 1, 100, SlowAudio.Silence);
+
+        Assert.Contains("aresample=48000,asetrate=12000,aresample=48000,volume=0,apad=whole_dur=4.000000", graph, StringComparison.Ordinal);
     }
 
     [Fact]

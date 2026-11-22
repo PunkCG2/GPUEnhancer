@@ -15,12 +15,14 @@ internal static class FfmpegArguments
     /// Decoder: raw NV12 frames on stdout, at the displayed size rounded down to even, at the constant frame rate.
     /// Filter order: deinterlace, the constant rate (variable sources only), the square-pixel resize, the crop to even.
     /// crop, when set, is applied after the square-pixel resize and before the crop to even sizes.
+    /// cpuSlow: the slow-motion ranges whose extra frames ffmpeg makes (SlowFrames.Ffmpeg). Each one is expanded here
+    /// into its Factor x length frames by minterpolate, and the graph goes in -filter_complex. Without them the
+    /// arguments are the plain -vf form.
     public static IReadOnlyList<string> Decoder(string inputPath, VideoInfo info, TimeSpan? start, TimeSpan? duration,
-        CropRect? crop = null)
+        CropRect? crop = null, IReadOnlyList<SlowRange>? cpuSlow = null)
     {
         var a = new List<string> { "-v", "error" };
         AddSegment(a, start, duration);
-        a.AddRange(["-i", inputPath, "-map", "0:v:0"]);
 
         var filters = new List<string>();
         if (DeinterlaceFilter(info) is { } deinterlace)
@@ -33,11 +35,70 @@ internal static class FfmpegArguments
             filters.Add(string.Create(CultureInfo.InvariantCulture, $"crop={c.Width}:{c.Height}:{c.X}:{c.Y}"));
         if (info.Width % 2 != 0 || info.Height % 2 != 0)
             filters.Add("crop=trunc(iw/2)*2:trunc(ih/2)*2");
-        if (filters.Count > 0)
-            a.AddRange(["-vf", string.Join(',', filters)]);
+
+        if (cpuSlow is { Count: > 0 })
+        {
+            a.AddRange(["-i", inputPath, "-filter_complex", CpuSlowGraph(info, filters, cpuSlow),
+                "-map", "[vout]", "-fps_mode", "passthrough"]);
+        }
+        else
+        {
+            a.AddRange(["-i", inputPath, "-map", "0:v:0"]);
+            if (filters.Count > 0)
+                a.AddRange(["-vf", string.Join(',', filters)]);
+        }
 
         a.AddRange(["-pix_fmt", "nv12", "-f", "rawvideo", "-"]);
         return a;
+    }
+
+    // The -filter_complex of the decoder with CPU slow-motion ranges (sorted, non-overlapping, segment-relative frames).
+    // The base filters run on the input first; the frames are split into plain pieces and CPU pieces, and the pieces
+    // are concatenated in order. A CPU piece of L frames at Factor F becomes exactly F x L frames at the source rate:
+    // minterpolate makes the frames, setpts stretches them, fps resamples them to the rate, and tpad + trim cut the
+    // result to the exact count (minterpolate has no successor for the last frame of a piece).
+    private static string CpuSlowGraph(VideoInfo info, List<string> filters, IReadOnlyList<SlowRange> cpuSlow)
+    {
+        var pieces = new List<string>();
+        long cursor = 0;
+        foreach (SlowRange r in cpuSlow)
+        {
+            if (r.StartFrame > cursor)
+                pieces.Add($"trim=start_frame={cursor}:end_frame={r.StartFrame},setpts=PTS-STARTPTS");
+            pieces.Add(CpuPiece(info, r));
+            cursor = r.EndFrame;
+        }
+        pieces.Add($"trim=start_frame={cursor},setpts=PTS-STARTPTS");
+
+        int n = pieces.Count;
+        var graph = new System.Text.StringBuilder("[0:v:0]");
+        if (filters.Count > 0)
+            graph.Append(string.Join(',', filters)).Append(',');
+        graph.Append("split=").Append(n);
+        for (int i = 0; i < n; i++)
+            graph.Append("[v").Append(i).Append(']');
+        graph.Append(';');
+        for (int i = 0; i < n; i++)
+            graph.Append("[v").Append(i).Append("]").Append(pieces[i]).Append("[o").Append(i).Append("];");
+        for (int i = 0; i < n; i++)
+            graph.Append("[o").Append(i).Append(']');
+        graph.Append("concat=n=").Append(n).Append(":v=1:a=0,format=nv12[vout]");
+        return graph.ToString();
+    }
+
+    // One CPU range: the frames [start, end) interpolated to Factor times the rate, then back to the rate.
+    private static string CpuPiece(VideoInfo info, SlowRange r)
+    {
+        int factor = r.Factor;
+        long count = (r.EndFrame - r.StartFrame) * factor;
+        // Rates are rationals: the source rate num/den, and the interpolated rate factor*num/den.
+        string rate = string.Create(CultureInfo.InvariantCulture, $"{info.FpsNum}/{info.FpsDen}");
+        string interpolated = string.Create(CultureInfo.InvariantCulture, $"{factor * info.FpsNum}/{info.FpsDen}");
+        return string.Create(CultureInfo.InvariantCulture,
+            $"trim=start_frame={r.StartFrame}:end_frame={r.EndFrame},setpts=PTS-STARTPTS," +
+            $"minterpolate=fps={interpolated}:mi_mode=mci:mc_mode=aobmc:me_mode=bidir:vsbmc=1," +
+            $"setpts={factor}*PTS,fps={rate}," +
+            $"tpad=stop_mode=clone:stop={count},trim=end_frame={count},setpts=PTS-STARTPTS");
     }
 
     /// The filters every reader of a source video applies first, in order: deinterlace when the source is interlaced,

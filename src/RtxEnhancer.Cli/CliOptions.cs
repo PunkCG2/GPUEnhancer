@@ -353,31 +353,40 @@ public sealed record CliOptions(string Command, string? Input, string? Output, S
         return new CropRect(x, y, width, height);
     }
 
-    // start-end:factor, seconds with a dot, factor 2 or 4. The engine checks the rest.
+    // start-end:factor[:cpu], seconds with a dot, factor 2 or 4. ':cpu' makes the extra frames with ffmpeg on the CPU
+    // instead of the FRUC interpolator. The engine checks the rest.
     private static SlowSection ParseSlow(string text)
     {
-        const string message = "La opción '--slow' debe tener la forma inicio-fin:factor, por ejemplo 3.5-5:4, con factor 2 o 4.";
-        string[] halves = text.Split(':');
-        if (halves.Length != 2)
+        const string message = "La opción '--slow' debe tener la forma inicio-fin:factor[:cpu], por ejemplo 3.5-5:4:cpu, con factor 2 o 4.";
+        string[] parts = text.Split(':');
+        if (parts.Length is not (2 or 3))
             throw new UsageException(message);
-        string[] bounds = halves[0].Split('-');
+        string[] bounds = parts[0].Split('-');
         if (bounds.Length != 2
-            || !int.TryParse(halves[1], NumberStyles.None, CultureInfo.InvariantCulture, out int factor)
+            || !int.TryParse(parts[1], NumberStyles.None, CultureInfo.InvariantCulture, out int factor)
             || factor is not (2 or 4))
             throw new UsageException(message);
+        SlowFrames frames = SlowFrames.Fruc;
+        if (parts.Length == 3)
+        {
+            if (parts[2] != "cpu")
+                throw new UsageException(message);
+            frames = SlowFrames.Ffmpeg;
+        }
 
         TimeSpan start = ParseSeconds(bounds[0], allowZero: true, message);
         TimeSpan end = ParseSeconds(bounds[1], allowZero: true, message);
         if (end <= start)
             throw new UsageException(message);
-        return new SlowSection(start, end, factor);
+        return new SlowSection(start, end, factor, frames);
     }
 
     private static SlowAudio ParseSlowAudio(string text) => text.ToLowerInvariant() switch
     {
         "silence" => SlowAudio.Silence,
+        "pitch" => SlowAudio.Pitch,
         "stretch" => SlowAudio.Stretch,
-        _ => throw new UsageException("La opción '--slow-audio' debe ser silence o stretch."),
+        _ => throw new UsageException("La opción '--slow-audio' debe ser silence, pitch o stretch."),
     };
 
     // Whole number of percent. The engine checks the range (0 to 200, steps of 10).

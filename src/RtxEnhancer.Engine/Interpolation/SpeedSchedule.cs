@@ -2,8 +2,9 @@ using System.Numerics;
 
 namespace RtxEnhancer.Engine;
 
-/// Source frames [StartFrame, EndFrame) relative to the segment start, played Factor times slower.
-public readonly record struct SlowRange(long StartFrame, long EndFrame, int Factor);
+/// Source frames [StartFrame, EndFrame) relative to the segment start, played Factor times slower. Frames tells who
+/// makes the extra frames: the FRUC interpolator or the decoder (ffmpeg minterpolate).
+public readonly record struct SlowRange(long StartFrame, long EndFrame, int Factor, SlowFrames Frames = SlowFrames.Fruc);
 
 /// Frame schedule with up to three slow-motion sections. The output rate is the source rate; each source frame
 /// inside a section of factor f becomes f output frames, with phases 0, 1/f, ..., (f-1)/f.
@@ -28,9 +29,30 @@ public sealed class SpeedSchedule : IFrameSchedule
         {
             SlowRange r = ranges[i];
             _extraBefore[i + 1] = _extraBefore[i] + (r.Factor - 1) * (r.EndFrame - r.StartFrame);
-            lanes = Math.Max(lanes, r.Factor - 1);
+            // Only FRUC sections interpolate in this process or in the workers; CPU sections are done by the decoder.
+            if (r.Frames == SlowFrames.Fruc)
+                lanes = Math.Max(lanes, r.Factor - 1);
         }
         Lanes = lanes;
+    }
+
+    /// The schedule the pipeline drives, in decoded-frame space. The decoder expands each Ffmpeg range into its
+    /// Factor x length plain frames, so those ranges are dropped here and the later ranges move by (Factor-1)*length.
+    /// Only the FRUC ranges remain; Lanes comes from them alone. Source-space Ranges are not changed.
+    public IFrameSchedule ForDecodedFrames()
+    {
+        var fruc = new List<SlowRange>(Ranges.Count);
+        long shift = 0;
+        foreach (SlowRange r in Ranges)
+        {
+            if (r.Frames == SlowFrames.Ffmpeg)
+            {
+                shift += (r.Factor - 1) * (r.EndFrame - r.StartFrame);
+                continue;
+            }
+            fruc.Add(r with { StartFrame = r.StartFrame + shift, EndFrame = r.EndFrame + shift });
+        }
+        return new SpeedSchedule(OutNum, OutDen, fruc.ToArray());
     }
 
     /// Output frame rate: the source rate srcNum / srcDen.
@@ -64,7 +86,7 @@ public sealed class SpeedSchedule : IFrameSchedule
             if (end <= start)
                 throw new EngineException(EngineText.Get("Err_SlowEmpty"));
 
-            ranges.Add(new SlowRange(start, end, section.Factor));
+            ranges.Add(new SlowRange(start, end, section.Factor, section.Frames));
         }
 
         ranges.Sort((a, b) => a.StartFrame.CompareTo(b.StartFrame));

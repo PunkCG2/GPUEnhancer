@@ -52,14 +52,31 @@ public sealed class FfmpegPipePipeline(ICore core) : IVideoPipeline
         // 3. Frame schedule. A source that already reaches the target fails here, before any process starts. Slow-motion
         //    sections give a speed schedule; a target rate gives the constant-rate one. Only a job with more than one lane
         //    needs the worker; a single lane is interpolated in process.
+        // schedule counts the source frames into output frames (source space). driver is the schedule that drives the
+        // interpolation and the emission, in decoded-frame space: the decoder has already expanded the CPU sections, so
+        // it is the speed schedule of the decoded frames, and null when no FRUC section is left (nothing to interpolate).
         IFrameSchedule? schedule = null;
+        SpeedSchedule? speed = null;
         if (job.Slow is { Count: > 0 } slow)
-            schedule = SpeedSchedule.Create(info.FpsNum, info.FpsDen, job.Start ?? TimeSpan.Zero, slow);
+        {
+            speed = SpeedSchedule.Create(info.FpsNum, info.FpsDen, job.Start ?? TimeSpan.Zero, slow);
+            schedule = speed;
+        }
         else if (job.TargetFps is { } targetFps)
+        {
             schedule = FrameSchedule.Create(info.FpsNum, info.FpsDen, targetFps);
-        if (schedule is { Lanes: > 1 } && job.Worker is null)
+        }
+        IFrameSchedule? driver = schedule;
+        if (speed is not null)
+        {
+            IFrameSchedule decoded = speed.ForDecodedFrames();
+            driver = decoded is SpeedSchedule { Ranges.Count: > 0 } ? decoded : null;
+        }
+        if (driver is { Lanes: > 1 } && job.Worker is null)
             throw new EngineException(EngineText.Get("Err_FrucHelperMissing"));
-        IReadOnlyList<SlowRange>? slowRanges = (schedule as SpeedSchedule)?.Ranges;
+        // Source-space ranges for the audio graph; the CPU ones for the decoder.
+        IReadOnlyList<SlowRange>? slowRanges = speed?.Ranges;
+        IReadOnlyList<SlowRange>? cpuRanges = speed?.Ranges.Where(r => r.Frames == SlowFrames.Ffmpeg).ToList();
 
         // 4. Size: the displayed size (or the crop) rounded down to even, then the scale rules of the core.
         (int inWidth, int inHeight, int outWidth, int outHeight) = Sizes(job, caps, info.Width, info.Height);
@@ -71,7 +88,7 @@ public sealed class FfmpegPipePipeline(ICore core) : IVideoPipeline
         CheckCodecLimit(job.Codec, encWidth, encHeight);
 
         bool upscale = job.Scale is not null;
-        bool interpolating = schedule is not null;
+        bool interpolating = driver is not null;
         // The audio goes through the edit graph (re-encoded) when a section is slowed or the volume changes.
         bool audioEdited = job.IncludeAudio && job.Audio != AudioMode.None && info.HasAudio && info.AudioCodec is not null
             && (slowRanges is { Count: > 0 } || job.Volume != 100);
@@ -86,7 +103,8 @@ public sealed class FfmpegPipePipeline(ICore core) : IVideoPipeline
         long sourceFrames = EstimateFrames(info, job.Start, job.Duration);
         long totalFrames = schedule is { } counted ? counted.OutputCount(sourceFrames) : sourceFrames;
 
-        IReadOnlyList<string> decoderArgs = FfmpegArguments.Decoder(inputFull, info, job.Start, job.Duration, job.Crop);
+        IReadOnlyList<string> decoderArgs = FfmpegArguments.Decoder(inputFull, info, job.Start, job.Duration, job.Crop,
+            cpuRanges);
         string temp = outputFull + ".tmp-" + Guid.NewGuid().ToString("N") + ".mp4";
         IReadOnlyList<string> encoderArgs = FfmpegArguments.Encoder(inputFull, info, outWidth, outHeight,
             job.Codec, temp, job.Start, job.Duration, (outRateNum, outRateDen), job.EncodeMaxSide, job.IncludeAudio,
@@ -110,7 +128,7 @@ public sealed class FfmpegPipePipeline(ICore core) : IVideoPipeline
         int frameOut = FrameLayout.ByteCount(PixelFormat.Nv12, outWidth, outHeight);
         int interpBytes = FrameLayout.ByteCount(PixelFormat.Nv12, interpWidth, interpHeight);
         // The upscaling stage, when there is one, holds one more queue of output-size buffers.
-        int perPool = QueueCapacity + SpareBuffers + (schedule?.Lanes ?? 0) + 2 + (upscaleFirst ? QueueCapacity : 0);
+        int perPool = QueueCapacity + SpareBuffers + (driver?.Lanes ?? 0) + 2 + (upscaleFirst ? QueueCapacity : 0);
         var pools = new BufferPools(frameIn, frameOut, perPool);
         var inFull = new BlockingCollection<byte[]>(QueueCapacity);
         var outFull = new BlockingCollection<byte[]>(QueueCapacity);
@@ -135,9 +153,9 @@ public sealed class FfmpegPipePipeline(ICore core) : IVideoPipeline
             //    started together; their processes are registered as they start, so a cancellation during startup
             //    kills them.
             IFrameInterpolator? interpolator = null;
-            if (schedule is not null)
+            if (driver is not null)
             {
-                if (schedule.Lanes <= 1)
+                if (driver.Lanes <= 1)
                 {
                     interpolator = new InProcessFrameInterpolator(core, interpWidth, interpHeight,
                         PixelFormat.Nv12, info.ColorSpace);
@@ -146,7 +164,7 @@ public sealed class FfmpegPipePipeline(ICore core) : IVideoPipeline
                 {
                     try
                     {
-                        interpolator = FrucLaneInterpolator.Start(job.Worker!, schedule.Lanes, interpWidth,
+                        interpolator = FrucLaneInterpolator.Start(job.Worker!, driver.Lanes, interpWidth,
                             interpHeight, PixelFormat.Nv12, info.ColorSpace, linked.Token, session.AddProcess);
                     }
                     catch (Exception) when (cancel.IsCancellationRequested)
@@ -267,24 +285,24 @@ public sealed class FfmpegPipePipeline(ICore core) : IVideoPipeline
                         current = up;
                     }
 
-                    if (schedule is null)
+                    if (driver is null)
                     {
                         Output(current);
                     }
                     else
                     {
                         // Frames between decoded - 1 and decoded: the phases of source frame decoded - 1.
-                        IReadOnlyList<double> wanted = decoded == 0 ? Array.Empty<double>() : PhasesOf(schedule, decoded - 1);
+                        IReadOnlyList<double> wanted = decoded == 0 ? Array.Empty<double>() : PhasesOf(driver, decoded - 1);
                         IReadOnlyList<InterpolatedFrame> produced = interpolator!.Push(current, wanted);
                         if (previous is not null)
-                            EmitSource(schedule, decoded - 1, previous, produced);
+                            EmitSource(driver, decoded - 1, previous, produced);
                         previous = current;
                     }
                     decoded++;
                 }
 
-                if (schedule is not null && previous is not null)
-                    EmitSource(schedule, decoded - 1, previous, null);
+                if (driver is not null && previous is not null)
+                    EmitSource(driver, decoded - 1, previous, null);
             }
             catch (OperationCanceledException) when (linked.IsCancellationRequested)
             {

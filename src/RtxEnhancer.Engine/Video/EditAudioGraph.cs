@@ -4,7 +4,7 @@ using System.Text;
 namespace RtxEnhancer.Engine;
 
 // Builds the ffmpeg audio filter graph of the edit: the source audio is cut into pieces at the slow-motion ranges,
-// the slow pieces are stretched (atempo) or silenced, and the pieces are joined again, then the volume is applied.
+// the slow pieces are slowed (pitch drop, rubberband) or silenced, and the pieces are joined again, then the volume is applied.
 // Pure logic: nothing is started here.
 internal static class EditAudioGraph
 {
@@ -57,22 +57,36 @@ internal static class EditAudioGraph
         return $"{trim},asetpts=PTS-STARTPTS";
     }
 
-    // A slow piece: trimmed to its range, then stretched by atempo (two steps for factor 4), silenced in Silence mode.
+    // A slow piece: trimmed to its range, slowed by the mode's chain, then padded and trimmed to its exact stretched length.
+    // Silence is the Pitch chain made silent.
     private static string SlowPiece(SlowRange r, int fpsNum, int fpsDen, SlowAudio mode)
     {
         var text = new StringBuilder(NormalPiece(r.StartFrame, r.EndFrame, fpsNum, fpsDen));
-        // atempo accepts 0.5 to 2.0 per step: factor 2 takes one step, factor 4 takes two.
-        int steps = r.Factor == 4 ? 2 : 1;
-        for (int i = 0; i < steps; i++)
-            text.Append(",atempo=0.5");
-        // atempo ends a little short (measured: 39 ms at 2x, 153 ms at 4x), which would shift everything after the
-        // piece. Padding with silence and trimming to the exact stretched length keeps the audio on the video.
+        switch (mode)
+        {
+            case SlowAudio.Stretch:
+                // rubberband keeps the pitch: tempo is 1 / factor.
+                text.Append(",rubberband=tempo=").Append(r.Factor == 4 ? "0.25" : "0.5")
+                    .Append(":transients=smooth:window=long:formant=preserved");
+                break;
+            case SlowAudio.Pitch:
+                text.Append(PitchChain(r.Factor));
+                break;
+            default:
+                text.Append(PitchChain(r.Factor)).Append(",volume=0");
+                break;
+        }
+        // The chain can end a little short, which would shift everything after the piece. Padding with silence and
+        // trimming to the exact stretched length keeps the audio on the video.
         string stretched = Seconds((r.EndFrame - r.StartFrame) * r.Factor, fpsNum, fpsDen);
         text.Append(",apad=whole_dur=").Append(stretched).Append(",atrim=end=").Append(stretched);
-        if (mode == SlowAudio.Silence)
-            text.Append(",volume=0");
         return text.ToString();
     }
+
+    // Tape-style slow down: the samples are read as if they were 48 kHz / factor, which lengthens the piece by the
+    // factor and drops the pitch by the same ratio; resampling back to 48 kHz keeps the output rate.
+    private static string PitchChain(int factor) =>
+        $",aresample=48000,asetrate={48000 / factor},aresample=48000";
 
     // Seconds of a source frame: frame * fpsDen / fpsNum, six decimals, invariant culture.
     private static string Seconds(long frame, int fpsNum, int fpsDen) =>

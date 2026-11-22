@@ -638,6 +638,19 @@ public class CliOptionsTests
     }
 
     [Fact]
+    public void Slow_cpu_suffix_selects_ffmpeg_frames()
+    {
+        CliOptions o = CliOptions.Parse(new[]
+        {
+            "video", "a.mp4", "--slow", "3.5-5:4:cpu", "--slow", "10-12:2",
+        });
+
+        Assert.NotNull(o.Slow);
+        Assert.Equal(new SlowSection(TimeSpan.FromSeconds(3.5), TimeSpan.FromSeconds(5), 4, SlowFrames.Ffmpeg), o.Slow[0]);
+        Assert.Equal(SlowFrames.Fruc, o.Slow[1].Frames);
+    }
+
+    [Fact]
     public void Slow_fourth_is_error()
     {
         UsageException ex = Assert.Throws<UsageException>(() => CliOptions.Parse(new[]
@@ -656,6 +669,8 @@ public class CliOptionsTests
         new[] { "video", "a.mp4", "--slow", "5-5:2" },
         new[] { "video", "a.mp4", "--slow", "-1-5:2" },
         new[] { "video", "a.mp4", "--slow", "3.5-5:abc" },
+        new[] { "video", "a.mp4", "--slow", "3.5-5:4:gpu" },
+        new[] { "video", "a.mp4", "--slow", "3.5-5:4:cpu:x" },
     };
 
     [Theory]
@@ -668,6 +683,7 @@ public class CliOptionsTests
     [Theory]
     [InlineData("silence", SlowAudio.Silence)]
     [InlineData("stretch", SlowAudio.Stretch)]
+    [InlineData("pitch", SlowAudio.Pitch)]
     public void Slow_audio_values(string value, SlowAudio expected)
     {
         CliOptions o = CliOptions.Parse(new[] { "video", "a.mp4", "--slow-audio", value });
