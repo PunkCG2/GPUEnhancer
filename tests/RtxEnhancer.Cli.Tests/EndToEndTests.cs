@@ -83,6 +83,18 @@ public class EndToEndTests
     }
 
     [Fact]
+    public void Lossless_webp_writes_webp()
+    {
+        using CliTestMedia media = CliTestMedia.Create();
+        string output = Path.Combine(media.Dir, "lossless.webp");
+
+        CliResult r = Run("image", media.OpaquePng, "-o", output, "--format", "webp", "--lossless");
+
+        Assert.Equal(0, r.ExitCode);
+        Assert.Equal(ImageFormat.WebP, ImageIo.Probe(output).Format);
+    }
+
+    [Fact]
     public void Alpha_kept()
     {
         using CliTestMedia media = CliTestMedia.Create();

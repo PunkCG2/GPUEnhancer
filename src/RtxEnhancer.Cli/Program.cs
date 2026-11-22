@@ -18,17 +18,19 @@ internal static class Program
         Uso:
           rtxenh info
           rtxenh image <entrada> [-o <salida>] [--scale 1|1.5|2|3|4 | --size <ancho>x<alto>]
-                       [--quality 1-4] [--format same|png|jpg|webp] [--compression 1-100] [--overwrite]
+                       [--quality 1-4] [--format same|png|jpg|webp] [--compression 1-100] [--lossless] [--overwrite]
                        [--method vsr|generative]
           rtxenh video <entrada> [-o <salida.mp4>] [--scale 1|1.5|2|3|4 | --size <ancho>x<alto>]
-                       [--quality 1-4] [--codec hevc|h264] [--start <segundos>] [--duration <segundos>] [--overwrite]
+                       [--quality 1-4] [--codec hevc|h264|av1] [--start <segundos>] [--duration <segundos>] [--overwrite]
                        [--fps 60|120] [--order interp-first|upscale-first] [--no-upscale]
-                       [--method vsr|generative]
+                       [--method vsr|generative] [--encode-quality 10-100] [--audio original|aac|none]
+                       [--audio-bitrate 96|128|160|192|256|320]
           rtxenh probe <entrada>
 
         Valores por defecto: image --scale 2, --quality 4, --format same, --compression 92, --method vsr;
                              video --scale 2, --quality 4, --codec hevc, --method vsr,
-                           --order interp-first (upscale-first con --method generative).
+                           --order interp-first (upscale-first con --method generative),
+                           --encode-quality 80, --audio original, --audio-bitrate 192 (solo con --audio aac).
         """;
 
     private static int Main(string[] args)
@@ -133,7 +135,7 @@ internal static class Program
         string output = options.Output ?? DefaultOutput(input, options, caps);
 
         var job = new ImageJob(input, output, options.Scale!, options.Quality,
-            options.Format, options.Compression, options.Overwrite, Method: options.Method);
+            options.Format, options.Compression, options.Overwrite, Method: options.Method, Lossless: options.Lossless);
         ImageResult result = new ImageProcessor(core).Process(job, cancel);
 
         string seconds = result.Elapsed.TotalSeconds.ToString("0.00", CultureInfo.InvariantCulture);
@@ -173,7 +175,8 @@ internal static class Program
         WorkerCommand? worker = options.Fps is null ? null : FrucWorker();
         var job = new VideoJob(input, output, options.Scale, options.Quality, options.Codec,
             options.Start, options.Duration, options.Overwrite, options.Fps, options.Order, worker,
-            Method: options.Method);
+            Method: options.Method, EncodeQuality: options.EncodeQuality, Audio: options.Audio,
+            AudioBitrateKbps: options.AudioBitrateKbps);
         using var progress = new VideoProgressWriter();
         VideoResult result = new FfmpegPipePipeline(core).Run(job, progress, cancel);
         progress.Finish();

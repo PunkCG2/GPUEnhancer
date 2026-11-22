@@ -11,15 +11,18 @@ public sealed record CliOptions(string Command, string? Input, string? Output, S
     int Quality, ImageFormat? Format, int Compression, bool Overwrite,
     VideoCodec Codec = VideoCodec.Hevc, TimeSpan? Start = null, TimeSpan? Duration = null,
     int? Fps = null, FrameOrder Order = FrameOrder.InterpolateFirst, bool NoUpscale = false,
-    UpscaleMethod Method = UpscaleMethod.Vsr)
+    UpscaleMethod Method = UpscaleMethod.Vsr,
+    int EncodeQuality = 80, AudioMode Audio = AudioMode.Original, int AudioBitrateKbps = 192,   // video
+    bool Lossless = false)                                                                  // image, WebP only
 {
     private static readonly double[] AllowedScales = [1, 1.5, 2, 3, 4];
     private static readonly int[] AllowedFps = [60, 120];
 
     // Options shared by 'image' and 'video'.
     private static readonly string[] SharedOptions = ["-o", "--scale", "--size", "--quality", "--overwrite", "--method"];
-    private static readonly string[] ImageOnlyOptions = ["--format", "--compression"];
-    private static readonly string[] VideoOnlyOptions = ["--codec", "--start", "--duration", "--fps", "--order", "--no-upscale"];
+    private static readonly string[] ImageOnlyOptions = ["--format", "--compression", "--lossless"];
+    private static readonly string[] VideoOnlyOptions =
+        ["--codec", "--start", "--duration", "--fps", "--order", "--no-upscale", "--encode-quality", "--audio", "--audio-bitrate"];
 
     // Parses the arguments after the executable. Throws UsageException on any invalid or contradictory argument.
     public static CliOptions Parse(string[] args)
@@ -133,6 +136,10 @@ public sealed record CliOptions(string Command, string? Input, string? Output, S
         FrameOrder order = FrameOrder.InterpolateFirst;
         bool noUpscale = false;
         UpscaleMethod method = UpscaleMethod.Vsr;
+        int encodeQuality = 80;
+        AudioMode audio = AudioMode.Original;
+        int audioBitrate = 192;
+        bool lossless = false;
 
         var seen = new HashSet<string>(StringComparer.Ordinal);
 
@@ -205,6 +212,18 @@ public sealed record CliOptions(string Command, string? Input, string? Output, S
                 case "--method":
                     method = ParseMethod(NextValue(args, ref i, arg));
                     break;
+                case "--encode-quality":
+                    encodeQuality = ParseEncodeQuality(NextValue(args, ref i, arg));
+                    break;
+                case "--audio":
+                    audio = ParseAudio(NextValue(args, ref i, arg));
+                    break;
+                case "--audio-bitrate":
+                    audioBitrate = ParseAudioBitrate(NextValue(args, ref i, arg));
+                    break;
+                case "--lossless":
+                    lossless = true;
+                    break;
             }
         }
 
@@ -222,13 +241,45 @@ public sealed record CliOptions(string Command, string? Input, string? Output, S
                 throw new UsageException("La opción '--no-upscale' no se combina con '--scale', '--size' ni '--quality'.");
         }
 
+        if (seen.Contains("--audio-bitrate") && audio != AudioMode.Aac)
+            throw new UsageException("La opción '--audio-bitrate' solo se admite con '--audio aac'.");
+        // Lossless is WebP only; '--format same' keeps the input format, so it is refused too.
+        if (lossless && seen.Contains("--format") && format != ImageFormat.WebP)
+            throw new UsageException("La opción '--lossless' solo se admite con '--format webp'.");
+
         // Without '--order', each method takes the order that suits it.
         if (!seen.Contains("--order"))
             order = UpscaleMethods.DefaultOrder(method);
 
         ScaleRequest? effectiveScale = noUpscale ? null : size ?? scale ?? new ScaleRequest.Factor(2);
         return new CliOptions(command, input, output, effectiveScale,
-            quality, format, compression, overwrite, codec, start, duration, fps, order, noUpscale, method);
+            quality, format, compression, overwrite, codec, start, duration, fps, order, noUpscale, method,
+            encodeQuality, audio, audioBitrate, lossless);
+    }
+
+    // 10, 20, ..., 100: the steps the encoder takes.
+    private static int ParseEncodeQuality(string text)
+    {
+        if (!int.TryParse(text, NumberStyles.None, CultureInfo.InvariantCulture, out int value)
+            || value < 10 || value > 100 || value % 10 != 0)
+            throw new UsageException("La opción '--encode-quality' debe estar entre 10 y 100 y ser múltiplo de 10.");
+        return value;
+    }
+
+    private static AudioMode ParseAudio(string text) => text.ToLowerInvariant() switch
+    {
+        "original" => AudioMode.Original,
+        "aac" => AudioMode.Aac,
+        "none" => AudioMode.None,
+        _ => throw new UsageException("La opción '--audio' debe ser original, aac o none."),
+    };
+
+    private static int ParseAudioBitrate(string text)
+    {
+        if (!int.TryParse(text, NumberStyles.None, CultureInfo.InvariantCulture, out int value)
+            || !AudioBitrates.Allowed.Contains(value))
+            throw new UsageException("La opción '--audio-bitrate' debe ser 96, 128, 160, 192, 256 o 320.");
+        return value;
     }
 
     // Vsr is the default; generative uses the ONNX model next to the executable.
@@ -302,7 +353,8 @@ public sealed record CliOptions(string Command, string? Input, string? Output, S
     {
         "hevc" => VideoCodec.Hevc,
         "h264" => VideoCodec.H264,
-        _ => throw new UsageException("El códec debe ser hevc o h264."),
+        "av1" => VideoCodec.Av1,
+        _ => throw new UsageException("El códec debe ser hevc, h264 o av1."),
     };
 
     // Seconds with a decimal point, read with the invariant culture.

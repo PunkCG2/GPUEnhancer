@@ -288,6 +288,39 @@ public class VideoEndToEndTests
         Assert.True(Math.Abs(CliVideoTestMedia.CountFrames(output) - 30) <= 1, "Fotogramas distintos de 30.");
     }
 
+    [Fact]
+    public void Video_with_av1_and_quality_50_writes_av1()
+    {
+        if (!Av1Available()) return;   // no AV1 encoder here: the test does not apply
+        using var media = new CliVideoTestMedia();
+        string output = Path.Combine(media.Dir, "av1_2x.mp4");
+
+        CliResult r = Run("video", media.Basic, "-o", output, "--codec", "av1", "--encode-quality", "50");
+
+        AssertOk(r);
+        Assert.Equal("av1", VideoProbe.Probe(output).VideoCodec);
+    }
+
+    [Fact]
+    public void Audio_none_writes_no_audio()
+    {
+        using var media = new CliVideoTestMedia();
+
+        CliResult r = Run("video", media.Basic, "--audio", "none");
+
+        AssertOk(r);
+        Assert.False(VideoProbe.Probe(Path.Combine(media.Dir, "basic_2x.mp4")).HasAudio);
+    }
+
+    // Same probe the service uses: the ffmpeg found from the test's PATH and the CLI folder, then its AV1 encoder.
+    private static bool Av1Available()
+    {
+        FfmpegLocation? location = FfmpegProvider.FindUsable(Path.Combine(AppContext.BaseDirectory, "cli"),
+            Environment.GetEnvironmentVariable("PATH"),
+            Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData));
+        return location is not null && EncoderProbe.Av1Available(location);
+    }
+
     private static string Measured(double r, double g, double b) =>
         string.Create(CultureInfo.InvariantCulture, $"Media medida R={r:0.0} G={g:0.0} B={b:0.0}.");
 

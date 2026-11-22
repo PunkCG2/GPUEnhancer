@@ -274,4 +274,164 @@ public class CliOptionsTests
         Assert.Equal(@"C:\x\clip_2x_59.94fps.mp4",
             CliOptions.DefaultVideoOutputPath(@"C:\x\clip.mp4", 1280, 720, new ScaleRequest.Factor(2), (60000, 1001)));
     }
+
+    [Fact]
+    public void Encode_quality_defaults_to_80()
+    {
+        CliOptions o = CliOptions.Parse(new[] { "video", "a.mp4" });
+
+        Assert.Equal(80, o.EncodeQuality);
+    }
+
+    [Theory]
+    [InlineData("10", 10)]
+    [InlineData("50", 50)]
+    [InlineData("100", 100)]
+    public void Encode_quality_values(string value, int expected)
+    {
+        CliOptions o = CliOptions.Parse(new[] { "video", "a.mp4", "--encode-quality", value });
+
+        Assert.Equal(expected, o.EncodeQuality);
+    }
+
+    public static TheoryData<string[]> BadEncodeQualityArgs => new()
+    {
+        new[] { "video", "a.mp4", "--encode-quality", "0" },
+        new[] { "video", "a.mp4", "--encode-quality", "5" },
+        new[] { "video", "a.mp4", "--encode-quality", "15" },
+        new[] { "video", "a.mp4", "--encode-quality", "110" },
+        new[] { "video", "a.mp4", "--encode-quality", "-10" },
+        new[] { "video", "a.mp4", "--encode-quality", "abc" },
+    };
+
+    [Theory]
+    [MemberData(nameof(BadEncodeQualityArgs))]
+    public void Encode_quality_bad_values(string[] args)
+    {
+        Assert.Throws<UsageException>(() => CliOptions.Parse(args));
+    }
+
+    [Fact]
+    public void Audio_defaults_to_original_and_bitrate_to_192()
+    {
+        CliOptions o = CliOptions.Parse(new[] { "video", "a.mp4" });
+
+        Assert.Equal(AudioMode.Original, o.Audio);
+        Assert.Equal(192, o.AudioBitrateKbps);
+    }
+
+    [Theory]
+    [InlineData("original", AudioMode.Original)]
+    [InlineData("aac", AudioMode.Aac)]
+    [InlineData("none", AudioMode.None)]
+    public void Audio_values(string value, AudioMode expected)
+    {
+        CliOptions o = CliOptions.Parse(new[] { "video", "a.mp4", "--audio", value });
+
+        Assert.Equal(expected, o.Audio);
+    }
+
+    [Fact]
+    public void Audio_bad_value()
+    {
+        Assert.Throws<UsageException>(() => CliOptions.Parse(new[] { "video", "a.mp4", "--audio", "mp3" }));
+    }
+
+    [Theory]
+    [InlineData("96", 96)]
+    [InlineData("320", 320)]
+    public void Audio_bitrate_with_aac(string value, int expected)
+    {
+        CliOptions o = CliOptions.Parse(new[] { "video", "a.mp4", "--audio", "aac", "--audio-bitrate", value });
+
+        Assert.Equal(expected, o.AudioBitrateKbps);
+    }
+
+    [Fact]
+    public void Audio_bitrate_may_come_before_audio()
+    {
+        CliOptions o = CliOptions.Parse(new[] { "video", "a.mp4", "--audio-bitrate", "128", "--audio", "aac" });
+
+        Assert.Equal(AudioMode.Aac, o.Audio);
+        Assert.Equal(128, o.AudioBitrateKbps);
+    }
+
+    public static TheoryData<string[]> BadAudioBitrateArgs => new()
+    {
+        new[] { "video", "a.mp4", "--audio", "aac", "--audio-bitrate", "100" },
+        new[] { "video", "a.mp4", "--audio", "aac", "--audio-bitrate", "abc" },
+        new[] { "video", "a.mp4", "--audio", "aac", "--audio-bitrate", "64" },
+        new[] { "video", "a.mp4", "--audio-bitrate", "128" },
+        new[] { "video", "a.mp4", "--audio", "none", "--audio-bitrate", "128" },
+        new[] { "video", "a.mp4", "--audio", "original", "--audio-bitrate", "128" },
+    };
+
+    [Theory]
+    [MemberData(nameof(BadAudioBitrateArgs))]
+    public void Audio_bitrate_bad_values(string[] args)
+    {
+        Assert.Throws<UsageException>(() => CliOptions.Parse(args));
+    }
+
+    [Fact]
+    public void Video_codec_av1()
+    {
+        CliOptions o = CliOptions.Parse(new[] { "video", "a.mp4", "--codec", "av1" });
+
+        Assert.Equal(VideoCodec.Av1, o.Codec);
+    }
+
+    [Fact]
+    public void Lossless_defaults_to_false()
+    {
+        CliOptions o = CliOptions.Parse(new[] { "image", "a.png" });
+
+        Assert.False(o.Lossless);
+    }
+
+    [Fact]
+    public void Lossless_with_webp_format()
+    {
+        CliOptions o = CliOptions.Parse(new[] { "image", "a.png", "--lossless", "--format", "webp" });
+
+        Assert.True(o.Lossless);
+        Assert.Equal(ImageFormat.WebP, o.Format);
+    }
+
+    [Fact]
+    public void Lossless_without_format()
+    {
+        CliOptions o = CliOptions.Parse(new[] { "image", "a.png", "--lossless" });
+
+        Assert.True(o.Lossless);
+    }
+
+    public static TheoryData<string[]> BadLosslessArgs => new()
+    {
+        new[] { "image", "a.png", "--lossless", "--format", "png" },
+        new[] { "image", "a.png", "--format", "jpg", "--lossless" },
+        new[] { "image", "a.png", "--lossless", "--format", "same" },
+        new[] { "video", "a.mp4", "--lossless" },
+    };
+
+    [Theory]
+    [MemberData(nameof(BadLosslessArgs))]
+    public void Lossless_bad_combinations(string[] args)
+    {
+        Assert.Throws<UsageException>(() => CliOptions.Parse(args));
+    }
+
+    public static TheoryData<string[]> VideoOptionsInImage => new()
+    {
+        new[] { "image", "a.png", "--encode-quality", "50" },
+        new[] { "image", "a.png", "--audio", "aac" },
+        new[] { "image", "a.png", "--audio-bitrate", "128" },
+    };
+
+    [Theory]
+    [MemberData(nameof(VideoOptionsInImage))]
+    public void Encode_and_audio_options_are_video_only(string[] args)
+    {
+        Assert.Throws<UsageException>(() => CliOptions.Parse(args));
+    }
 }

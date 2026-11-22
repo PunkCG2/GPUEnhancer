@@ -24,6 +24,9 @@ public interface IEnhancerService : IAsyncDisposable
     // How many pictures the queue may process at once (1 = one after another).
     int MaxParallelImages { get; }
     Task<PreviewResult> PreviewAsync(JobRequest request, TimeSpan cursor, CancellationToken cancel);
+    // Whether AV1 can be encoded here: asked once after startup and again after an ffmpeg download. Runs off the UI
+    // thread; false when ffmpeg is missing. Never throws.
+    Task<bool> Av1AvailableAsync(CancellationToken cancel);
     // Whether the generative method can be used now, and why not. Asked again after a failed job or preview, since a
     // model that cannot be opened is only known then.
     (bool Available, string? Reason) GenerativeStatus();

@@ -12,8 +12,9 @@ public sealed class EnhancerServiceTests
 
     private static JobRequest Request(MediaInfo media, string output, ScaleChoice scale, int? fps = null,
         CodecChoice codec = CodecChoice.Hevc, ImageFormatChoice format = ImageFormatChoice.Same, bool overwrite = false,
-        MethodChoice method = MethodChoice.Vsr) =>
-        new(media, output, scale, 3, format, 92, codec, fps, overwrite, method);
+        MethodChoice method = MethodChoice.Vsr, int encodeQuality = 80, bool lossless = false,
+        AudioChoice audio = AudioChoice.Original, int audioBitrate = 192) =>
+        new(media, output, scale, 3, format, 92, codec, fps, overwrite, method, encodeQuality, lossless, audio, audioBitrate);
 
     private static MediaInfo Video(int width, int height, double fps, TimeSpan duration) =>
         new(MediaKind.Video, @"C:\x\video.mp4", width, height, 1_000_000, "H.264", false, fps, false, duration,
@@ -275,6 +276,59 @@ public sealed class EnhancerServiceTests
         Assert.Equal(640, info.Width);
     }
 
+    [Fact]
+    public async Task Aac_128_output_has_aac_audio()
+    {
+        using var media = new AppMedia();
+        var service = await SharedService.GetAsync();
+        MediaInfo basic = await service.ProbeAsync(media.Basic, CancellationToken.None);
+        string output = Path.Combine(media.Dir, "aac128.mp4");
+
+        await service.ProcessAsync(Request(basic, output, TwoX, audio: AudioChoice.Aac, audioBitrate: 128),
+            new Progress<ProgressInfo>(), CancellationToken.None);
+
+        Engine.VideoInfo info = Engine.VideoProbe.Probe(output);
+        Assert.True(info.HasAudio);
+        Assert.Equal("aac", info.AudioCodec);
+    }
+
+    [Fact]
+    public async Task Audio_none_output_has_no_audio()
+    {
+        using var media = new AppMedia();
+        var service = await SharedService.GetAsync();
+        MediaInfo basic = await service.ProbeAsync(media.Basic, CancellationToken.None);
+        string output = Path.Combine(media.Dir, "sinaudio.mp4");
+
+        await service.ProcessAsync(Request(basic, output, TwoX, audio: AudioChoice.None),
+            new Progress<ProgressInfo>(), CancellationToken.None);
+
+        Assert.False(Engine.VideoProbe.Probe(output).HasAudio);
+    }
+
+    [Fact]
+    public async Task Lossless_webp_is_larger_than_quality_90_webp_and_reads_back()
+    {
+        using var media = new AppMedia();
+        var service = await SharedService.GetAsync();
+        MediaInfo photo = await service.ProbeAsync(media.Photo, CancellationToken.None);
+        string lossy = Path.Combine(media.Dir, "lossy.webp");
+        string lossless = Path.Combine(media.Dir, "lossless.webp");
+
+        // Compression 90 is the lossy WebP quality; Lossless ignores it.
+        await service.ProcessAsync(new JobRequest(photo, lossy, TwoX, 3, ImageFormatChoice.WebP, 90,
+                CodecChoice.Hevc, null, true),
+            new Progress<ProgressInfo>(), CancellationToken.None);
+        await service.ProcessAsync(Request(photo, lossless, TwoX, format: ImageFormatChoice.WebP, lossless: true),
+            new Progress<ProgressInfo>(), CancellationToken.None);
+
+        Assert.True(new FileInfo(lossless).Length > new FileInfo(lossy).Length,
+            $"Sin pérdida: {new FileInfo(lossless).Length} bytes; con calidad 90: {new FileInfo(lossy).Length} bytes.");
+        MediaInfo written = await service.ProbeAsync(lossless, CancellationToken.None);
+        Assert.Equal("WebP", written.FormatName);
+        Assert.Equal((1280, 720), (written.Width, written.Height));
+    }
+
     // ---------- Preview ----------
 
     [Fact]
@@ -400,6 +454,29 @@ public sealed class EnhancerServiceTests
             CancellationToken.None);
 
         AssertPreviewFiles(preview, expectedLength: 1.5);
+    }
+
+    [Fact]
+    public async Task Preview_is_the_same_with_any_export_option()
+    {
+        using var media = new AppMedia();
+        var service = await SharedService.GetAsync();
+        MediaInfo basic = await service.ProbeAsync(media.Basic, CancellationToken.None);
+
+        PreviewResult low = await service.PreviewAsync(
+            Request(basic, string.Empty, TwoX, encodeQuality: 10, audio: AudioChoice.Aac, audioBitrate: 320),
+            TimeSpan.Zero, CancellationToken.None);
+        PreviewResult high = await service.PreviewAsync(
+            Request(basic, string.Empty, TwoX, encodeQuality: 100, audio: AudioChoice.None),
+            TimeSpan.Zero, CancellationToken.None);
+
+        Engine.VideoInfo lowInfo = Engine.VideoProbe.Probe(low.ProcessedPath);
+        Engine.VideoInfo highInfo = Engine.VideoProbe.Probe(high.ProcessedPath);
+        Assert.Equal("h264", lowInfo.VideoCodec);
+        Assert.Equal("h264", highInfo.VideoCodec);
+        Assert.Equal((highInfo.Width, highInfo.Height), (lowInfo.Width, lowInfo.Height));
+        Assert.False(lowInfo.HasAudio);
+        Assert.False(highInfo.HasAudio);
     }
 
     // Both preview files: H.264, same size, no audio, length close to the plan.

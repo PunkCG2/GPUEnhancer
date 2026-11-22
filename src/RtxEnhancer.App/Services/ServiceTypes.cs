@@ -4,7 +4,10 @@ public enum MediaKind { Image, Video }
 
 public enum ImageFormatChoice { Same, Png, Jpg, WebP }
 
-public enum CodecChoice { Hevc, H264 }
+public enum CodecChoice { Hevc, H264, Av1 }
+
+// What happens to the audio of a video: copied or converted, or left out.
+public enum AudioChoice { Original, Aac, None }
 
 public enum ScaleKind { Factor, Exact, None }
 
@@ -28,7 +31,11 @@ public sealed record MediaInfo(MediaKind Kind, string Path, int Width, int Heigh
 
 public sealed record JobRequest(MediaInfo Media, string OutputPath, ScaleChoice Scale, int Quality,
     ImageFormatChoice ImageFormat, int Compression, CodecChoice Codec, int? TargetFps, bool Overwrite,
-    MethodChoice Method = MethodChoice.Vsr);
+    MethodChoice Method = MethodChoice.Vsr,
+    int EncodeQuality = 80,                  // video: 10, 20, ..., 100
+    bool Lossless = false,                   // WebP pictures only
+    AudioChoice Audio = AudioChoice.Original,   // video
+    int AudioBitrateKbps = 192);             // video, with AudioChoice.Aac only
 
 public readonly record struct ProgressInfo(long Done, long Total, double FramesPerSecond, TimeSpan Elapsed);
 

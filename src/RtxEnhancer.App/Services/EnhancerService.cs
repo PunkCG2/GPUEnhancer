@@ -428,7 +428,8 @@ public sealed class EnhancerService : IEnhancerService
     {
         var job = new Engine.ImageJob(request.Media.Path, Path.GetFullPath(request.OutputPath),
             ToEngineScale(request.Scale), request.Quality, ToEngineImageFormat(request.ImageFormat),
-            request.Compression, request.Overwrite, Method: ToEngineMethod(request.Method), ModelDirectory: ModelDirectory);
+            request.Compression, request.Overwrite, Method: ToEngineMethod(request.Method), ModelDirectory: ModelDirectory,
+            Lossless: request.Lossless);
         Engine.ImageResult result = new Engine.ImageProcessor(core).Process(job, token);
         return new ProcessResult(result.OutputPath, result.Width, result.Height, result.Elapsed, 0, 0, []);
     }
@@ -441,7 +442,9 @@ public sealed class EnhancerService : IEnhancerService
             ToEngineCodec(request.Codec), Start: null, Duration: null, Overwrite: request.Overwrite,
             TargetFps: request.TargetFps, Order: Engine.UpscaleMethods.DefaultOrder(ToEngineMethod(request.Method)),
             Worker: request.TargetFps is null ? null : worker, EncodeMaxSide: null,
-            Method: ToEngineMethod(request.Method), ModelDirectory: ModelDirectory);
+            Method: ToEngineMethod(request.Method), ModelDirectory: ModelDirectory,
+            EncodeQuality: request.EncodeQuality, Audio: ToEngineAudio(request.Audio),
+            AudioBitrateKbps: request.AudioBitrateKbps);
 
         var relay = new Relay<Engine.VideoProgress>(p =>
             progress.Report(new ProgressInfo(p.FramesDone, p.FramesTotal, p.FramesPerSecond, p.Elapsed)));
@@ -467,6 +470,30 @@ public sealed class EnhancerService : IEnhancerService
     {
         bool available = Engine.GenerativeUpscaler.IsAvailable(ModelDirectory, out string reason);
         return (available, available ? null : reason);
+    }
+
+    // ---------- AV1 ----------
+
+    // Outside _coreGate: the probe runs ffmpeg, not the core. The probe has no cancel point and takes at most its
+    // 10 s timeout, so the token is not passed on (a cancelled task would throw, and this never throws).
+    public Task<bool> Av1AvailableAsync(CancellationToken cancel) =>
+        Task.Run(Av1Available, CancellationToken.None);
+
+    // The same ffmpeg lookup as the startup check (FfmpegPresent), then the encoder probe, which is cached per ffmpeg.
+    private static bool Av1Available()
+    {
+        try
+        {
+            string localAppData = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
+            Engine.FfmpegLocation? ffmpeg = Engine.FfmpegProvider.FindUsable(AppContext.BaseDirectory,
+                Environment.GetEnvironmentVariable("PATH"), localAppData);
+            return ffmpeg is not null && Engine.EncoderProbe.Av1Available(ffmpeg);
+        }
+        catch (Exception)
+        {
+            // Never throws: when AV1 cannot be checked it is not offered.
+            return false;
+        }
     }
 
     // ---------- Preview ----------
@@ -743,8 +770,19 @@ public sealed class EnhancerService : IEnhancerService
         _ => null,
     };
 
-    private static Engine.VideoCodec ToEngineCodec(CodecChoice codec) =>
-        codec == CodecChoice.H264 ? Engine.VideoCodec.H264 : Engine.VideoCodec.Hevc;
+    private static Engine.VideoCodec ToEngineCodec(CodecChoice codec) => codec switch
+    {
+        CodecChoice.H264 => Engine.VideoCodec.H264,
+        CodecChoice.Av1 => Engine.VideoCodec.Av1,
+        _ => Engine.VideoCodec.Hevc,
+    };
+
+    private static Engine.AudioMode ToEngineAudio(AudioChoice audio) => audio switch
+    {
+        AudioChoice.Aac => Engine.AudioMode.Aac,
+        AudioChoice.None => Engine.AudioMode.None,
+        _ => Engine.AudioMode.Original,
+    };
 
     private static Engine.ImageFormat FormatOf(string formatName) => formatName.ToUpperInvariant() switch
     {

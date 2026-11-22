@@ -31,6 +31,11 @@ public sealed class FakeEnhancerService : IEnhancerService
 
     public string? GenerativeReason { get; set; }
 
+    // What Av1AvailableAsync reports. Tests set it to model a machine with or without an AV1 encoder.
+    public bool Av1 { get; set; }
+
+    public Task<bool> Av1AvailableAsync(CancellationToken cancel) => Task.FromResult(Av1);
+
     public (bool Available, string? Reason) GenerativeStatus() =>
         (GenerativeAvailable, GenerativeAvailable ? null : GenerativeReason);
 
