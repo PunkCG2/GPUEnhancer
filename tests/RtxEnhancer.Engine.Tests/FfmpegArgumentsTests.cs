@@ -248,6 +248,45 @@ public sealed class FfmpegArgumentsTests
     }
 
     [Fact]
+    public void Default_encoder_arguments_are_unchanged_without_hdr()
+    {
+        var plain = FfmpegArguments.Encoder("in.mp4", Info(), 640, 480, VideoCodec.Hevc, "out.tmp.mp4", null, null);
+        var explicitOff = FfmpegArguments.Encoder("in.mp4", Info(), 640, 480, VideoCodec.Hevc, "out.tmp.mp4", null, null,
+            hdr: false);
+
+        Assert.Equal(plain, explicitOff);
+        Assert.DoesNotContain("p010le", plain);
+        Assert.DoesNotContain("main10", plain);
+        Assert.DoesNotContain("bt2020nc", plain);
+    }
+
+    [Fact]
+    public void Hdr_encoder_takes_p010_and_tags_the_stream()
+    {
+        var args = FfmpegArguments.Encoder("in.mp4", Info(), 640, 480, VideoCodec.Hevc, "out.tmp.mp4", null, null,
+            hdr: true);
+
+        // The raw frames on stdin: P010 with the BT.2020 PQ declarations, before the input "-".
+        AssertSequence(args, "-f", "rawvideo", "-pix_fmt", "p010le", "-s", "640x480");
+        AssertSequence(args, "-colorspace", "bt2020nc", "-color_primaries", "bt2020", "-color_trc", "smpte2084",
+            "-color_range", "tv", "-i", "-");
+        // The encoder and the stream: the same format and the same four tags.
+        AssertSequence(args, "-c:v", "hevc_nvenc");
+        AssertSequence(args, "-pix_fmt", "p010le", "-colorspace", "bt2020nc", "-color_primaries", "bt2020",
+            "-color_trc", "smpte2084", "-color_range", "tv");
+        Assert.DoesNotContain("nv12", args);
+    }
+
+    [Fact]
+    public void Hdr_hevc_uses_main10()
+    {
+        var args = FfmpegArguments.Encoder("in.mp4", Info(), 640, 480, VideoCodec.Hevc, "out.tmp.mp4", null, null,
+            hdr: true);
+
+        AssertSequence(args, "-profile:v", "main10");
+    }
+
+    [Fact]
     public void Encoder_color_709()
     {
         var args = Encoder(Info(colorSpace: new ColorSpace(ColorMatrix.Bt709, false)));

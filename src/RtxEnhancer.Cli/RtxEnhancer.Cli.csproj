@@ -30,6 +30,8 @@
   <ItemGroup>
     <Content Include="$(NativeBuildDir)rtxenh.dll" Link="native\rtxenh.dll" CopyToOutputDirectory="PreserveNewest" />
     <Content Include="$(NativeBuildDir)nvngx_vsr.dll" Link="nvngx_vsr.dll" CopyToOutputDirectory="PreserveNewest" />
+    <Content Include="$(NativeBuildDir)nvngx_truehdr.dll" Link="nvngx_truehdr.dll" CopyToOutputDirectory="PreserveNewest"
+             Condition="Exists('$(NativeBuildDir)nvngx_truehdr.dll')" />
   </ItemGroup>
 
   <!-- FRUC runtime, next to rtxenh.exe: the native core loads these from the executable folder. Missing files do not

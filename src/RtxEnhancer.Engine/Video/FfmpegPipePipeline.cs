@@ -80,13 +80,18 @@ public sealed class FfmpegPipePipeline(ICore core) : IVideoPipeline
         string temp = outputFull + ".tmp-" + Guid.NewGuid().ToString("N") + ".mp4";
         IReadOnlyList<string> encoderArgs = FfmpegArguments.Encoder(inputFull, info, outWidth, outHeight,
             job.Codec, temp, job.Start, job.Duration, (outRateNum, outRateDen), job.EncodeMaxSide, job.IncludeAudio,
-            job.EncodeQuality, job.Audio, job.AudioBitrateKbps);
+            job.EncodeQuality, job.Audio, job.AudioBitrateKbps, hdr: job.Hdr is not null);
         string ffmpeg = FfmpegLocator.Find("ffmpeg.exe");
 
         // 5. Core session for NV12 frames, only when the frames are upscaled.
         using IVsr? vsr = upscale
             ? Upscalers.Create(core, job.Method, job.ModelDirectory, inWidth, inHeight, outWidth, outHeight,
                 job.Quality, PixelFormat.Nv12, info.ColorSpace, job.MixIntensity)
+            : null;
+        // The HDR converter works on the frames that reach the encoder, at the output size: the writer is the last
+        // stage, so the conversion comes last, after the upscaling and the added frames.
+        using IHdr? hdr = job.Hdr is { } hdrSettings
+            ? core.CreateHdr(outWidth, outHeight, info.ColorSpace, hdrSettings)
             : null;
 
         // Buffers: no allocation per frame. Every stage holds a few; the rest wait in the queues.
@@ -149,7 +154,8 @@ public sealed class FfmpegPipePipeline(ICore core) : IVideoPipeline
 
             // 8. Stages: reader (decoder -> inFull), this thread (core and interpolation), writer (outFull -> encoder).
             Task reader = Task.Run(() => ReadFrames(session, decoder.StandardOutput.BaseStream, frameIn, pools, inFull));
-            Task writer = Task.Run(() => WriteFrames(session, encoder.StandardInput, frameOut, outFull, pools));
+            Task writer = Task.Run(() => WriteFrames(session, encoder.StandardInput, frameOut, outFull, pools,
+                hdr, outWidth, outHeight));
             Task upscaler = upFull is null
                 ? Task.CompletedTask
                 : Task.Run(() => UpscaleFrames(session, vsr!, inFull, upFull, pools, frameOut));
@@ -404,7 +410,8 @@ public sealed class FfmpegPipePipeline(ICore core) : IVideoPipeline
         if (outputFolder is null || !Directory.Exists(outputFolder))
             throw new EngineException(EngineText.Format("Err_OutputFolderMissing", outputFolder));
 
-        if (job.Scale is null && job.TargetFps is null)
+        // HDR alone is a job: the frames are converted and encoded at their own size and rate.
+        if (job.Scale is null && job.TargetFps is null && job.Hdr is null)
             throw new EngineException(EngineText.Get("Err_NothingToDo"));
 
         if (job.Scale is not null)
@@ -442,6 +449,20 @@ public sealed class FfmpegPipePipeline(ICore core) : IVideoPipeline
         // The bitrate matters only when the audio is encoded at it.
         if (job.Audio == AudioMode.Aac && !AudioBitrates.Allowed.Contains(job.AudioBitrateKbps))
             throw new EngineException(EngineText.Get("Err_AudioBitrate"));
+
+        if (job.Hdr is { } hdr)
+        {
+            // The 10-bit output needs HEVC or AV1; H.264 is 8-bit here.
+            if (job.Codec == VideoCodec.H264)
+                throw new EngineException(EngineText.Get("Err_HdrNeedsTenBit"));
+            if (!hdr.IsValid)
+                throw new EngineException(EngineText.Get("Err_HdrSettingsRange"));
+            if (!caps.HdrAvailable)
+                throw new EngineException(EngineText.Get("Err_HdrUnavailable"));
+            // Previews are never HDR; the HDR frames are the encoder's frames, so no scaling may follow them.
+            if (job.EncodeMaxSide is not null)
+                throw new ArgumentException("HDR no se combina con EncodeMaxSide.");
+        }
     }
 
     private static void CheckCodecLimit(VideoCodec codec, int width, int height)
@@ -555,17 +576,37 @@ public sealed class FfmpegPipePipeline(ICore core) : IVideoPipeline
         }
     }
 
-    // Writes processed frames to the encoder in order. Closing its input lets the encoder finish the file.
+    // Writes processed frames to the encoder in order. Closing its input lets the encoder finish the file. With HDR
+    // each NV12 frame is converted to one P010 buffer, owned by this stage and reused, and that buffer is written.
+    // Errors name the frame, as in the upscaling stage.
     private static void WriteFrames(Session session, StreamWriter encoderInput, int frameBytes,
-        BlockingCollection<byte[]> full, BufferPools pools)
+        BlockingCollection<byte[]> full, BufferPools pools, IHdr? hdr, int width, int height)
     {
         try
         {
             Stream stream = encoderInput.BaseStream;
+            byte[] p010 = new byte[hdr is null ? 0 : FrameLayout.ByteCount(PixelFormat.P010, width, height)];
+            long index = 0;
             foreach (byte[] buffer in full.GetConsumingEnumerable(session.Token))
             {
-                stream.Write(buffer, 0, frameBytes);
+                if (hdr is null)
+                {
+                    stream.Write(buffer, 0, frameBytes);
+                }
+                else
+                {
+                    try
+                    {
+                        hdr.Process(buffer, p010);
+                    }
+                    catch (Exception ex) when (ex is not OperationCanceledException)
+                    {
+                        throw EngineException.WithDetail("Err_CoreFrame", ex.Message, " ", index);
+                    }
+                    stream.Write(p010, 0, p010.Length);
+                }
                 pools.Give(buffer);
+                index++;
             }
             stream.Flush();
         }

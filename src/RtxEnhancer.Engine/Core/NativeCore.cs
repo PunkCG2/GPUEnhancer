@@ -14,6 +14,7 @@ public sealed class NativeCore : ICore
     private nint _session;
     private readonly HashSet<NativeVsr> _vsrs = new();
     private readonly HashSet<NativeFruc> _frucs = new();
+    private readonly HashSet<NativeHdr> _hdrs = new();
 
     public CoreCapabilities Capabilities { get; }
 
@@ -108,17 +109,46 @@ public sealed class NativeCore : ICore
         return wrapper;
     }
 
+    public IHdr CreateHdr(int width, int height, ColorSpace colorSpace, HdrSettings settings)
+    {
+        ObjectDisposedException.ThrowIf(_session == 0, this);
+
+        NativeErrors.ThrowIfFailed(NativeMethods.rtxenh_hdr_create(_session, (uint)width, (uint)height, out nint hdr));
+
+        // The native defaults are BT.709 limited range and the default settings; both are set on every new instance.
+        int status = NativeMethods.rtxenh_hdr_set_colorspace(hdr,
+            colorSpace.Matrix == ColorMatrix.Bt601 ? (int)RtxenhMatrix.Bt601 : (int)RtxenhMatrix.Bt709,
+            colorSpace.FullRange ? 1 : 0);
+        if (status == (int)RtxenhStatus.Ok)
+        {
+            status = NativeMethods.rtxenh_hdr_set_settings(hdr, (uint)settings.Contrast, (uint)settings.Saturation,
+                (uint)settings.MiddleGray, (uint)settings.MaxNits);
+        }
+        if (status != (int)RtxenhStatus.Ok)
+        {
+            NativeMethods.rtxenh_hdr_destroy(hdr);
+            NativeErrors.ThrowIfFailed(status);
+        }
+
+        var wrapper = new NativeHdr(hdr, width, height, Forget);
+        _hdrs.Add(wrapper);
+        return wrapper;
+    }
+
     public void Dispose()
     {
         if (_session == 0) return;
 
-        // VSR and FRUC instances go before the session, as the native order requires.
+        // VSR, FRUC and HDR instances go before the session, as the native order requires.
         foreach (NativeVsr vsr in _vsrs.ToArray())
             vsr.Dispose();
         _vsrs.Clear();
         foreach (NativeFruc fruc in _frucs.ToArray())
             fruc.Dispose();
         _frucs.Clear();
+        foreach (NativeHdr hdr in _hdrs.ToArray())
+            hdr.Dispose();
+        _hdrs.Clear();
 
         NativeMethods.rtxenh_session_destroy(_session);
         _session = 0;
@@ -127,6 +157,8 @@ public sealed class NativeCore : ICore
     private void Forget(NativeVsr vsr) => _vsrs.Remove(vsr);
 
     private void Forget(NativeFruc fruc) => _frucs.Remove(fruc);
+
+    private void Forget(NativeHdr hdr) => _hdrs.Remove(hdr);
 
     // Guards against a struct layout that drifted from rtxenh.h (x64 sizes).
     private static unsafe void CheckNativeLayout()
@@ -140,6 +172,11 @@ public sealed class NativeCore : ICore
         RtxenhCapabilities caps = new() { StructSize = CapabilitiesSize };
         NativeErrors.ThrowIfFailed(NativeMethods.rtxenh_query_capabilities(session, &caps));
 
+        // HDR has its own query: the capabilities struct of ABI 1 does not carry it.
+        int hdrAvailable = 0;
+        uint hdrMinMajor = 0, hdrMinMinor = 0;
+        NativeErrors.ThrowIfFailed(NativeMethods.rtxenh_hdr_query(session, &hdrAvailable, &hdrMinMajor, &hdrMinMinor));
+
         return new CoreCapabilities(
             GpuName: ReadGpuName(caps.GpuName),
             DriverMajor: (int)caps.DriverMajor,
@@ -151,7 +188,10 @@ public sealed class NativeCore : ICore
             VsrQualityMin: (int)caps.VsrQualityMin,
             VsrQualityMax: (int)caps.VsrQualityMax,
             VsrMaxScale: caps.VsrMaxScale,
-            MaxDimension: (int)caps.MaxDimension);
+            MaxDimension: (int)caps.MaxDimension,
+            HdrAvailable: hdrAvailable != 0,
+            HdrMinDriverMajor: (int)hdrMinMajor,
+            HdrMinDriverMinor: (int)hdrMinMinor);
     }
 
     private static unsafe string ReadGpuName(byte* buffer)
@@ -197,6 +237,7 @@ internal static class NativeErrors
         RtxenhStatus.ErrOutOfMemory => "Err_NativeOutOfMemory",
         RtxenhStatus.ErrNotImplemented => "Err_NativeNotImplemented",
         RtxenhStatus.ErrFrucUnavailable => "Err_NativeFrucUnavailable",
+        RtxenhStatus.ErrHdrUnavailable => "Err_HdrUnavailable",
         _ => "Err_NativeInternal",
     };
 
@@ -354,6 +395,70 @@ internal sealed class NativeFruc : IFruc
     {
         if (_handle == 0) return;
         NativeMethods.rtxenh_fruc_destroy(_handle);
+        _handle = 0;
+        _onDispose(this);
+    }
+}
+
+internal sealed class NativeHdr : IHdr
+{
+    private nint _handle;
+    private readonly int _width;
+    private readonly int _height;
+    private readonly Action<NativeHdr> _onDispose;
+
+    public NativeHdr(nint handle, int width, int height, Action<NativeHdr> onDispose)
+    {
+        _handle = handle;
+        _width = width;
+        _height = height;
+        _onDispose = onDispose;
+    }
+
+    public unsafe void Process(ReadOnlySpan<byte> nv12, Span<byte> p010)
+    {
+        ObjectDisposedException.ThrowIf(_handle == 0, this);
+
+        if (nv12.Length != FrameLayout.ByteCount(PixelFormat.Nv12, _width, _height))
+            throw new EngineException(EngineText.Get("Err_HdrInputSize"));
+        if (p010.Length != FrameLayout.ByteCount(PixelFormat.P010, _width, _height))
+            throw new EngineException(EngineText.Get("Err_HdrOutputSize"));
+
+        // NV12 stride is the width (one byte per luma sample); P010 stride is the width in 16-bit samples, in bytes.
+        fixed (byte* pIn = nv12)
+        fixed (byte* pOut = p010)
+        {
+            RtxenhFrame inFrame = new()
+            {
+                StructSize = (uint)sizeof(RtxenhFrame),
+                Mem = (int)RtxenhMem.Cpu,
+                Format = (int)RtxenhFormat.Nv12,
+                Width = (uint)_width,
+                Height = (uint)_height,
+                Stride = (uint)_width,
+                Data = pIn,
+                TimestampMs = 0,
+            };
+            RtxenhFrame outFrame = new()
+            {
+                StructSize = (uint)sizeof(RtxenhFrame),
+                Mem = (int)RtxenhMem.Cpu,
+                Format = (int)RtxenhFormat.P010,
+                Width = (uint)_width,
+                Height = (uint)_height,
+                Stride = (uint)(_width * 2),
+                Data = pOut,
+                TimestampMs = 0,
+            };
+
+            NativeErrors.ThrowIfFailed(NativeMethods.rtxenh_hdr_process(_handle, &inFrame, &outFrame));
+        }
+    }
+
+    public void Dispose()
+    {
+        if (_handle == 0) return;
+        NativeMethods.rtxenh_hdr_destroy(_handle);
         _handle = 0;
         _onDispose(this);
     }

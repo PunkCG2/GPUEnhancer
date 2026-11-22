@@ -76,10 +76,12 @@ internal static class FfmpegArguments
     /// encodeMaxSide, when set, scales the frames down to fit that side just before encoding (see EncodedSize).
     /// encodeQuality is the 10..100 export quality (its -cq comes from EncoderQuality); audio and audioBitrateKbps
     /// choose the audio (see AudioMode); includeAudio false writes no audio whatever audio says.
+    /// hdr true takes P010 frames (10 bits, BT.2020 PQ) and tags the stream so; it never comes with encodeMaxSide.
     public static IReadOnlyList<string> Encoder(string inputPath, VideoInfo info, int outWidth, int outHeight,
         VideoCodec codec, string outputPath, TimeSpan? start, TimeSpan? duration, (int Num, int Den)? outRate = null,
         int? encodeMaxSide = null, bool includeAudio = true,
-        int encodeQuality = EncoderQuality.Default, AudioMode audio = AudioMode.Original, int audioBitrateKbps = 192)
+        int encodeQuality = EncoderQuality.Default, AudioMode audio = AudioMode.Original, int audioBitrateKbps = 192,
+        bool hdr = false)
     {
         bool withAudio = includeAudio && audio != AudioMode.None;
         (int rateNum, int rateDen) = outRate ?? (info.FpsNum, info.FpsDen);
@@ -89,15 +91,18 @@ internal static class FfmpegArguments
         string transfer = bt601 ? "smpte170m" : "bt709";
         string range = info.ColorSpace.FullRange ? "pc" : "tv";
 
+        // HDR: the frames on stdin are P010 (the converter's output), declared BT.2020 with the PQ transfer.
         var a = new List<string>
         {
             "-v", "error", "-y",
-            "-f", "rawvideo", "-pix_fmt", "nv12",
+            "-f", "rawvideo", "-pix_fmt", hdr ? "p010le" : "nv12",
             "-s", string.Create(CultureInfo.InvariantCulture, $"{outWidth}x{outHeight}"),
             "-r", string.Create(CultureInfo.InvariantCulture, $"{rateNum}/{rateDen}"),
-            "-colorspace", matrix, "-color_range", range,
-            "-i", "-",
+            "-colorspace", hdr ? "bt2020nc" : matrix,
         };
+        if (hdr)
+            a.AddRange(["-color_primaries", "bt2020", "-color_trc", "smpte2084"]);
+        a.AddRange(["-color_range", hdr ? "tv" : range, "-i", "-"]);
 
         AddSegment(a, start, duration);
         // The source is the second input: its audio (unless left out) and its metadata.
@@ -114,11 +119,18 @@ internal static class FfmpegArguments
         // same picture and the same 4:2:0 stream (measured: half the CPU time of the encoder process, same speed).
         string cq = EncoderQuality.Cq(codec, encodeQuality).ToString(CultureInfo.InvariantCulture);
         a.AddRange(["-c:v", EncoderName(codec),
-            "-preset", "p5", "-rc", "vbr", "-cq", cq, "-b:v", "0", "-pix_fmt", "nv12",
-            "-colorspace", matrix, "-color_primaries", primaries, "-color_trc", transfer, "-color_range", range]);
+            "-preset", "p5", "-rc", "vbr", "-cq", cq, "-b:v", "0",
+            "-pix_fmt", hdr ? "p010le" : "nv12",
+            "-colorspace", hdr ? "bt2020nc" : matrix,
+            "-color_primaries", hdr ? "bt2020" : primaries,
+            "-color_trc", hdr ? "smpte2084" : transfer,
+            "-color_range", hdr ? "tv" : range]);
         // The hvc1 tag makes the HEVC stream play in Apple players; it is HEVC-only.
         if (hevc)
             a.AddRange(["-tag:v", "hvc1"]);
+        // HEVC carries 10 bits in the Main 10 profile.
+        if (hdr && hevc)
+            a.AddRange(["-profile:v", "main10"]);
 
         a.AddRange(withAudio ? AudioArguments(info, audio, audioBitrateKbps) : ["-an"]);
 

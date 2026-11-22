@@ -33,22 +33,56 @@ public sealed class FakeCore : ICore
     /// Number of FRUC instances created.
     public int FrucCreateCount { get; private set; }
 
-    public CoreCapabilities Capabilities { get; }
+    /// Whether the capabilities report the HDR converter as available.
+    public bool HdrAvailable { get; set; } = true;
+
+    /// Zero-based HDR frame index at which Process throws. null = never.
+    public int? HdrFailOnFrame { get; set; }
+
+    /// Sleep applied to every HDR conversion.
+    public TimeSpan HdrFrameDelay { get; set; } = TimeSpan.Zero;
+
+    /// Conversions made by every HDR converter of this core (one per frame).
+    public int HdrProcessCount { get; private set; }
+
+    /// One HDR converter created: its size, colour space and settings.
+    public record struct HdrCall(int Width, int Height, ColorSpace ColorSpace, HdrSettings Settings);
+
+    public List<HdrCall> HdrCreateCalls { get; } = new();
+
+    /// The byte every converted P010 frame is filled with.
+    public const byte HdrFill = 0x80;
+
+    private readonly float _maxScale;
+    private readonly int _maxDimension;
+
+    public CoreCapabilities Capabilities => new(
+        GpuName: "Fake GPU",
+        DriverMajor: 621,
+        DriverMinor: 14,
+        VsrAvailable: true,
+        FrucAvailable: false,
+        VsrMinDriverMajor: 0,
+        VsrMinDriverMinor: 0,
+        VsrQualityMin: 1,
+        VsrQualityMax: 4,
+        VsrMaxScale: _maxScale,
+        MaxDimension: _maxDimension,
+        HdrAvailable: HdrAvailable,
+        HdrMinDriverMajor: 0,
+        HdrMinDriverMinor: 0);
 
     public FakeCore(float maxScale = 4.0f, int maxDimension = 16384)
     {
-        Capabilities = new CoreCapabilities(
-            GpuName: "Fake GPU",
-            DriverMajor: 621,
-            DriverMinor: 14,
-            VsrAvailable: true,
-            FrucAvailable: false,
-            VsrMinDriverMajor: 0,
-            VsrMinDriverMinor: 0,
-            VsrQualityMin: 1,
-            VsrQualityMax: 4,
-            VsrMaxScale: maxScale,
-            MaxDimension: maxDimension);
+        _maxScale = maxScale;
+        _maxDimension = maxDimension;
+    }
+
+    public IHdr CreateHdr(int width, int height, ColorSpace colorSpace, HdrSettings settings)
+    {
+        if (!HdrAvailable) throw new EngineException(EngineText.Get("Err_HdrUnavailable"));
+        HdrCreateCalls.Add(new HdrCall(width, height, colorSpace, settings));
+        return new FakeHdr(this, width, height);
     }
 
     public IFruc CreateFruc(int width, int height, PixelFormat format, ColorSpace colorSpace)
@@ -71,6 +105,31 @@ public sealed class FakeCore : ICore
 
     public void Dispose()
     {
+    }
+
+    // Fills the P010 output with HdrFill and checks both buffer sizes like the native converter does.
+    private sealed class FakeHdr(FakeCore owner, int width, int height) : IHdr
+    {
+        private int _frame;
+
+        public void Process(ReadOnlySpan<byte> nv12, Span<byte> p010)
+        {
+            if (nv12.Length != FrameLayout.ByteCount(PixelFormat.Nv12, width, height))
+                throw new ArgumentException("entrada de tamano incorrecto");
+            if (p010.Length != FrameLayout.ByteCount(PixelFormat.P010, width, height))
+                throw new ArgumentException("salida de tamano incorrecto");
+
+            int index = _frame++;
+            owner.HdrProcessCount++;
+            if (owner.HdrFrameDelay > TimeSpan.Zero) Thread.Sleep(owner.HdrFrameDelay);
+            if (owner.HdrFailOnFrame == index) throw new InvalidOperationException("fallo programado de HDR");
+
+            p010.Fill(HdrFill);
+        }
+
+        public void Dispose()
+        {
+        }
     }
 
     private sealed class FakeVsr(FakeCore owner, int inWidth, int inHeight, int outWidth, int outHeight,

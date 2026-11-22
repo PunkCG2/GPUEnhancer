@@ -20,4 +20,23 @@
     <ProjectReference Include="..\RtxEnhancer.FakeWorker\RtxEnhancer.FakeWorker.csproj" />
   </ItemGroup>
 
+  <!-- The GPU tests (HdrNativeTests) load the real core from the test folder, as the CLI does. Missing files do not
+       fail the build: the tests that need them then fail, the others do not use them. -->
+  <PropertyGroup>
+    <NativeBuildDir>$(MSBuildThisFileDirectory)..\..\build\$(Configuration)\</NativeBuildDir>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <Content Include="$(NativeBuildDir)rtxenh.dll" Link="rtxenh.dll" CopyToOutputDirectory="PreserveNewest"
+             Condition="Exists('$(NativeBuildDir)rtxenh.dll')" />
+    <Content Include="$(NativeBuildDir)nvngx_vsr.dll" Link="nvngx_vsr.dll" CopyToOutputDirectory="PreserveNewest"
+             Condition="Exists('$(NativeBuildDir)nvngx_vsr.dll')" />
+    <Content Include="$(NativeBuildDir)nvngx_truehdr.dll" Link="nvngx_truehdr.dll" CopyToOutputDirectory="PreserveNewest"
+             Condition="Exists('$(NativeBuildDir)nvngx_truehdr.dll')" />
+    <Content Include="$(NativeBuildDir)NvOFFRUC.dll" Link="NvOFFRUC.dll" CopyToOutputDirectory="PreserveNewest"
+             Condition="Exists('$(NativeBuildDir)NvOFFRUC.dll')" />
+    <Content Include="$(NativeBuildDir)cudart64_110.dll" Link="cudart64_110.dll" CopyToOutputDirectory="PreserveNewest"
+             Condition="Exists('$(NativeBuildDir)cudart64_110.dll')" />
+  </ItemGroup>
+
 </Project>

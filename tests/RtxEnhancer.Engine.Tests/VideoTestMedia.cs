@@ -128,6 +128,16 @@ public sealed class VideoTestMedia : IDisposable
         "-colorspace", "bt709", "-color_primaries", "bt709", "-color_trc", "bt709",
         "-color_range", "tv", "-an");
 
+    /// 2 s of pure black (luma 16 in limited range), H.264, no audio. The HDR brightness test.
+    public string Black => Make("black.mp4",
+        "-f", "lavfi", "-i", "color=c=black:s=320x240:r=30", "-t", "2",
+        "-c:v", "libx264", "-pix_fmt", "yuv420p", "-an");
+
+    /// 2 s of pure white (luma 235 in limited range), H.264, no audio. The HDR brightness test.
+    public string White => Make("white.mp4",
+        "-f", "lavfi", "-i", "color=c=white:s=320x240:r=30", "-t", "2",
+        "-c:v", "libx264", "-pix_fmt", "yuv420p", "-an");
+
     /// 10 s, 320x240, H.264 + AAC. Used by the memory-growth test.
     public string Long10s => Make("long.mp4",
         "-f", "lavfi", "-i", Testsrc, "-f", "lavfi", "-i", "sine=frequency=440:sample_rate=48000",
@@ -257,5 +267,50 @@ public static class FfTools
             b += rgb[i * 3 + 2];
         }
         return (r / n, g / n, b / n);
+    }
+
+    /// Returns "pix_fmt,color_primaries,color_transfer,color_space" of the first video stream, in that order whatever
+    /// order ffprobe prints its entries in.
+    public static string ColorTags(string path)
+    {
+        var psi = new ProcessStartInfo(FfmpegLocator.Find("ffprobe.exe"))
+        {
+            UseShellExecute = false,
+            RedirectStandardOutput = true,
+            RedirectStandardError = true,
+            CreateNoWindow = true,
+        };
+        foreach (string a in new[]
+                 {
+                     "-v", "error", "-select_streams", "v:0",
+                     "-show_entries", "stream=pix_fmt,color_primaries,color_transfer,color_space", "-of", "default=nw=1",
+                     path,
+                 })
+            psi.ArgumentList.Add(a);
+
+        using var p = Process.Start(psi) ?? throw new InvalidOperationException("No se pudo iniciar ffprobe.");
+        string text = p.StandardOutput.ReadToEnd();
+        p.StandardError.ReadToEnd();
+        p.WaitForExit();
+
+        var values = new Dictionary<string, string>();
+        foreach (string line in text.Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
+        {
+            int eq = line.IndexOf('=');
+            if (eq > 0) values[line[..eq]] = line[(eq + 1)..];
+        }
+        return string.Join(',', new[] { "pix_fmt", "color_primaries", "color_transfer", "color_space" }
+            .Select(key => values.GetValueOrDefault(key, "?")));
+    }
+
+    /// Mean of the 10-bit luma of the first frame, decoded to gray10le (16-bit little-endian samples, 0..1023).
+    public static double MeanLuma10(string path)
+    {
+        byte[] gray = Run(["-i", path, "-frames:v", "1", "-f", "rawvideo", "-pix_fmt", "gray10le", "-"]);
+        long n = gray.Length / 2;
+        double sum = 0;
+        for (long i = 0; i < n; i++)
+            sum += gray[i * 2] | (gray[i * 2 + 1] << 8);
+        return sum / n;
     }
 }

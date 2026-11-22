@@ -171,6 +171,7 @@ public sealed class EngineTextTests
     [InlineData((int)RtxenhStatus.ErrOutOfMemory)]
     [InlineData((int)RtxenhStatus.ErrNotImplemented)]
     [InlineData((int)RtxenhStatus.ErrFrucUnavailable)]
+    [InlineData((int)RtxenhStatus.ErrHdrUnavailable)]
     [InlineData((int)RtxenhStatus.ErrInternal)]
     public void Native_error_english_is_a_phrase_with_core_text_as_detail(int status)
     {

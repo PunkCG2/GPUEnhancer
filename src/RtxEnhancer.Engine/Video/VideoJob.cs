@@ -21,7 +21,8 @@ public sealed record VideoJob(string InputPath, string OutputPath, ScaleRequest?
     int EncodeQuality = 80,           // 10, 20, ..., 100; the -cq of the codec comes from EncoderQuality
     AudioMode Audio = AudioMode.Original,
     int AudioBitrateKbps = 192,       // used with AudioMode.Aac only; one of AudioBitrates.Allowed
-    int MixIntensity = 50);           // Mixed only: 10, 20, ..., 90, the share of the generative result
+    int MixIntensity = 50,            // Mixed only: 10, 20, ..., 90, the share of the generative result
+    HdrSettings? Hdr = null);         // null = SDR output; otherwise HDR10 (HEVC or AV1, 10 bits), the last step
 
 /// What happens to the audio of the source. Original copies what the MP4 container takes and encodes the rest to AAC
 /// at 192 kbps; Aac encodes every source audio to AAC at the job's bitrate; None writes no audio at all.

@@ -56,6 +56,27 @@ internal static unsafe partial class NativeMethods
 
     [LibraryImport(LibraryName)]
     public static partial void rtxenh_fruc_destroy(nint fruc);
+
+    // SDR to HDR10 (RTX Video TrueHDR), ABI version 1.
+    [LibraryImport(LibraryName)]
+    public static partial int rtxenh_hdr_query(nint session, int* outAvailable,
+        uint* outMinDriverMajor, uint* outMinDriverMinor);
+
+    [LibraryImport(LibraryName)]
+    public static partial int rtxenh_hdr_create(nint session, uint width, uint height, out nint outHdr);
+
+    [LibraryImport(LibraryName)]
+    public static partial int rtxenh_hdr_set_colorspace(nint hdr, int matrix, int fullRange);
+
+    [LibraryImport(LibraryName)]
+    public static partial int rtxenh_hdr_set_settings(nint hdr, uint contrast, uint saturation,
+        uint middleGray, uint maxLuminance);
+
+    [LibraryImport(LibraryName)]
+    public static partial int rtxenh_hdr_process(nint hdr, RtxenhFrame* inFrame, RtxenhFrame* outFrame);
+
+    [LibraryImport(LibraryName)]
+    public static partial void rtxenh_hdr_destroy(nint hdr);
 }
 
 // RTXENH_SESSION_NO_VSR: the session does not initialise NGX / VSR; it can only do FRUC.
@@ -76,6 +97,7 @@ internal enum RtxenhStatus : int
     ErrOutOfMemory = 7,
     ErrNotImplemented = 8,
     ErrFrucUnavailable = 9,
+    ErrHdrUnavailable = 10,
     ErrInternal = 100,
 }
 
@@ -89,6 +111,7 @@ internal enum RtxenhFormat : int
 {
     Rgba8 = 0,
     Nv12 = 1,
+    P010 = 2,
 }
 
 internal enum RtxenhMatrix : int

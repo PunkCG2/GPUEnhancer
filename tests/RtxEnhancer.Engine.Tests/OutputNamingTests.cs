@@ -75,6 +75,22 @@ public sealed class OutputNamingTests : IDisposable
     }
 
     [Fact]
+    public void Output_name_ends_in_hdr()
+    {
+        Assert.Equal(@"C:\x\clip_2x_60fps_hdr.mp4",
+            OutputNaming.ForVideo(@"C:\x\clip.avi", 640, 480, new ScaleRequest.Factor(2), 60, 1, hdr: true));
+        Assert.Equal(@"C:\x\clip_2x_hdr.mp4",
+            OutputNaming.ForVideo(@"C:\x\clip.avi", 640, 480, new ScaleRequest.Factor(2), null, null, hdr: true));
+    }
+
+    [Fact]
+    public void Hdr_alone_is_named_hdr()
+    {
+        Assert.Equal(@"C:\x\clip_hdr.mp4",
+            OutputNaming.ForVideo(@"C:\x\clip.avi", 640, 480, null, null, null, hdr: true));
+    }
+
+    [Fact]
     public void Video_output_never_equals_input()
     {
         string input = @"C:\x\clip_2x.mp4";

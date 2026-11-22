@@ -22,10 +22,11 @@ public static class OutputNaming
         return Build(inputPath, [ScaleLabel(scale, outWidth, outHeight)], extension);
     }
 
-    /// Always MP4. Parts: the scale label (absent when scale is null) and the frame rate label when a rate is given
-    /// ("60fps"; "59.94fps" when the denominator is not 1). At least one of the two must be present.
+    /// Always MP4. Parts: the scale label (absent when scale is null), the frame rate label when a rate is given
+    /// ("60fps"; "59.94fps" when the denominator is not 1), and "hdr" last when hdr is true. At least one of the
+    /// scale, the rate and hdr must be present.
     public static string ForVideo(string inputPath, int outWidth, int outHeight, ScaleRequest? scale,
-        int? outFpsNum, int? outFpsDen)
+        int? outFpsNum, int? outFpsDen, bool hdr = false)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(inputPath);
 
@@ -36,8 +37,9 @@ public static class OutputNaming
             if (num <= 0 || den <= 0) throw new ArgumentOutOfRangeException(nameof(outFpsDen));
             parts.Add(RateLabel(num, den));
         }
-        if (parts.Count == 0)
+        if (parts.Count == 0 && !hdr)
             throw new ArgumentException(EngineText.Get("Err_NothingToName"));
+        if (hdr) parts.Add("hdr");
 
         return Build(inputPath, parts, "mp4");
     }

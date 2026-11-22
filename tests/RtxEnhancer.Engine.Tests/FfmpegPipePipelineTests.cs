@@ -432,6 +432,53 @@ public sealed class FfmpegPipePipelineTests : IDisposable
         AssertNoLeftovers(output, pipeline);
     }
 
+    [Fact]
+    public void Writer_converts_every_frame_once()
+    {
+        string output = Out("hdr_fake_2x.mp4");
+        var result = Run(new VideoJob(_media.Basic, output, new ScaleRequest.Factor(2), 4, Hdr: new HdrSettings()));
+
+        // One conversion per frame that reaches the encoder, at the output size, with the input's colour space.
+        Assert.Equal(result.Frames, _core.HdrProcessCount);
+        var call = Assert.Single(_core.HdrCreateCalls);
+        Assert.Equal((640, 480), (call.Width, call.Height));
+        Assert.Equal(VideoProbe.Probe(_media.Basic).ColorSpace, call.ColorSpace);
+        Assert.Equal(new HdrSettings(), call.Settings);
+
+        // The P010 frames went to the encoder as 10-bit.
+        Assert.Equal("yuv420p10le", VideoProbe.Probe(output).PixelFormat);
+    }
+
+    [Fact]
+    public void Hdr_failure_names_the_frame_and_leaves_nothing()
+    {
+        string output = Out("hdr_failed_2x.mp4");
+        _core.HdrFailOnFrame = 10;
+        var pipeline = new FfmpegPipePipeline(_core);
+
+        var ex = Assert.Throws<EngineException>(() =>
+            pipeline.Run(new VideoJob(_media.Basic, output, new ScaleRequest.Factor(2), 4, Hdr: new HdrSettings())));
+
+        Assert.StartsWith(EngineText.Format("Err_CoreFrame", 10), ex.Message);
+        AssertNoLeftovers(output, pipeline);
+    }
+
+    [Fact]
+    public void Cancel_during_hdr_leaves_nothing()
+    {
+        string output = Out("hdr_cancelled_2x.mp4");
+        _core.HdrFrameDelay = TimeSpan.FromMilliseconds(20);
+        var pipeline = new FfmpegPipePipeline(_core);
+        using var cts = new CancellationTokenSource();
+        cts.CancelAfter(TimeSpan.FromMilliseconds(300));
+
+        Assert.Throws<OperationCanceledException>(() =>
+            pipeline.Run(new VideoJob(_media.Basic, output, new ScaleRequest.Factor(2), 4, Hdr: new HdrSettings()),
+                null, cts.Token));
+
+        AssertNoLeftovers(output, pipeline);
+    }
+
     private static FfmpegLocation Location()
     {
         string ffmpeg = FfmpegLocator.Find("ffmpeg.exe");
