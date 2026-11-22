@@ -19,7 +19,9 @@ public sealed partial class QueueItemViewModel : ObservableObject
     private const int H264MaxSide = 4096;
     private const double RepeatWarningShare = 0.10;
     private const int DefaultQuality = 3;
-    private const int DefaultCompression = 92;
+    private const int DefaultEncodeQuality = 80;
+    private const int DefaultImageQuality = 90;
+    private const int DefaultAudioBitrateKbps = 192;
     private static readonly char[] ForbiddenNameChars =
         Path.GetInvalidFileNameChars().Concat(new[] { '/', '\\' }).ToArray();
 
@@ -40,6 +42,11 @@ public sealed partial class QueueItemViewModel : ObservableObject
     private readonly OptionViewModel<int?> _fpsOriginal;
     private readonly OptionViewModel<CodecChoice> _codecHevc;
     private readonly OptionViewModel<CodecChoice> _codecH264;
+    private readonly OptionViewModel<CodecChoice> _codecAv1;
+    private readonly OptionViewModel<AudioChoice> _audioOriginal;
+    private readonly OptionViewModel<AudioChoice> _audioAac;
+    private readonly OptionViewModel<AudioChoice> _audioNone;
+    private readonly OptionViewModel<int> _audioBitrateDefault;
     private readonly OptionViewModel<ImageFormatChoice> _formatSame;
     private readonly OptionViewModel<int> _qualityDefault;
     private readonly OptionViewModel<MethodChoice> _methodVsr;
@@ -73,7 +80,13 @@ public sealed partial class QueueItemViewModel : ObservableObject
     private OptionViewModel<CodecChoice> _selectedCodec;
     private OptionViewModel<ImageFormatChoice> _selectedFormat;
     private OptionViewModel<MethodChoice> _selectedMethod;
-    private int _compression = DefaultCompression;
+    private int _encodeQuality = DefaultEncodeQuality;
+    private int _imageQuality = DefaultImageQuality;
+    private bool _lossless;
+    private OptionViewModel<AudioChoice> _selectedAudio;
+    private OptionViewModel<int> _selectedAudioBitrate;
+    // The codec choices offered now: AV1 is in it only while the service has it (see SyncCodecOptions).
+    private IReadOnlyList<OptionViewModel<CodecChoice>> _codecOptions;
     private string _exactWidthText = string.Empty;
     private string _exactHeightText = string.Empty;
 
@@ -128,7 +141,22 @@ public sealed partial class QueueItemViewModel : ObservableObject
 
         _codecHevc = new OptionViewModel<CodecChoice>(CodecChoice.Hevc, () => L["Option_Hevc"], () => L["Option_HevcTip"]);
         _codecH264 = new OptionViewModel<CodecChoice>(CodecChoice.H264, () => L["Option_H264"], () => L["Option_H264Tip"]);
-        CodecOptions = new List<OptionViewModel<CodecChoice>> { _codecHevc, _codecH264 };
+        _codecAv1 = new OptionViewModel<CodecChoice>(CodecChoice.Av1, () => L["Option_Av1"], () => L["Option_Av1Tip"]);
+        _codecOptions = new List<OptionViewModel<CodecChoice>> { _codecHevc, _codecH264 };
+
+        _audioOriginal = new OptionViewModel<AudioChoice>(AudioChoice.Original, () => L["Option_AudioOriginal"],
+            () => L["Option_AudioOriginalTip"]);
+        _audioAac = new OptionViewModel<AudioChoice>(AudioChoice.Aac, () => L["Option_AudioAac"]);
+        _audioNone = new OptionViewModel<AudioChoice>(AudioChoice.None, () => L["Option_AudioNone"]);
+        AudioOptions = new List<OptionViewModel<AudioChoice>> { _audioOriginal, _audioAac, _audioNone };
+
+        var bitrates = new List<OptionViewModel<int>>();
+        foreach (int kbps in new[] { 96, 128, 160, 192, 256, 320 })
+        {
+            bitrates.Add(new OptionViewModel<int>(kbps, () => L.Format("Option_Kbps", kbps)));
+        }
+        AudioBitrateOptions = bitrates;
+        _audioBitrateDefault = bitrates.Single(o => o.Value == DefaultAudioBitrateKbps);
 
         _formatSame = new OptionViewModel<ImageFormatChoice>(ImageFormatChoice.Same, () => L["Option_SameFormat"]);
         FormatOptions = new List<OptionViewModel<ImageFormatChoice>>
@@ -150,6 +178,8 @@ public sealed partial class QueueItemViewModel : ObservableObject
         _selectedCodec = _codecHevc;
         _selectedFormat = _formatSame;
         _selectedMethod = _methodVsr;
+        _selectedAudio = _audioOriginal;
+        _selectedAudioBitrate = _audioBitrateDefault;
 
         _previewCommand = new RelayCommand(_ => _ = StartPreviewAsync(null), _ => CanGeneratePreview);
         _resetNameCommand = new RelayCommand(_ => ResetOutputName(), _ => CanResetOutputName);

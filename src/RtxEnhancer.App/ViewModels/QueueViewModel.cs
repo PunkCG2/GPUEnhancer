@@ -183,6 +183,7 @@ public sealed class QueueViewModel : ObservableObject, IAsyncDisposable
                     StartFfmpegDownload();
                 }
             }
+            await ProbeAv1Async().ConfigureAwait(false);
         }
         catch (Exception ex)
         {
@@ -191,6 +192,19 @@ public sealed class QueueViewModel : ObservableObject, IAsyncDisposable
                 _host.StartupError = ex.Message;
                 RefreshAll();
             }
+        }
+    }
+
+    // Background thread, no gate held. The AV1 encoder is probed after each startup and each download, so the rows
+    // list AV1 only when the service has it. The probe runs after the startup is published: the window is not held back
+    // by it. Av1AvailableAsync never throws.
+    private async Task ProbeAv1Async()
+    {
+        bool available = await _host.Service.Av1AvailableAsync(CancellationToken.None).ConfigureAwait(false);
+        lock (_host.Gate)
+        {
+            _host.Av1Available = available;
+            RefreshAll();
         }
     }
 
@@ -1022,6 +1036,11 @@ public sealed class QueueViewModel : ObservableObject, IAsyncDisposable
             }
             _download.Hide();
             RefreshAll();
+        }
+
+        if (info is not null)
+        {
+            await ProbeAv1Async().ConfigureAwait(false);
         }
     }
 

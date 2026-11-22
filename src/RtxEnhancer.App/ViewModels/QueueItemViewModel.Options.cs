@@ -220,7 +220,8 @@ public sealed partial class QueueItemViewModel
         }
     }
 
-    public IReadOnlyList<OptionViewModel<CodecChoice>> CodecOptions { get; }
+    // HEVC, H.264, and AV1 when the service offers it. Rebuilt by SyncCodecOptions, which raises its PropertyChanged.
+    public IReadOnlyList<OptionViewModel<CodecChoice>> CodecOptions => _codecOptions;
 
     public OptionViewModel<CodecChoice> SelectedCodec
     {
@@ -229,7 +230,7 @@ public sealed partial class QueueItemViewModel
         {
             lock (_host.Gate)
             {
-                if (!IsEditable || ReferenceEquals(_selectedCodec, value))
+                if (!IsEditable || ReferenceEquals(_selectedCodec, value) || !_codecOptions.Contains(value))
                 {
                     return;
                 }
@@ -258,7 +259,8 @@ public sealed partial class QueueItemViewModel
         }
     }
 
-    public bool IsCompressionVisible
+    // The quality of the picture: JPG always has it; WebP has it unless it is lossless (then the encoding is exact).
+    public bool IsImageQualityVisible
     {
         get
         {
@@ -267,13 +269,14 @@ public sealed partial class QueueItemViewModel
                 return false;
             }
             var format = EffectiveImageFormat();
-            return format is ImageFormatChoice.Jpg or ImageFormatChoice.WebP;
+            return format == ImageFormatChoice.Jpg || (format == ImageFormatChoice.WebP && !_lossless);
         }
     }
 
-    public int Compression
+    // Quality of the picture, 10..100 in steps of 10. Like the other sliders, the value is snapped to a step.
+    public int ImageQuality
     {
-        get => _compression;
+        get => _imageQuality;
         set
         {
             lock (_host.Gate)
@@ -282,11 +285,96 @@ public sealed partial class QueueItemViewModel
                 {
                     return;
                 }
-                _compression = value;
+                _imageQuality = SnapQuality(value);
                 OptionChanged(affectsPreview: false);
             }
         }
     }
+
+    // "Sin pérdida": WebP pictures only. Ticked, the picture is encoded exactly and ImageQuality is not used.
+    public bool IsLosslessVisible => IsImage && EffectiveImageFormat() == ImageFormatChoice.WebP;
+
+    public bool Lossless
+    {
+        get => _lossless;
+        set
+        {
+            lock (_host.Gate)
+            {
+                if (!IsEditable)
+                {
+                    return;
+                }
+                _lossless = value;
+                OptionChanged(affectsPreview: false);
+            }
+        }
+    }
+
+    // Quality of the video, 10..100 in steps of 10. Only the codecs that take a quality use it.
+    public int EncodeQuality
+    {
+        get => _encodeQuality;
+        set
+        {
+            lock (_host.Gate)
+            {
+                if (!IsEditable)
+                {
+                    return;
+                }
+                _encodeQuality = SnapQuality(value);
+                OptionChanged(affectsPreview: false);
+            }
+        }
+    }
+
+    public IReadOnlyList<OptionViewModel<AudioChoice>> AudioOptions { get; }
+
+    public OptionViewModel<AudioChoice> SelectedAudio
+    {
+        get => _selectedAudio;
+        set
+        {
+            lock (_host.Gate)
+            {
+                if (!IsEditable || ReferenceEquals(_selectedAudio, value))
+                {
+                    return;
+                }
+                _selectedAudio = value;
+                OptionChanged(affectsPreview: false);
+            }
+        }
+    }
+
+    // The audio controls are for a video that has an audio track; a picture or a silent video has nothing to choose.
+    public bool IsAudioVisible => IsVideo && _media?.AudioCodec is not null;
+
+    public IReadOnlyList<OptionViewModel<int>> AudioBitrateOptions { get; }
+
+    public OptionViewModel<int> SelectedAudioBitrate
+    {
+        get => _selectedAudioBitrate;
+        set
+        {
+            lock (_host.Gate)
+            {
+                if (!IsEditable || ReferenceEquals(_selectedAudioBitrate, value))
+                {
+                    return;
+                }
+                _selectedAudioBitrate = value;
+                OptionChanged(affectsPreview: false);
+            }
+        }
+    }
+
+    // The bitrate only matters when the audio is re-encoded to AAC: Original and None do not use it.
+    public bool IsAudioBitrateVisible => IsAudioVisible && _selectedAudio.Value == AudioChoice.Aac;
+
+    private static int SnapQuality(int value) =>
+        Math.Clamp((int)Math.Round(value / 10.0, MidpointRounding.AwayFromZero) * 10, 10, 100);
 
     public string? AlphaWarning =>
         _media is { Kind: MediaKind.Image, HasAlpha: true } && EffectiveImageFormat() == ImageFormatChoice.Jpg

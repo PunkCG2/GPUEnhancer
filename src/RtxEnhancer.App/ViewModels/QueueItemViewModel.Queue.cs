@@ -117,6 +117,14 @@ public sealed partial class QueueItemViewModel
         {
             option.RelabelAll();
         }
+        foreach (var option in AudioOptions)
+        {
+            option.RelabelAll();
+        }
+        foreach (var option in AudioBitrateOptions)
+        {
+            option.RelabelAll();
+        }
         Refresh();
     }
 
@@ -155,7 +163,8 @@ public sealed partial class QueueItemViewModel
     }
 
     // Caller holds the gate. Copies the options of the source row, adapting what is not allowed here
-    // (in this order: FPS, unticked 1x with Original FPS, scale, H.264). Returns true when anything was adapted.
+    // (in this order: generative, FPS, unticked 1x with Original FPS, scale, H.264, AV1). Returns true when anything was
+    // adapted. The export options (quality, lossless, audio) are copied as they are.
     internal bool ApplySettingsFrom(QueueItemViewModel source)
     {
         bool video = IsVideo;
@@ -166,17 +175,23 @@ public sealed partial class QueueItemViewModel
         _exactWidthText = source._exactWidthText;
         _exactHeightText = source._exactHeightText;
         _selectedQuality = QualityOptions.Single(o => o.Value == source._selectedQuality.Value);
-        _compression = source._compression;
+        _imageQuality = source._imageQuality;
+        _encodeQuality = source._encodeQuality;
+        _lossless = source._lossless;
+        _selectedAudio = AudioOptions.Single(o => o.Value == source._selectedAudio.Value);
+        _selectedAudioBitrate = AudioBitrateOptions.Single(o => o.Value == source._selectedAudioBitrate.Value);
         if (video)
         {
             _selectedFps = FpsOptions.Single(o => o.Value == source._selectedFps.Value);
-            _selectedCodec = CodecOptions.Single(o => o.Value == source._selectedCodec.Value);
+            // AV1 is not offered here when the service lacks it: the choice falls back to HEVC (see step 5).
+            _selectedCodec = CodecOptions.FirstOrDefault(o => o.Value == source._selectedCodec.Value) ?? _codecHevc;
         }
         else
         {
             _selectedFormat = FormatOptions.Single(o => o.Value == source._selectedFormat.Value);
         }
         bool wantsH264 = video && source._selectedCodec.Value == CodecChoice.H264;
+        bool wantsAv1 = video && source._selectedCodec.Value == CodecChoice.Av1;
 
         bool adapted = false;
         Refresh();
@@ -221,6 +236,12 @@ public sealed partial class QueueItemViewModel
 
         // 4. H.264 not allowed for the output size: HEVC (Refresh has already switched it).
         if (wantsH264 && _selectedCodec.Value == CodecChoice.Hevc)
+        {
+            adapted = true;
+        }
+
+        // 5. AV1 not offered here: HEVC (the choice was already replaced when it was copied).
+        if (wantsAv1 && _selectedCodec.Value != CodecChoice.Av1)
         {
             adapted = true;
         }

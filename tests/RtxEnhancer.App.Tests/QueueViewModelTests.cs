@@ -560,7 +560,7 @@ public sealed class QueueViewModelTests
         item.SelectedScale = Pick.ScaleFactor(item, 3);
         item.SelectedQuality = Pick.Quality(item, 4);
         item.SelectedFormat = Pick.Format(item, ImageFormatChoice.Jpg);
-        item.Compression = 80;
+        item.ImageQuality = 80;
 
         queue.ProcessCommand.Execute(null);
         await Wait.UntilAsync(() => fake.ProcessCalls.Count == 1, "proceso");
@@ -1178,5 +1178,103 @@ public sealed class QueueViewModelTests
         Assert.True(fake.ProcessCalls[0].Token.IsCancellationRequested);
         Assert.True(fake.PreviewCalls[0].Token.IsCancellationRequested);
         Assert.Equal(1, fake.DisposeCount);
+    }
+
+    // ---------- Export options: AV1 flag, request, copy ----------
+
+    [Fact]
+    public async Task Av1_is_listed_only_when_the_service_offers_it()
+    {
+        var fake = Samples.NewFake();
+        await using var queue = await Harness.ReadyAsync(fake);
+        var clip = await Harness.AddAsync(queue, Samples.Clip);
+
+        Assert.Equal(new[] { CodecChoice.Hevc, CodecChoice.H264 }, clip.CodecOptions.Select(o => o.Value));
+
+        fake.Av1 = true;
+        await queue.InitializeAsync();
+
+        Assert.Contains(clip.CodecOptions, o => o.Value == CodecChoice.Av1);
+        var added = await Harness.AddAsync(queue, Samples.Full);
+        Assert.Equal(new[] { CodecChoice.Hevc, CodecChoice.H264, CodecChoice.Av1 },
+            added.CodecOptions.Select(o => o.Value));
+        Assert.Equal(new[] { CodecChoice.Hevc, CodecChoice.H264, CodecChoice.Av1 },
+            clip.CodecOptions.Select(o => o.Value));
+    }
+
+    [Fact]
+    public async Task Row_on_av1_returns_to_hevc_when_av1_goes_away()
+    {
+        var fake = Samples.NewFake();
+        fake.Av1 = true;
+        await using var queue = await Harness.ReadyAsync(fake);
+        var clip = await Harness.AddAsync(queue, Samples.Clip);
+        clip.SelectedCodec = Pick.Codec(clip, CodecChoice.Av1);
+        Assert.Equal(CodecChoice.Av1, clip.SelectedCodec.Value);
+
+        fake.Av1 = false;
+        await queue.InitializeAsync();
+
+        Assert.Equal(CodecChoice.Hevc, clip.SelectedCodec.Value);
+        Assert.DoesNotContain(clip.CodecOptions, o => o.Value == CodecChoice.Av1);
+    }
+
+    [Fact]
+    public async Task Request_carries_the_export_options()
+    {
+        var fake = Samples.NewFake();
+        fake.Av1 = true;
+        await using var queue = await Harness.ReadyAsync(fake);
+        queue.BatchFolder = @"C:\x\salida";
+        var clip = await Harness.AddAsync(queue, Samples.Clip);
+        clip.SelectedCodec = Pick.Codec(clip, CodecChoice.Av1);
+        clip.EncodeQuality = 50;
+        clip.SelectedAudio = clip.AudioOptions.Single(o => o.Value == AudioChoice.Aac);
+        clip.SelectedAudioBitrate = clip.AudioBitrateOptions.Single(o => o.Value == 128);
+
+        queue.ProcessCommand.Execute(null);
+        await Wait.UntilAsync(() => fake.ProcessCalls.Count == 1, "proceso");
+
+        var request = fake.ProcessCalls[^1].Request;
+        Assert.Equal(CodecChoice.Av1, request.Codec);
+        Assert.Equal(50, request.EncodeQuality);
+        Assert.Equal(AudioChoice.Aac, request.Audio);
+        Assert.Equal(128, request.AudioBitrateKbps);
+        Assert.False(request.Lossless);
+        fake.ProcessCalls[^1].Complete(new ProcessResult(request.OutputPath, 1280, 720, TimeSpan.Zero, 0, 0, []));
+        await Wait.UntilAsync(() => !queue.IsBusy, "fin del lote");
+    }
+
+    [Fact]
+    public async Task Copy_settings_carries_export_options_and_adapts_av1()
+    {
+        var fake = Samples.NewFake();
+        fake.Av1 = true;
+        await using var queue = await Harness.ReadyAsync(fake);
+        var clip = await Harness.AddAsync(queue, Samples.Clip);
+        clip.SelectedCodec = Pick.Codec(clip, CodecChoice.Av1);
+        clip.EncodeQuality = 50;
+        clip.SelectedAudio = clip.AudioOptions.Single(o => o.Value == AudioChoice.None);
+        var target = await Harness.AddAsync(queue, Samples.Clip60);
+        var photo = await Harness.AddAsync(queue, Samples.Photo);
+        photo.SelectedFormat = Pick.Format(photo, ImageFormatChoice.WebP);
+        photo.Lossless = true;
+        photo.ImageQuality = 70;
+        var jpeg = await Harness.AddAsync(queue, Samples.Jpeg);
+
+        queue.Selected = clip;
+        queue.ApplyToAllCommand.Execute(null);
+
+        Assert.Equal(CodecChoice.Av1, target.SelectedCodec.Value);
+        Assert.Equal(50, target.EncodeQuality);
+        Assert.Equal(AudioChoice.None, target.SelectedAudio.Value);
+        Assert.False(target.AdjustedNotice);
+
+        queue.Selected = photo;
+        queue.ApplyToAllCommand.Execute(null);
+
+        Assert.True(jpeg.Lossless);
+        Assert.Equal(70, jpeg.ImageQuality);
+        Assert.Equal(ImageFormatChoice.WebP, jpeg.SelectedFormat.Value);
     }
 }

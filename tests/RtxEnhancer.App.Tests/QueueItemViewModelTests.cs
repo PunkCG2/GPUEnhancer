@@ -643,19 +643,19 @@ public sealed class QueueItemViewModelTests
     }
 
     [Fact]
-    public async Task Compression_visible()
+    public async Task Image_quality_visible()
     {
         var fake = Samples.NewFake();
         await using var queue = await Harness.ReadyAsync(fake);
 
         var jpeg = await Harness.AddAsync(queue, Samples.Jpeg);
-        Assert.True(jpeg.IsCompressionVisible);
+        Assert.True(jpeg.IsImageQualityVisible);
 
         var photo = await Harness.AddAsync(queue, Samples.Photo);
-        Assert.False(photo.IsCompressionVisible);
+        Assert.False(photo.IsImageQualityVisible);
 
         photo.SelectedFormat = Pick.Format(photo, ImageFormatChoice.Jpg);
-        Assert.True(photo.IsCompressionVisible);
+        Assert.True(photo.IsImageQualityVisible);
     }
 
     [Fact]
@@ -973,7 +973,7 @@ public sealed class QueueItemViewModelTests
         await Wait.UntilAsync(() => item.Preview != null, "vista previa lista");
 
         item.SelectedFormat = Pick.Format(item, ImageFormatChoice.Jpg);
-        item.Compression = 50;
+        item.ImageQuality = 50;
 
         Assert.NotNull(item.Preview);
     }
@@ -1039,5 +1039,147 @@ public sealed class QueueItemViewModelTests
             context.Pump();
             Assert.True(Volatile.Read(ref raised) > 0);
         }
+    }
+
+    // ---------- Export options: quality, lossless, audio ----------
+
+    [Fact]
+    public async Task New_row_defaults()
+    {
+        var fake = Samples.NewFake();
+        await using var queue = await Harness.ReadyAsync(fake);
+
+        var clip = await Harness.AddAsync(queue, Samples.Clip);
+
+        Assert.Equal(80, clip.EncodeQuality);
+        Assert.Equal(90, clip.ImageQuality);
+        Assert.False(clip.Lossless);
+        Assert.Equal(AudioChoice.Original, clip.SelectedAudio.Value);
+        Assert.Equal(192, clip.SelectedAudioBitrate.Value);
+    }
+
+    [Fact]
+    public async Task Quality_setters_snap_to_tens()
+    {
+        var fake = Samples.NewFake();
+        await using var queue = await Harness.ReadyAsync(fake);
+        var clip = await Harness.AddAsync(queue, Samples.Clip);
+        var photo = await Harness.AddAsync(queue, Samples.Photo);
+
+        clip.EncodeQuality = 84;
+        Assert.Equal(80, clip.EncodeQuality);
+        clip.EncodeQuality = 85;
+        Assert.Equal(90, clip.EncodeQuality);
+        clip.EncodeQuality = 3;
+        Assert.Equal(10, clip.EncodeQuality);
+        clip.EncodeQuality = 140;
+        Assert.Equal(100, clip.EncodeQuality);
+
+        photo.ImageQuality = 84;
+        Assert.Equal(80, photo.ImageQuality);
+        photo.ImageQuality = 3;
+        Assert.Equal(10, photo.ImageQuality);
+    }
+
+    [Fact]
+    public async Task Lossless_shows_only_for_webp_and_hides_the_quality_slider()
+    {
+        var fake = Samples.NewFake();
+        await using var queue = await Harness.ReadyAsync(fake);
+        var clip = await Harness.AddAsync(queue, Samples.Clip);
+        var photo = await Harness.AddAsync(queue, Samples.Photo);
+
+        // A video is never a WebP picture, and a PNG picture has no quality slider.
+        Assert.False(clip.IsLosslessVisible);
+        Assert.False(clip.IsImageQualityVisible);
+        Assert.False(photo.IsLosslessVisible);
+        Assert.False(photo.IsImageQualityVisible);
+
+        photo.SelectedFormat = Pick.Format(photo, ImageFormatChoice.WebP);
+        Assert.True(photo.IsLosslessVisible);
+        Assert.True(photo.IsImageQualityVisible);
+
+        photo.Lossless = true;
+        Assert.True(photo.IsLosslessVisible);
+        Assert.False(photo.IsImageQualityVisible);
+
+        photo.SelectedFormat = Pick.Format(photo, ImageFormatChoice.Jpg);
+        Assert.False(photo.IsLosslessVisible);
+        Assert.True(photo.IsImageQualityVisible);
+    }
+
+    [Fact]
+    public async Task Lossless_does_not_reach_a_jpg_request()
+    {
+        var fake = Samples.NewFake();
+        await using var queue = await Harness.ReadyAsync(fake);
+        queue.BatchFolder = @"C:\x\salida";
+        var photo = await Harness.AddAsync(queue, Samples.Photo);
+        photo.SelectedFormat = Pick.Format(photo, ImageFormatChoice.WebP);
+        photo.Lossless = true;
+        photo.SelectedFormat = Pick.Format(photo, ImageFormatChoice.Jpg);
+
+        Assert.True(photo.IsImageQualityVisible);
+        queue.ProcessCommand.Execute(null);
+        await Wait.UntilAsync(() => fake.ProcessCalls.Count == 1, "proceso");
+
+        Assert.False(fake.ProcessCalls[0].Request.Lossless);
+        fake.ProcessCalls[0].Complete(new ProcessResult(fake.ProcessCalls[0].Request.OutputPath, 1920, 1080,
+            TimeSpan.Zero, 0, 0, []));
+        await Wait.UntilAsync(() => !queue.IsBusy, "fin del lote");
+    }
+
+    [Fact]
+    public async Task Audio_controls_hide_for_a_video_without_audio_and_for_pictures()
+    {
+        var fake = Samples.NewFake();
+        const string silentPath = @"C:\x\mudo.mp4";
+        fake.Files[silentPath] = Samples.Video(silentPath, 1280, 720, 30, 10) with { AudioCodec = null };
+        await using var queue = await Harness.ReadyAsync(fake);
+
+        var clip = await Harness.AddAsync(queue, Samples.Clip);
+        var silent = await Harness.AddAsync(queue, silentPath);
+        var photo = await Harness.AddAsync(queue, Samples.Photo);
+
+        Assert.True(clip.IsAudioVisible);
+        Assert.False(silent.IsAudioVisible);
+        Assert.False(photo.IsAudioVisible);
+        Assert.Equal(3, clip.AudioOptions.Count);
+    }
+
+    [Fact]
+    public async Task Bitrate_shows_only_with_aac()
+    {
+        var fake = Samples.NewFake();
+        await using var queue = await Harness.ReadyAsync(fake);
+        var clip = await Harness.AddAsync(queue, Samples.Clip);
+        Assert.False(clip.IsAudioBitrateVisible);
+
+        clip.SelectedAudio = clip.AudioOptions.Single(o => o.Value == AudioChoice.Aac);
+        Assert.True(clip.IsAudioBitrateVisible);
+
+        clip.SelectedAudio = clip.AudioOptions.Single(o => o.Value == AudioChoice.None);
+        Assert.False(clip.IsAudioBitrateVisible);
+    }
+
+    [Fact]
+    public async Task Export_options_do_not_restart_the_preview()
+    {
+        var fake = Samples.NewFake();
+        await using var queue = await Harness.ReadyAsync(fake);
+        var photo = await Harness.AddAsync(queue, Samples.Photo);
+        await Wait.UntilAsync(() => fake.PreviewCalls.Count == 1, "vista previa");
+        fake.PreviewCalls[0].Complete(SomePreview);
+        await Wait.UntilAsync(() => photo.Preview != null, "vista previa lista");
+
+        photo.SelectedFormat = Pick.Format(photo, ImageFormatChoice.WebP);
+        photo.Lossless = true;
+        photo.ImageQuality = 50;
+        photo.EncodeQuality = 50;
+        photo.SelectedAudio = photo.AudioOptions.Single(o => o.Value == AudioChoice.None);
+        photo.SelectedAudioBitrate = photo.AudioBitrateOptions.Single(o => o.Value == 128);
+
+        Assert.NotNull(photo.Preview);
+        Assert.Single(fake.PreviewCalls);
     }
 }

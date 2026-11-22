@@ -1,0 +1,159 @@
+using System.Windows;
+using System.Windows.Automation;
+using System.Windows.Controls;
+using System.Windows.Data;
+using System.Windows.Media;
+using RtxEnhancer.App.Controls;
+using RtxEnhancer.App.Logic;
+using RtxEnhancer.App.Services;
+using RtxEnhancer.App.ViewModels;
+using Xunit;
+
+namespace RtxEnhancer.App.Tests;
+
+// The export controls of the settings panel: the quality sliders, the audio selectors and the lossless box. The window
+// is shown off screen on the STA thread (see LayoutPlacementTests); the fake service runs the queue.
+public sealed class ExportControlsTests
+{
+    private const double Width = 1280;
+    private const double Height = 760;
+
+    [Fact]
+    public void Video_row_shows_quality_and_audio_and_no_image_controls()
+    {
+        StaHost.Run(() =>
+        {
+            QueueViewModel queue = NewQueue(Samples.Clip);
+            queue.Selected = queue.Items[0];
+            MainWindow window = LayoutPlacementTests.Open(queue, Width, Height, LayoutMode.Landscape);
+            SettingsPanel panel = Settings(window);
+
+            Assert.True(Find<Slider>(panel, "VideoQualitySlider").IsVisible);
+            Assert.True(Find<ComboBox>(panel, "AudioCombo").IsVisible);
+            Assert.False(Find<Slider>(panel, "ImageQualitySlider").IsVisible);
+            Assert.False(Find<CheckBox>(panel, "LosslessCheck").IsVisible);
+        });
+    }
+
+    [Fact]
+    public void Webp_row_shows_lossless_and_ticking_it_hides_the_slider()
+    {
+        StaHost.Run(() =>
+        {
+            QueueViewModel queue = NewQueue(Samples.Photo);
+            QueueItemViewModel photo = queue.Items[0];
+            queue.Selected = photo;
+            MainWindow window = LayoutPlacementTests.Open(queue, Width, Height, LayoutMode.Landscape);
+            SettingsPanel panel = Settings(window);
+            CheckBox lossless = Find<CheckBox>(panel, "LosslessCheck");
+            Slider slider = Find<Slider>(panel, "ImageQualitySlider");
+
+            // A PNG picture has neither the box nor the slider.
+            Assert.False(lossless.IsVisible);
+            Assert.False(slider.IsVisible);
+
+            photo.SelectedFormat = photo.FormatOptions.Single(o => o.Value == ImageFormatChoice.WebP);
+            LayoutPlacementTests.PumpUntil(() => lossless.IsVisible, "casilla sin pérdida");
+            Assert.True(slider.IsVisible);
+
+            lossless.IsChecked = true;
+            LayoutPlacementTests.PumpUntil(() => !slider.IsVisible, "deslizador oculto");
+            Assert.True(photo.Lossless);
+            Assert.True(lossless.IsVisible);
+        });
+    }
+
+    [Fact]
+    public void Sliders_move_in_tens()
+    {
+        StaHost.Run(() =>
+        {
+            QueueViewModel queue = NewQueue(Samples.Clip, Samples.Jpeg);
+            QueueItemViewModel clip = queue.Items[0];
+            QueueItemViewModel jpeg = queue.Items[1];
+            queue.Selected = clip;
+            MainWindow window = LayoutPlacementTests.Open(queue, Width, Height, LayoutMode.Landscape);
+            SettingsPanel panel = Settings(window);
+
+            Slider video = Find<Slider>(panel, "VideoQualitySlider");
+            Assert.Equal(10, video.Minimum);
+            Assert.Equal(100, video.Maximum);
+            Assert.Equal(10, video.TickFrequency);
+            Assert.True(video.IsSnapToTickEnabled);
+            video.Value = 47;
+            Assert.Equal(50, clip.EncodeQuality);
+
+            queue.Selected = jpeg;
+            Slider image = Find<Slider>(panel, "ImageQualitySlider");
+            Assert.Equal(10, image.Minimum);
+            Assert.Equal(100, image.Maximum);
+            Assert.Equal(10, image.TickFrequency);
+            LayoutPlacementTests.PumpUntil(() => image.IsVisible, "deslizador de imagen");
+            image.Value = 47;
+            Assert.Equal(50, jpeg.ImageQuality);
+        });
+    }
+
+    // Every text of the new controls comes from the catalogue: their captions and automation names are bindings.
+    [Fact]
+    public void No_literal_text_in_the_new_controls()
+    {
+        StaHost.Run(() =>
+        {
+            QueueViewModel queue = NewQueue(Samples.Clip);
+            queue.Selected = queue.Items[0];
+            MainWindow window = LayoutPlacementTests.Open(queue, Width, Height, LayoutMode.Landscape);
+            SettingsPanel panel = Settings(window);
+
+            foreach (string name in new[] { "VideoQualitySlider", "AudioCombo", "AudioBitrateCombo", "ImageQualitySlider", "LosslessCheck" })
+            {
+                FrameworkElement control = Find<FrameworkElement>(panel, name);
+                Assert.True(BindingOperations.IsDataBound(control, AutomationProperties.NameProperty), $"{name}: AutomationProperties.Name");
+            }
+            Assert.True(BindingOperations.IsDataBound(Find<CheckBox>(panel, "LosslessCheck"), ContentControl.ContentProperty));
+
+            // The titles are text blocks declared in the panel (their parent is a panel, not a template's presenter):
+            // none of them has a fixed text. Icon glyphs (Segoe Fluent Icons, private-use characters) are not text.
+            var literal = Descendants(panel).OfType<TextBlock>()
+                .Where(text => text.Parent is Panel && text.Text.Any(char.IsLetterOrDigit)
+                               && !BindingOperations.IsDataBound(text, TextBlock.TextProperty))
+                .Select(text => text.Text)
+                .ToArray();
+            Assert.True(literal.Length == 0, "Texto literal: " + string.Join(" | ", literal));
+        });
+    }
+
+    // ---------- helpers ----------
+
+    // A queue on this thread with the given files, each probed before the window is opened.
+    private static QueueViewModel NewQueue(params string[] paths)
+    {
+        var queue = new QueueViewModel(Samples.NewFake(), new FakeOutputPlanner(), new FakeSettingsStore(),
+            new FakeShell(), TimeSpan.FromMilliseconds(10));
+        _ = queue.InitializeAsync();
+        _ = queue.AddAsync(paths);
+        LayoutPlacementTests.PumpUntil(() => queue.IsReady && queue.Items.Count == paths.Length
+                                             && queue.Items.All(i => i.State != QueueItemState.Probing), "cola lista");
+        return queue;
+    }
+
+    private static SettingsPanel Settings(MainWindow window) =>
+        Descendants(window).OfType<SettingsPanel>().Single();
+
+    private static T Find<T>(SettingsPanel panel, string name) where T : class =>
+        panel.FindName(name) as T ?? throw new InvalidOperationException($"Sin control {name}.");
+
+    private static IEnumerable<DependencyObject> Descendants(DependencyObject root)
+    {
+        int count = VisualTreeHelper.GetChildrenCount(root);
+        for (int i = 0; i < count; i++)
+        {
+            DependencyObject child = VisualTreeHelper.GetChild(root, i);
+            yield return child;
+            foreach (DependencyObject grandchild in Descendants(child))
+            {
+                yield return grandchild;
+            }
+        }
+    }
+}

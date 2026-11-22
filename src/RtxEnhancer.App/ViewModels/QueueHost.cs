@@ -25,6 +25,10 @@ internal sealed class QueueHost(IEnhancerService service, SynchronizationContext
 
     public string? StartupError { get; set; }
 
+    // Whether the service offers the AV1 encoder. The queue sets it after the startup and after an ffmpeg download; the
+    // rows list AV1 only while it is true.
+    public bool Av1Available { get; set; }
+
     public bool Busy { get; set; }
 
     public bool Disposed { get; set; }

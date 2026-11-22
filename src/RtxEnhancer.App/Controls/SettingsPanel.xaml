@@ -162,6 +162,33 @@
                             <ComboBox ItemsSource="{Binding Selected.CodecOptions}" SelectedItem="{Binding Selected.SelectedCodec, Mode=TwoWay}"
                                       DisplayMemberPath="Label" ItemContainerStyle="{StaticResource ComboItem}"
                                       ToolTip="{Binding Selected.CodecTip}"/>
+
+                            <TextBlock Text="{Binding Path=[Settings_ExportQuality], Mode=OneWay, Source={x:Static loc:Loc.Source}}" Style="{StaticResource SectionTitle}"/>
+                            <Grid>
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*"/>
+                                    <ColumnDefinition Width="40"/>
+                                </Grid.ColumnDefinitions>
+                                <Slider x:Name="VideoQualitySlider" Minimum="10" Maximum="100" TickFrequency="10" IsSnapToTickEnabled="True"
+                                        SmallChange="10" LargeChange="10" VerticalAlignment="Center"
+                                        Value="{Binding Selected.EncodeQuality, Mode=TwoWay}"
+                                        AutomationProperties.Name="{Binding Path=[Settings_ExportQuality], Mode=OneWay, Source={x:Static loc:Loc.Source}}"/>
+                                <TextBlock Grid.Column="1" Text="{Binding Selected.EncodeQuality}" HorizontalAlignment="Right" VerticalAlignment="Center"/>
+                            </Grid>
+
+                            <StackPanel Visibility="{Binding Selected.IsAudioVisible, Converter={StaticResource BoolToVisibility}}">
+                                <TextBlock Text="{Binding Path=[Settings_Audio], Mode=OneWay, Source={x:Static loc:Loc.Source}}" Style="{StaticResource SectionTitle}"/>
+                                <ComboBox x:Name="AudioCombo" ItemsSource="{Binding Selected.AudioOptions}" SelectedItem="{Binding Selected.SelectedAudio, Mode=TwoWay}"
+                                          DisplayMemberPath="Label" ItemContainerStyle="{StaticResource ComboItem}"
+                                          AutomationProperties.Name="{Binding Path=[Settings_Audio], Mode=OneWay, Source={x:Static loc:Loc.Source}}"/>
+
+                                <StackPanel Visibility="{Binding Selected.IsAudioBitrateVisible, Converter={StaticResource BoolToVisibility}}">
+                                    <TextBlock Text="{Binding Path=[Settings_AudioBitrate], Mode=OneWay, Source={x:Static loc:Loc.Source}}" Style="{StaticResource SectionTitle}"/>
+                                    <ComboBox x:Name="AudioBitrateCombo" ItemsSource="{Binding Selected.AudioBitrateOptions}" SelectedItem="{Binding Selected.SelectedAudioBitrate, Mode=TwoWay}"
+                                              DisplayMemberPath="Label" ItemContainerStyle="{StaticResource ComboItem}"
+                                              AutomationProperties.Name="{Binding Path=[Settings_AudioBitrate], Mode=OneWay, Source={x:Static loc:Loc.Source}}"/>
+                                </StackPanel>
+                            </StackPanel>
                         </StackPanel>
 
                         <StackPanel Visibility="{Binding Selected.IsImage, Converter={StaticResource BoolToVisibility}}">
@@ -178,16 +205,24 @@
                             </ListBox>
                         </StackPanel>
 
-                        <StackPanel Visibility="{Binding Selected.IsCompressionVisible, Converter={StaticResource BoolToVisibility}}">
-                            <TextBlock Text="{Binding Path=[Settings_Compression], Mode=OneWay, Source={x:Static loc:Loc.Source}}" Style="{StaticResource SectionTitle}"/>
+                        <!-- Lossless has no quality to set: the slider is hidden while it is ticked. -->
+                        <CheckBox x:Name="LosslessCheck" Content="{Binding Path=[Settings_Lossless], Mode=OneWay, Source={x:Static loc:Loc.Source}}"
+                                  IsChecked="{Binding Selected.Lossless, Mode=TwoWay}" Margin="0,8,0,0"
+                                  AutomationProperties.Name="{Binding Path=[Settings_Lossless], Mode=OneWay, Source={x:Static loc:Loc.Source}}"
+                                  Visibility="{Binding Selected.IsLosslessVisible, Converter={StaticResource BoolToVisibility}}"/>
+
+                        <StackPanel Visibility="{Binding Selected.IsImageQualityVisible, Converter={StaticResource BoolToVisibility}}">
+                            <TextBlock Text="{Binding Path=[Settings_ExportQuality], Mode=OneWay, Source={x:Static loc:Loc.Source}}" Style="{StaticResource SectionTitle}"/>
                             <Grid>
                                 <Grid.ColumnDefinitions>
                                     <ColumnDefinition Width="*"/>
                                     <ColumnDefinition Width="40"/>
                                 </Grid.ColumnDefinitions>
-                                <Slider Minimum="1" Maximum="100" Value="{Binding Selected.Compression, Mode=TwoWay}"
-                                        IsSnapToTickEnabled="True" TickFrequency="1" VerticalAlignment="Center"/>
-                                <TextBlock Grid.Column="1" Text="{Binding Selected.Compression}" HorizontalAlignment="Right" VerticalAlignment="Center"/>
+                                <Slider x:Name="ImageQualitySlider" Minimum="10" Maximum="100" TickFrequency="10" IsSnapToTickEnabled="True"
+                                        SmallChange="10" LargeChange="10" VerticalAlignment="Center"
+                                        Value="{Binding Selected.ImageQuality, Mode=TwoWay}"
+                                        AutomationProperties.Name="{Binding Path=[Settings_ExportQuality], Mode=OneWay, Source={x:Static loc:Loc.Source}}"/>
+                                <TextBlock Grid.Column="1" Text="{Binding Selected.ImageQuality}" HorizontalAlignment="Right" VerticalAlignment="Center"/>
                             </Grid>
                         </StackPanel>
                     </StackPanel>

@@ -23,7 +23,11 @@ public sealed partial class QueueItemViewModel
         _selectedCodec = _codecHevc;
         _selectedFormat = _formatSame;
         _selectedMethod = _methodVsr;
-        _compression = DefaultCompression;
+        _encodeQuality = DefaultEncodeQuality;
+        _imageQuality = DefaultImageQuality;
+        _lossless = false;
+        _selectedAudio = _audioOriginal;
+        _selectedAudioBitrate = _audioBitrateDefault;
         _exactWidthText = info.Width.ToString(CultureInfo.InvariantCulture);
         _exactHeightText = info.Height.ToString(CultureInfo.InvariantCulture);
         _cursorSeconds = 0;
@@ -50,6 +54,7 @@ public sealed partial class QueueItemViewModel
     // Recomputes option states, the output size, the suggested name and the commands.
     private void Refresh()
     {
+        SyncCodecOptions();
         if (_media is null)
         {
             HideOptions();
@@ -289,6 +294,25 @@ public sealed partial class QueueItemViewModel
         }
     }
 
+    // The codec list holds AV1 only while the service offers it. A row on AV1 whose AV1 went away returns to HEVC.
+    // The list is replaced, not edited, so the binding of the codec choice sees the new list.
+    private void SyncCodecOptions()
+    {
+        bool offered = _host.Av1Available;
+        if (offered == _codecOptions.Contains(_codecAv1))
+        {
+            return;
+        }
+        _codecOptions = offered
+            ? new List<OptionViewModel<CodecChoice>> { _codecHevc, _codecH264, _codecAv1 }
+            : new List<OptionViewModel<CodecChoice>> { _codecHevc, _codecH264 };
+        if (!offered && ReferenceEquals(_selectedCodec, _codecAv1))
+        {
+            _selectedCodec = _codecHevc;
+        }
+        OnPropertyChanged(nameof(CodecOptions));
+    }
+
     private void RefreshCodecOptions()
     {
         bool video = IsVideo;
@@ -299,6 +323,8 @@ public sealed partial class QueueItemViewModel
         }
         _codecH264.Update(block is null, block, visible: video);
         _codecHevc.Update(true, null, visible: video);
+        // AV1 has no size limit below the one of HEVC: it is always enabled where it is offered.
+        _codecAv1.Update(true, null, visible: video);
         if (!_codecH264.IsEnabled && ReferenceEquals(_selectedCodec, _codecH264))
         {
             _selectedCodec = _codecHevc;
@@ -483,6 +509,8 @@ public sealed partial class QueueItemViewModel
         }
     }
 
+    // The export options of a video (EncodeQuality, audio) and the lossless flag of a WebP picture reach the request
+    // only where they apply; elsewhere the request carries the defaults of the service.
     private JobRequest BuildRequest(ScaleChoice scale, string outputPath) =>
         new(
             _media!,
@@ -490,11 +518,15 @@ public sealed partial class QueueItemViewModel
             scale,
             _selectedQuality.Value,
             _selectedFormat.Value,
-            _compression,
+            _imageQuality,
             _selectedCodec.Value,
             IsVideo ? _selectedFps.Value : null,
             Overwrite: false,
-            Method: EffectiveMethod());
+            Method: EffectiveMethod(),
+            EncodeQuality: IsVideo ? _encodeQuality : DefaultEncodeQuality,
+            Lossless: IsLosslessVisible && _lossless,
+            Audio: IsVideo ? _selectedAudio.Value : AudioChoice.Original,
+            AudioBitrateKbps: IsVideo ? _selectedAudioBitrate.Value : DefaultAudioBitrateKbps);
 
     private ImageFormatChoice EffectiveImageFormat()
     {
