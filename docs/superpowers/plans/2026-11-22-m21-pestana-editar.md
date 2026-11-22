@@ -16,7 +16,8 @@
 - Slow sections: at most 3, factor 2 or 4, no overlap, inside the job's segment, in source-file time. They snap to the nearest source frame. Output rate = source rate.
 - Slow sections and `TargetFps` together are refused.
 - Lanes: 1 when every section is 2x, 3 when any section is 4x. More than 1 lane needs `Worker`, as today.
-- Slow-section audio: `Silence` or `Stretch`, one choice per job. 2x → `atempo=0.5`; 4x → `atempo=0.5,atempo=0.5`. Silence = the same stretched chain followed by `volume=0`, so the lengths match exactly.
+- Slow-section audio, one choice per job (amended after the checkpoint, Task 4b): `Silence` (default), `Pitch` (tape-style, the pitch drops) or `Stretch` (`rubberband` in its quality settings, the pitch is kept). `atempo` is removed. Every slow piece ends with `apad=whole_dur=D,atrim=end=D`, so its length is exact.
+- Slow-section frames, one choice per section (Task 4b): `Fruc` (GPU, default) or `Ffmpeg` (CPU `minterpolate` mci, better with text, slow).
 - Volume: 0..200 %, step 10, default 100.
 - With slow sections or a volume other than 100, the audio is always AAC. `AudioMode.Original` uses 192 kbps, `Aac` uses the job's bitrate. Only the first audio track is used (`1:a:0`).
 - Crop: in displayed pixels (after square pixels), with even x, y, width and height, inside the picture. Applied after the square-pixel filter and before the round-down-to-even crop.
@@ -142,6 +143,43 @@ Out rate = `srcNum/srcDen`. For source frame k inside a range of factor f, `ForS
 - [ ] Parse tests: `Slow_parses_three`, `Slow_fourth_is_error`, `Crop_needs_four_ints`, `Slow_audio_values`, `Volume_parses`. They fail, implement, they pass.
 - [ ] The main model makes two clips from a real file in `tests\media`, one with `--slow-audio silence` and one with `stretch`. Each has a 2x and a 4x section. The output goes to `tests\media\out\m21\`. **Checkpoint: the user listens to the joins before Task 5 starts.**
 
+## Task 4b — Engine: CPU frames per section and the new audio modes (added after the checkpoint)
+
+**Why:** the user heard and watched the checkpoint clips. FRUC deforms text, and ffmpeg's `minterpolate` (mci) handles it better. `atempo` sounds bad. The tape-style mode (`Pitch`) and `rubberband` were the ones the user picked. Spec section "Cambios tras escuchar y ver los clips de prueba".
+
+**Files:** `Video/EditTypes.cs`, `Interpolation/SpeedSchedule.cs`, `Video/EditAudioGraph.cs`, `Video/FfmpegArguments.cs`, `Video/FfmpegPipePipeline.cs`, `src/RtxEnhancer.Cli/CliOptions.cs` (+ help in `Program.cs`). Tests: `SpeedScheduleTests.cs`, `EditArgumentsTests.cs`, `EditPipelineTests.cs`, `CliOptionsTests.cs`.
+
+**Produces:**
+```csharp
+public enum SlowFrames { Fruc, Ffmpeg }
+public sealed record SlowSection(TimeSpan Start, TimeSpan End, int Factor, SlowFrames Frames = SlowFrames.Fruc);
+public enum SlowAudio { Silence, Pitch, Stretch }
+public readonly record struct SlowRange(long StartFrame, long EndFrame, int Factor, SlowFrames Frames = SlowFrames.Fruc);
+// SpeedSchedule
+/// The schedule the pipeline drives, in decoded-frame space: Ffmpeg ranges arrive already expanded by the decoder,
+/// so they count as plain frames, and the later ranges move by (Factor-1)*length. Lanes come from Fruc ranges only.
+public IFrameSchedule ForDecodedFrames();
+```
+- Audio pieces, slow piece chain after `atrim…,asetpts=PTS-STARTPTS`:
+  - `Stretch`: `rubberband=tempo=0.5:transients=smooth:window=long:formant=preserved` (factor 4: `tempo=0.25`).
+  - `Pitch`: `aresample=48000,asetrate=24000,aresample=48000` (factor 4: `asetrate=12000`).
+  - `Silence`: the `Pitch` chain followed by `volume=0`.
+  - Then always `apad=whole_dur=D,atrim=end=D`.
+- `FfmpegArguments.Decoder(..., IReadOnlyList<SlowRange>? cpuSlow = null)`: with Ffmpeg ranges, the video filters are followed by a `split=N`, `trim=start_frame=a:end_frame=b,setpts=PTS-STARTPTS` per piece, and `concat=n=N:v=1:a=0`. Each Ffmpeg piece gets `minterpolate=fps=F*num/den:mi_mode=mci:mc_mode=aobmc:me_mode=bidir:vsbmc=1,setpts=F*PTS,fps=num/den`. The graph goes in `-filter_complex` with `-fps_mode passthrough`, then `-pix_fmt nv12 -f rawvideo -`. Without Ffmpeg ranges the argument list is the same as today. Never use `setpts=N/(…)` after `minterpolate`: tested by hand, it made ffmpeg hang.
+- Pipeline: the interpolator and `EmitSource` use `ForDecodedFrames()`. The encoder audio graph uses `Ranges`, in source space. `totalFrames` = `OutputCount` in source space.
+- An Ffmpeg range that ends on the last frame of the segment may give fewer than F×length frames, because `minterpolate` has no next frame. The decoder pads with `tpad=stop_mode=clone` up to the exact count, or the pipeline copies the last frame. The implementer chooses one, and the test checks the count.
+- CLI: `--slow start-end:factor[:cpu]` (for example `3.5-5:4:cpu`), `--slow-audio silence|pitch|stretch`.
+- [ ] Tests:
+  - `ForDecodedFrames_treats_cpu_ranges_as_plain` (indices shift, lanes 1 when the only 4x range is CPU).
+  - The exact graph strings for `Pitch`, `Stretch` and `Silence`.
+  - `Decoder_cpu_range_graph`: the exact string.
+  - `Decoder_without_cpu_ranges_unchanged`.
+  - GPU: `Cpu_4x_section_frame_count` (normal + 4×section, audio = video ± 1 frame).
+  - GPU: `Cpu_section_on_last_frame`.
+  - GPU: `Mixed_fruc_and_cpu_sections`.
+  - CLI: parse `:cpu` and `pitch`.
+- [ ] Fail, implement, pass. The main model regenerates the listening clips and the user checks them.
+
 ## Task 5 — App: shared video export control (**parallel** with 6 and 7)
 
 **Files:** create `src/RtxEnhancer.App/Controls/VideoExportControls.xaml(.cs)` and `src/RtxEnhancer.App/ViewModels/CodecRules.cs`. Modify `SettingsPanel.xaml` (its video codec, quality and audio block is replaced by `<controls:VideoExportControls/>`, which inherits the row's DataContext) and `QueueItemViewModel.Rules.cs` (`RefreshCodecOptions` calls `CodecRules`).
@@ -157,7 +195,7 @@ Out rate = `srcNum/srcDen`. For source frame k inside a range of factor f, `ForS
 **Produces:**
 ```csharp
 public sealed record TimeRange(TimeSpan Start, TimeSpan End);
-public sealed record SlowMark(TimeRange Range, int Factor);
+public sealed record SlowMark(TimeRange Range, int Factor, bool CpuFrames = false);   // CpuFrames: ffmpeg mci, better with text
 public sealed class EditTimeline
 {
     public EditTimeline(TimeSpan duration);
@@ -167,7 +205,7 @@ public sealed class EditTimeline
     public IReadOnlyList<SlowMark> Slow { get; }       // stored in file time
     public IReadOnlyList<SlowMark> VisibleSlow { get; }// clipped to Current; sections fully outside are left out
     public bool CanAddSlow { get; }                    // < 3, marks set, no overlap with an existing one
-    public bool AddSlow(int factor);  public void RemoveSlow(int index);  public void SetFactor(int index, int factor);
+    public bool AddSlow(int factor);  public void SetCpuFrames(int index, bool cpu);  public void RemoveSlow(int index);  public void SetFactor(int index, int factor);
     public event EventHandler? Changed;
 }
 public enum CropPreset { Original, Free, R16x9, R9x16, R1x1, R4x3, R4x5, R21x9 }
@@ -200,7 +238,7 @@ public static class CropFrame
 **Produces:**
 ```csharp
 public sealed record EditRequest(MediaInfo Media, string OutputPath, TimeSpan Start, TimeSpan Duration,
-    IReadOnlyList<(TimeSpan Start, TimeSpan End, int Factor)> Slow, bool StretchSlowAudio,
+    IReadOnlyList<(TimeSpan Start, TimeSpan End, int Factor, bool CpuFrames)> Slow, SlowAudioChoice SlowAudio,   // enum SlowAudioChoice { Silence, Pitch, Stretch } in ServiceTypes.cs
     (int X, int Y, int W, int H)? Crop, int Volume, CodecChoice Codec, int EncodeQuality,
     AudioChoice Audio, int AudioBitrateKbps, bool Overwrite);
 // IEnhancerService
@@ -254,7 +292,7 @@ public sealed class GpuWorkGate                 // shared by the queue and the e
   - Opening: `OpenAsync(string path)`, which refuses images and several files with a notice. If the current edit has changes it asks `confirm` before it replaces it.
   - State: `Media`, `Timeline` (`EditTimeline`), `CursorSeconds`, `FramePath`. The frame is refreshed with a 150 ms debounce.
   - Encuadre: `CropPreset`, `CropRect`.
-  - Volume and slow audio: `Volume` (snapped to 10, 0..200) and `StretchSlowAudio`. Both are disabled with `AudioChoice.None`.
+  - Volume and slow audio: `Volume` (snapped to 10, 0..200) and `SlowAudio` (three choices: Silencio, Grave, Estirado). Each slow section has its frames choice, GPU (FRUC) or CPU (mejor con texto, más lento), with that notice beside it. Both are disabled with `AudioChoice.None`.
   - Export: the members named in Task 5. Their notice says that "Original" becomes AAC when there are slow sections or the volume is not 100.
   - Commands: `MarkInCommand`, `MarkOutCommand`, `TrimCommand`, `UndoTrimCommand`, `AddSlowCommand(factor)`, `RemoveSlowCommand`, `ExportCommand`, `CancelCommand`.
   - Export status: `ExportBlockReason` (the queue is running, or no video), `Progress`, `IsExporting`, `ResultText`, `ErrorText`.

@@ -100,6 +100,19 @@ La pestaña Editar existe pero está vacía. Su uso es tomar **un video**, queda
 
 - Un caso de Editar en la prueba automática que ya existe: recorte, un tramo 2x, encuadre 9:16 y volumen 50 sobre un clip corto.
 
+## Cambios tras escuchar y ver los clips de prueba (2026-11-22)
+
+- **Fotogramas generados con texto.** FRUC deforma el texto. No es un fallo de la cámara lenta: los fotogramas del tramo a 4x coinciden con los de pasar a 120 fps en Mejorar (PSNR de unos 49 dB, la diferencia es ruido de codificación). A 120 fps el defecto apenas se ve; en cámara lenta cada fotograma generado dura 4 veces más. La interpolación `minterpolate` de ffmpeg (modo `mci`) trata mejor el texto, y FRUC da más calidad cuando no lo hay. Por eso cada tramo lento elige cómo se generan sus fotogramas:
+  - **GPU (FRUC):** inicial.
+  - **CPU, mejor con texto (ffmpeg):** lento. Medido a 1080p: unos 3,6 fps a 2x y 2,6 fps a 4x, así que un tramo de 2 s a 4x tarda cerca de 1,5 min. Junto a la opción se avisa de que es más lento.
+  Se elige por calidad y no por velocidad, por decisión del usuario.
+- **Audio del tramo lento: tres modos.** `atempo` sonaba mal y se quita.
+  - **Silencio:** inicial.
+  - **Grave:** el audio se ralentiza y el tono baja, como una cinta lenta (una octava a 2x, dos a 4x).
+  - **Estirado:** se conserva el tono, con `rubberband` en ajustes de calidad. Viene en el ffmpeg "essentials" que descarga la app.
+  El usuario oyó las versiones normal y de calidad de `rubberband` y las dos le parecieron bien. Se usa la de calidad.
+- **Motor:** con algún tramo en CPU, el decodificador corta el video en trozos, interpola los de CPU con `minterpolate` y los une. Así entrega esos tramos ya alargados. El planificador cuenta esos fotogramas como normales; FRUC solo trabaja en los tramos de GPU. Probado a mano: 12 s a 30 fps con un tramo de 1 s a 4x en CPU dan exactamente 450 fotogramas en una pasada.
+
 ## Riesgo principal y orden
 
 El audio con tramos lentos (duraciones exactas, uniones sin chasquido) es lo menos probado. Orden:
