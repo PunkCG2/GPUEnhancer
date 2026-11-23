@@ -76,7 +76,7 @@
                         </Grid>
 
                         <!-- Intensity: only with the mixed method. The share of the generative result, 10 to 90 in tens. -->
-                        <StackPanel Visibility="{Binding Selected.IsMixIntensityVisible, Converter={StaticResource BoolToVisibility}}">
+                        <StackPanel Visibility="{Binding Selected.IsMixIntensityVisible, Converter={StaticResource BoolToVisibility}, FallbackValue=Collapsed}">
                             <TextBlock Text="{Binding Path=[Settings_Intensity], Mode=OneWay, Source={x:Static loc:Loc.Source}}" Style="{StaticResource SectionTitle}"/>
                             <Grid>
                                 <Grid.ColumnDefinitions>
@@ -111,7 +111,7 @@
                                   ToolTipService.ShowOnDisabled="True"/>
 
                         <!-- Exact size: only with "Exacto". Inputs and presets share one line. -->
-                        <WrapPanel Margin="0,6,0,0" Visibility="{Binding Selected.IsExactScale, Converter={StaticResource BoolToVisibility}}">
+                        <WrapPanel Margin="0,6,0,0" Visibility="{Binding Selected.IsExactScale, Converter={StaticResource BoolToVisibility}, FallbackValue=Collapsed}">
                             <TextBox Width="64" MinWidth="0" Padding="6,3" Margin="0,0,0,4" Text="{Binding Selected.ExactWidthText, UpdateSourceTrigger=PropertyChanged}"
                                      VerticalContentAlignment="Center" ToolTip="{Binding Path=[Settings_WidthTip], Mode=OneWay, Source={x:Static loc:Loc.Source}}"/>
                             <TextBlock Text="{Binding Path=[Settings_Times], Mode=OneWay, Source={x:Static loc:Loc.Source}}" Margin="6,0,6,4" VerticalAlignment="Center"/>
@@ -161,7 +161,7 @@
                             </Style>
                         </StackPanel.Style>
 
-                        <StackPanel Visibility="{Binding Selected.IsVideo, Converter={StaticResource BoolToVisibility}}">
+                        <StackPanel Visibility="{Binding Selected.IsVideo, Converter={StaticResource BoolToVisibility}, FallbackValue=Collapsed}">
                             <TextBlock Text="{Binding Path=[Settings_Fps], Mode=OneWay, Source={x:Static loc:Loc.Source}}" Style="{StaticResource SectionTitle}"/>
                             <ListBox ItemsSource="{Binding Selected.FpsOptions}" SelectedItem="{Binding Selected.SelectedFps, Mode=TwoWay}"
                                      ItemContainerStyle="{StaticResource ChoiceItem}"
@@ -185,14 +185,14 @@
                                       IsEnabled="{Binding Selected.IsHdrEnabled, FallbackValue=False}"
                                       ToolTip="{Binding Selected.HdrDisabledReason}" ToolTipService.ShowOnDisabled="True"
                                       AutomationProperties.Name="{Binding Path=[Settings_Hdr], Mode=OneWay, Source={x:Static loc:Loc.Source}}"
-                                      Visibility="{Binding Selected.IsHdrVisible, Converter={StaticResource BoolToVisibility}}"/>
+                                      Visibility="{Binding Selected.IsHdrVisible, Converter={StaticResource BoolToVisibility}, FallbackValue=Collapsed}"/>
                             <TextBlock x:Name="HdrPreviewNote" Text="{Binding Path=[Settings_HdrPreviewNote], Mode=OneWay, Source={x:Static loc:Loc.Source}}"
                                        Style="{StaticResource Secondary}" Margin="0,2,0,0" TextWrapping="Wrap"
                                        AutomationProperties.Name="{Binding Path=[Settings_HdrPreviewNote], Mode=OneWay, Source={x:Static loc:Loc.Source}}"
-                                       Visibility="{Binding Selected.IsHdrSettingsVisible, Converter={StaticResource BoolToVisibility}}"/>
+                                       Visibility="{Binding Selected.IsHdrSettingsVisible, Converter={StaticResource BoolToVisibility}, FallbackValue=Collapsed}"/>
 
                             <!-- The four settings of the conversion: only while it is ticked. -->
-                            <StackPanel Visibility="{Binding Selected.IsHdrSettingsVisible, Converter={StaticResource BoolToVisibility}}">
+                            <StackPanel Visibility="{Binding Selected.IsHdrSettingsVisible, Converter={StaticResource BoolToVisibility}, FallbackValue=Collapsed}">
                                 <TextBlock Text="{Binding Path=[Settings_HdrContrast], Mode=OneWay, Source={x:Static loc:Loc.Source}}" Style="{StaticResource SectionTitle}"/>
                                 <Grid>
                                     <Grid.ColumnDefinitions>
@@ -248,7 +248,7 @@
                             </StackPanel>
                         </StackPanel>
 
-                        <StackPanel Visibility="{Binding Selected.IsImage, Converter={StaticResource BoolToVisibility}}">
+                        <StackPanel Visibility="{Binding Selected.IsImage, Converter={StaticResource BoolToVisibility}, FallbackValue=Collapsed}">
                             <TextBlock Text="{Binding Path=[Settings_OutputFormat], Mode=OneWay, Source={x:Static loc:Loc.Source}}" Style="{StaticResource SectionTitle}"/>
                             <ListBox ItemsSource="{Binding Selected.FormatOptions}" SelectedItem="{Binding Selected.SelectedFormat, Mode=TwoWay}"
                                      ItemContainerStyle="{StaticResource ChoiceItem}"
@@ -266,9 +266,9 @@
                         <CheckBox x:Name="LosslessCheck" Content="{Binding Path=[Settings_Lossless], Mode=OneWay, Source={x:Static loc:Loc.Source}}"
                                   IsChecked="{Binding Selected.Lossless, Mode=TwoWay}" Margin="0,8,0,0"
                                   AutomationProperties.Name="{Binding Path=[Settings_Lossless], Mode=OneWay, Source={x:Static loc:Loc.Source}}"
-                                  Visibility="{Binding Selected.IsLosslessVisible, Converter={StaticResource BoolToVisibility}}"/>
+                                  Visibility="{Binding Selected.IsLosslessVisible, Converter={StaticResource BoolToVisibility}, FallbackValue=Collapsed}"/>
 
-                        <StackPanel Visibility="{Binding Selected.IsImageQualityVisible, Converter={StaticResource BoolToVisibility}}">
+                        <StackPanel Visibility="{Binding Selected.IsImageQualityVisible, Converter={StaticResource BoolToVisibility}, FallbackValue=Collapsed}">
                             <TextBlock Text="{Binding Path=[Settings_ExportQuality], Mode=OneWay, Source={x:Static loc:Loc.Source}}" Style="{StaticResource SectionTitle}"/>
                             <Grid>
                                 <Grid.ColumnDefinitions>
@@ -310,13 +310,13 @@
                                      ToolTip="{Binding Path=[Settings_OutputNameTip], Mode=OneWay, Source={x:Static loc:Loc.Source}}"/>
                             <Button Grid.Column="1" Content="{Binding Path=[Settings_ResetNameIcon], Mode=OneWay, Source={x:Static loc:Loc.Source}}" Width="32" Margin="6,0,0,0" ToolTip="{Binding Path=[Settings_ResetNameTip], Mode=OneWay, Source={x:Static loc:Loc.Source}}"
                                     Command="{Binding Selected.ResetOutputNameCommand}"
-                                    Visibility="{Binding Selected.OutputNameEdited, Converter={StaticResource BoolToVisibility}}"/>
+                                    Visibility="{Binding Selected.OutputNameEdited, Converter={StaticResource BoolToVisibility}, FallbackValue=Collapsed}"/>
                         </Grid>
                         <TextBlock Text="{Binding Selected.InvalidReason}" TextWrapping="Wrap" Margin="0,4,0,0"
                                    Foreground="{DynamicResource SystemFillColorCriticalBrush}"
-                                   Visibility="{Binding Selected.InvalidReason, Converter={StaticResource TextToVisibility}}"/>
+                                   Visibility="{Binding Selected.InvalidReason, Converter={StaticResource TextToVisibility}, FallbackValue=Collapsed}"/>
                         <TextBlock Text="{Binding Path=[Queue_AdjustedNotice], Mode=OneWay, Source={x:Static loc:Loc.Source}}" Style="{StaticResource Secondary}" Margin="0,4,0,0"
-                                   Visibility="{Binding Selected.AdjustedNotice, Converter={StaticResource BoolToVisibility}}"/>
+                                   Visibility="{Binding Selected.AdjustedNotice, Converter={StaticResource BoolToVisibility}, FallbackValue=Collapsed}"/>
                         <ItemsControl ItemsSource="{Binding Selected.Notices}">
                             <ItemsControl.ItemTemplate>
                                 <DataTemplate>
@@ -330,7 +330,7 @@
                 <!-- A finished row can go back to the queue; its settings unlock then. -->
                 <Button Content="{Binding Path=[Settings_Requeue], Mode=OneWay, Source={x:Static loc:Loc.Source}}" Command="{Binding Selected.RequeueCommand}"
                         Margin="0,10,0,0" Padding="12,4" HorizontalAlignment="Left"
-                        Visibility="{Binding Selected.State, Converter={StaticResource EnumListToVisibility}, ConverterParameter='Done,Failed,Cancelled'}"/>
+                        Visibility="{Binding Selected.State, Converter={StaticResource EnumListToVisibility}, FallbackValue=Collapsed, ConverterParameter='Done,Failed,Cancelled'}"/>
             </StackPanel>
         </ScrollViewer>
     </Grid>

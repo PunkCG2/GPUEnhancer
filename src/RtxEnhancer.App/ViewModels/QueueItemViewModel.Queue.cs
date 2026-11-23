@@ -42,6 +42,16 @@ public sealed partial class QueueItemViewModel
         }
     }
 
+    // Caller holds the gate. Probes the file again: a row that was Unsupported (for example while ffmpeg was missing) is
+    // probed once more, and it becomes Queued or Unsupported as before. ProbeTask completes with that probe.
+    internal void Reprobe()
+    {
+        _state = QueueItemState.Probing;
+        ClearError();
+        Refresh();
+        ProbeTask = ProbeAsync();
+    }
+
     // Caller holds the gate. The error is either the service's raw text, or the app's text under a key.
     private void SetError(string? raw, string? detail, string fallbackKey)
     {

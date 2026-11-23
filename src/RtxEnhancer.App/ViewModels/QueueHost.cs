@@ -6,13 +6,16 @@ namespace RtxEnhancer.App.ViewModels;
 // State shared by the queue and its rows. One gate guards all of it: the queue and every row take the same lock,
 // so a state change of the queue and of its rows is always seen together.
 internal sealed class QueueHost(IEnhancerService service, SynchronizationContext? context, TimeSpan previewDebounce,
-    Localizer localizer)
+    Localizer localizer, GpuWorkGate gpu)
 {
     private readonly List<Task> _background = new();
 
     public object Gate { get; } = new();
 
     public IEnhancerService Service { get; } = service;
+
+    // The GPU gate shared with the editor: the rows wait while an edit export runs.
+    public GpuWorkGate Gpu { get; } = gpu;
 
     // Every text of the queue and of its rows comes from here; it is shared with the queue.
     public Localizer Localizer { get; } = localizer;

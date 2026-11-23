@@ -281,9 +281,16 @@ public partial class MainWindow : Window
         }
         _disposing = true;
         IsEnabled = false;
-        await _queue.DisposeAsync();
-        _closed = true;
-        // Posted: closing from inside the Closing event is refused when the disposal has already finished.
-        _ = Dispatcher.BeginInvoke(new Action(Close));
+        try
+        {
+            await _queue.DisposeAsync();
+        }
+        finally
+        {
+            // A failed disposal must not leave the window that cannot be closed: the next close goes through.
+            _closed = true;
+            // Posted: closing from inside the Closing event is refused when the disposal has already finished.
+            _ = Dispatcher.BeginInvoke(new Action(Close));
+        }
     }
 }

@@ -100,6 +100,23 @@ public sealed class FfmpegDownloadTests
     }
 
     [Fact]
+    public async Task Rows_probed_while_ffmpeg_was_missing_are_probed_again_after_the_download()
+    {
+        var fake = Missing();
+        await using var queue = Harness.Create(fake);
+        await queue.AddAsync(new[] { Samples.Photo });
+        await queue.InitializeAsync();
+        Assert.Equal(QueueItemState.Unsupported, queue.Items.Single().State);
+
+        fake.DownloadCalls.Single().Succeed();
+        await Wait.UntilAsync(() => queue.Items.Single().State == QueueItemState.Queued, "la nueva sonda de la fila");
+
+        Assert.Equal(2, fake.ProbedPaths.Count(path => path == Samples.Photo));
+        Assert.Null(queue.Items.Single().ErrorText);
+        Assert.True(queue.CanProcess);
+    }
+
+    [Fact]
     public async Task Failure_shows_the_reason_and_retry_starts_a_new_download()
     {
         var fake = Missing();

@@ -81,6 +81,11 @@ public sealed class FakeEnhancerService : IEnhancerService
     public Task<MediaInfo> ProbeAsync(string path, CancellationToken cancel)
     {
         lock (_gate) ProbedPaths.Add(path);
+        // Without ffmpeg nothing can be probed, as in the real service.
+        if (Startup.FfmpegMissing)
+        {
+            return Task.FromException<MediaInfo>(new ServiceException("ffprobe no encontrado."));
+        }
         if (Files.TryGetValue(path, out var media))
         {
             return Task.FromResult(media);
@@ -242,9 +247,16 @@ public sealed class FakeEnhancerService : IEnhancerService
         return call.Completion.Task;
     }
 
+    // When set, the disposal fails with it (the native core could not be freed).
+    public Exception? DisposeException { get; set; }
+
     public ValueTask DisposeAsync()
     {
         DisposeCount++;
+        if (DisposeException is { } error)
+        {
+            return ValueTask.FromException(error);
+        }
         return ValueTask.CompletedTask;
     }
 

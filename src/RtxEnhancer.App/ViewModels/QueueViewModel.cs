@@ -42,6 +42,10 @@ public sealed class QueueViewModel : ObservableObject, IAsyncDisposable
     private IReadOnlyList<string> _recentBatchFolders;
     private bool _openFolderWhenDone;
     private bool _isBusy;
+    // The run waits for an edit export that holds the GPU: the batch text says so while it lasts.
+    private bool _waitingForEdit;
+    // Whether an edit export was running at the last change of the GPU gate.
+    private bool _editWasExporting;
     private CancellationTokenSource? _processCts;
     // The rows in progress: one video, or up to IEnhancerService.MaxParallelImages pictures.
     private readonly List<QueueItemViewModel> _active = [];
@@ -71,8 +75,9 @@ public sealed class QueueViewModel : ObservableObject, IAsyncDisposable
         _shell = shell;
         _localizer = localizer;
         _gpu = gate ?? new GpuWorkGate();
-        _host = new QueueHost(service, CapturedContext, previewDebounce, localizer);
+        _host = new QueueHost(service, CapturedContext, previewDebounce, localizer, _gpu);
         _host.GenerativeChanged = OnGenerativeChanged;
+        _gpu.Changed += OnGpuChanged;
         _items = new ObservedList<QueueItemViewModel>(Dispatch);
         _download = new DownloadViewModel(CapturedContext, localizer, _host.Gate, service.FfmpegDownloadSource,
             CancelDownload, RetryDownload, CloseDownload);
@@ -163,9 +168,79 @@ public sealed class QueueViewModel : ObservableObject, IAsyncDisposable
                 item.RefreshLanguage();
             }
             _download.RefreshLanguage();
+            // The reason of the batch folder is a text of the planner: it is read again in the new language.
+            ValidateBatchFolderNow();
             RefreshAll();
             RaiseBatchProgress();
         }
+    }
+
+    // GpuWorkGate.Changed, raised outside the gate's lock: an edit export started or ended. The rows read the new state.
+    // When an export ends, the picture previews that waited for it are asked for again.
+    private void OnGpuChanged(object? sender, EventArgs e)
+    {
+        lock (_host.Gate)
+        {
+            if (_host.Disposed)
+            {
+                return;
+            }
+            bool exporting = _gpu.EditExporting;
+            bool exportEnded = _editWasExporting && !exporting;
+            _editWasExporting = exporting;
+            if (exportEnded)
+            {
+                foreach (QueueItemViewModel item in _items)
+                {
+                    item.ResumeImagePreview();
+                }
+            }
+            RefreshAll();
+        }
+    }
+
+    // Caller holds the gate. The batch folder is checked again with the planner: the folder may have been made or
+    // connected since the last check, and the reason is read in the current language.
+    private void ValidateBatchFolderNow()
+    {
+        SetProperty(ref _batchFolderError, _planner.ValidateBatchFolder(_batchFolder), nameof(BatchFolderError));
+    }
+
+    // The run waits for an edit export that holds the GPU. The batch text says so while the wait lasts.
+    // Returns false when the run is cancelled meanwhile.
+    private async Task<bool> WaitForEditExportAsync(CancellationToken token)
+    {
+        lock (_host.Gate)
+        {
+            SetWaitingForEdit(_gpu.EditExporting);
+        }
+        try
+        {
+            await _gpu.WaitForEditIdleAsync(token).ConfigureAwait(false);
+            return true;
+        }
+        catch (OperationCanceledException)
+        {
+            return false;
+        }
+        finally
+        {
+            lock (_host.Gate)
+            {
+                SetWaitingForEdit(false);
+            }
+        }
+    }
+
+    // Caller holds the gate.
+    private void SetWaitingForEdit(bool waiting)
+    {
+        if (_waitingForEdit == waiting)
+        {
+            return;
+        }
+        _waitingForEdit = waiting;
+        RaiseBatchProgress();
     }
 
     // ---------- Startup ----------
@@ -418,12 +493,13 @@ public sealed class QueueViewModel : ObservableObject, IAsyncDisposable
             lock (_host.Gate)
             {
                 string folder = value ?? string.Empty;
-                if (!SetProperty(ref _batchFolder, folder))
+                bool changed = SetProperty(ref _batchFolder, folder);
+                // Checked even when the folder is the same: it may have been made or connected since the last check.
+                ValidateBatchFolderNow();
+                if (changed)
                 {
-                    return;
+                    SaveSettings();
                 }
-                SetProperty(ref _batchFolderError, _planner.ValidateBatchFolder(folder), nameof(BatchFolderError));
-                SaveSettings();
                 Refresh();
             }
         }
@@ -548,6 +624,10 @@ public sealed class QueueViewModel : ObservableObject, IAsyncDisposable
                 {
                     return string.Empty;
                 }
+                if (_waitingForEdit)
+                {
+                    return _localizer["Queue_WaitingForEdit"];
+                }
                 int index = RunFinishedCount() + _active.Count;
                 return _localizer.Format("Msg_BatchProgress", index, RunCount(),
                     _remainingText ?? _localizer["Preview_UnknownClock"]);
@@ -588,6 +668,7 @@ public sealed class QueueViewModel : ObservableObject, IAsyncDisposable
             }
             _host.Disposed = true;
             _localizer.Changed -= OnLanguageChanged;
+            _gpu.Changed -= OnGpuChanged;
             _processCts?.Cancel();
             _downloadCts?.Cancel();
             foreach (QueueItemViewModel item in _items)
@@ -678,7 +759,13 @@ public sealed class QueueViewModel : ObservableObject, IAsyncDisposable
         CancellationToken token;
         lock (_host.Gate)
         {
-            if (_host.Disposed || CannotProcessReasonNow() is not null)
+            if (_host.Disposed)
+            {
+                return Task.CompletedTask;
+            }
+            // The batch folder is checked again: it may have been made or connected since the last check.
+            ValidateBatchFolderNow();
+            if (CannotProcessReasonNow() is not null)
             {
                 return Task.CompletedTask;
             }
@@ -740,11 +827,7 @@ public sealed class QueueViewModel : ObservableObject, IAsyncDisposable
                 running.RemoveAll(task => task.IsCompleted);
 
                 // An edit export that already holds the GPU ends first: nothing is planned or started meanwhile.
-                try
-                {
-                    await _gpu.WaitForEditIdleAsync(token).ConfigureAwait(false);
-                }
-                catch (OperationCanceledException)
+                if (!await WaitForEditExportAsync(token).ConfigureAwait(false))
                 {
                     break;
                 }
@@ -1043,6 +1126,11 @@ public sealed class QueueViewModel : ObservableObject, IAsyncDisposable
                 _host.Startup = info;
                 if (!_host.Disposed)
                 {
+                    // Rows that were Unsupported while ffmpeg was missing are probed again.
+                    foreach (QueueItemViewModel item in _items.Where(i => i.State == QueueItemState.Unsupported).ToArray())
+                    {
+                        item.Reprobe();
+                    }
                     foreach (QueueItemViewModel item in _items)
                     {
                         item.ResumeImagePreview();
