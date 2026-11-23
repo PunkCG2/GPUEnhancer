@@ -24,8 +24,10 @@ public static class MediaProbe
 
         string json = RunFfprobe(fullPath, cancel);
         MediaKind kind = Classify(json, fullPath);
+        // Only a picture needs its rotation, so only a picture pays for the extra ffprobe call.
         return kind == MediaKind.Image
-            ? new MediaDescription(kind, ImageIo.ParseProbe(json, fullPath), null)
+            ? new MediaDescription(kind,
+                ImageIo.ParseProbe(json, fullPath, ImageIo.ProbeRotationJson(fullPath, cancel)), null)
             : new MediaDescription(kind, null, VideoProbe.Parse(json, fullPath));
     }
 
