@@ -507,13 +507,22 @@ public sealed record CliOptions(string Command, string? Input, string? Output, S
         _ => throw new UsageException("El códec debe ser hevc, h264 o av1."),
     };
 
-    // Seconds with a decimal point, read with the invariant culture.
+    // Seconds with a decimal point, read with the invariant culture. Larger values than a TimeSpan holds are refused here.
     private static TimeSpan ParseSeconds(string text, bool allowZero, string message)
     {
         if (!double.TryParse(text, NumberStyles.Float, CultureInfo.InvariantCulture, out double value)
             || !double.IsFinite(value)
-            || value < 0 || (value == 0 && !allowZero))
+            || value < 0 || (value == 0 && !allowZero)
+            || value > TimeSpan.MaxValue.TotalSeconds)
             throw new UsageException(message);
-        return TimeSpan.FromSeconds(value);
+        try
+        {
+            return TimeSpan.FromSeconds(value);
+        }
+        catch (OverflowException)
+        {
+            // Just under the limit, FromSeconds can still overflow after its rounding.
+            throw new UsageException(message);
+        }
     }
 }

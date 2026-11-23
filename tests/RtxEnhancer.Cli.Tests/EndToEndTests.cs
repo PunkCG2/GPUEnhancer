@@ -21,6 +21,31 @@ public class EndToEndTests
         Assert.Contains("VSR: disponible", lines);
     }
 
+    // The help is printed on stdout with exit code 0, for the first argument only.
+    [Theory]
+    [InlineData("--help")]
+    [InlineData("-h")]
+    [InlineData("help")]
+    public void Help_is_printed_on_stdout(string argument)
+    {
+        CliResult r = Run(argument);
+
+        Assert.Equal(0, r.ExitCode);
+        Assert.Contains("Uso:", r.Stdout, StringComparison.Ordinal);
+        Assert.Equal("", r.Stderr);
+    }
+
+    // A number of seconds beyond the TimeSpan range: the usage message and exit code 2, not a crash trace.
+    [Fact]
+    public void Huge_duration_is_a_usage_error()
+    {
+        CliResult r = Run("video", "no-existe.mp4", "--duration", "1e13");
+
+        Assert.Equal(2, r.ExitCode);
+        Assert.StartsWith("Error: La duración", r.Stderr, StringComparison.Ordinal);
+        Assert.DoesNotContain("Overflow", r.Stderr, StringComparison.Ordinal);
+    }
+
     [Fact]
     public void Png_2x()
     {

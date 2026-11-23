@@ -23,6 +23,11 @@ public sealed class CliVideoTestMedia : IDisposable
         "-f", "lavfi", "-i", Testsrc, "-f", "lavfi", "-i", Tone,
         "-t", "2", "-c:v", "libx264", "-pix_fmt", "yuv420p", "-c:a", "aac", "-b:a", "128k");
 
+    /// 1 s, 1920x1080, 30 fps, H.264, no audio. Used where the output name depends on the picture size.
+    public string Hd => Make("hd.mp4",
+        "-f", "lavfi", "-i", "testsrc2=size=1920x1080:rate=30", "-t", "1",
+        "-c:v", "libx264", "-pix_fmt", "yuv420p", "-an");
+
     /// 2 s, MPEG-4 + MP3.
     public string ClipAvi => Make("clip.avi",
         "-f", "lavfi", "-i", Testsrc, "-f", "lavfi", "-i", Tone,

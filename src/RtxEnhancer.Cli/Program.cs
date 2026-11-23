@@ -51,6 +51,13 @@ internal static class Program
 
         Console.OutputEncoding = new UTF8Encoding(encoderShouldEmitUTF8Identifier: false);
 
+        // Asking for help is not an error: the text goes to stdout and the exit code is 0.
+        if (args.Length > 0 && args[0] is "--help" or "-h" or "help")
+        {
+            Console.WriteLine(Help);
+            return ExitOk;
+        }
+
         using var cancel = new CancellationTokenSource();
         Console.CancelKeyPress += (_, e) =>
         {
@@ -220,12 +227,12 @@ internal static class Program
         return ExitOk;
     }
 
-    // Output name uses the size the pipeline will actually produce: the displayed size rounded down to even,
-    // then the scale rules of the core.
+    // Output name uses the size the pipeline will actually produce: the crop when there is one (taken as it is),
+    // else the displayed size rounded down to even; then the scale rules of the core.
     private static string DefaultVideoOutput(string input, VideoInfo info, CliOptions options, CoreCapabilities caps)
     {
-        int inWidth = info.Width - info.Width % 2;
-        int inHeight = info.Height - info.Height % 2;
+        int inWidth = options.Crop?.Width ?? info.Width - info.Width % 2;
+        int inHeight = options.Crop?.Height ?? info.Height - info.Height % 2;
         int width = inWidth;
         int height = inHeight;
         if (options.Scale is { } scale)
