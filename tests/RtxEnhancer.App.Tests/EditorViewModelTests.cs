@@ -23,21 +23,22 @@ public sealed class EditorViewModelTests
         public List<bool> OpenWhenDoneSet { get; } = new();
         public bool OpenWhenDone { get; set; }
         public Exception? OpenError { get; set; }
+        public bool Av1 { get; set; }
     }
 
     // Built without a SynchronizationContext, so the view model captures none.
     private static Harness Create(FakeEnhancerService? fake = null, GpuWorkGate? gate = null,
-        bool av1 = false, TimeSpan? frameDebounce = null)
+        bool av1 = false, TimeSpan? frameDebounce = null, Localizer? localizer = null)
     {
         fake ??= Samples.NewFake();
         var asked = new List<string>();
-        var harness = new Harness { Fake = fake, Asked = asked, Editor = null! };
+        var harness = new Harness { Fake = fake, Asked = asked, Editor = null!, Av1 = av1 };
         var previous = SynchronizationContext.Current;
         SynchronizationContext.SetSynchronizationContext(null);
         try
         {
-            harness.Editor = new EditorViewModel(fake, gate ?? new GpuWorkGate(), Es,
-                () => av1,
+            harness.Editor = new EditorViewModel(fake, gate ?? new GpuWorkGate(), localizer ?? Es,
+                () => harness.Av1,
                 (path, at) =>
                 {
                     harness.FrameCalls.Add((path, at));
@@ -647,6 +648,97 @@ public sealed class EditorViewModelTests
         SlowItemViewModel item = Assert.Single(h.Editor.SlowItems);
         Assert.Equal("2x", item.FactorText);
         Assert.Equal($"{item.StartText} – {item.EndText}", item.RangeText);
+    }
+
+    // ---------- Language, AV1, errors, open order ----------
+
+    // Each option of the panel tells its bindings that its label changed when the language changes.
+    [Fact]
+    public void Language_change_relabels_the_option_lists()
+    {
+        var localizer = new Localizer(AppLanguage.Es);
+        var h = Create(localizer: localizer);
+        var en = new Localizer(AppLanguage.En);
+        var notified = new HashSet<string>();
+        static void Watch<T>(OptionViewModel<T> option, string name, HashSet<string> seen) =>
+            option.PropertyChanged += (_, _) => seen.Add(name);
+        Watch(h.Editor.CodecOptions[0], "codec", notified);
+        Watch(h.Editor.AudioOptions[2], "audio", notified);
+        Watch(h.Editor.AudioBitrateOptions[0], "bitrate", notified);
+        Watch(h.Editor.SlowAudioOptions[0], "slow", notified);
+        Watch(h.Editor.CropPresetOptions[1], "crop", notified);
+
+        localizer.Language = AppLanguage.En;
+
+        Assert.Equal(new[] { "audio", "bitrate", "codec", "crop", "slow" }, notified.Order().ToArray());
+        Assert.Equal(en["Option_AudioNone"], h.Editor.AudioOptions[2].Label);
+        Assert.Equal(en["Edit_CropFree"], h.Editor.CropPresetOptions[1].Label);
+        Assert.Equal(en["Edit_SlowAudioSilence"], h.Editor.SlowAudioOptions[0].Label);
+    }
+
+    // The codec list follows the AV1 probe once the editor is told about it.
+    [Fact]
+    public void Refresh_codecs_offers_av1_once_the_probe_found_it()
+    {
+        var h = Create(av1: false);
+        Assert.DoesNotContain(h.Editor.CodecOptions, o => o.Value == CodecChoice.Av1);
+
+        h.Av1 = true;
+        h.Editor.RefreshCodecs();
+
+        Assert.Contains(h.Editor.CodecOptions, o => o.Value == CodecChoice.Av1);
+    }
+
+    // A failure other than ServiceException ends the export with its message and frees the gate.
+    [Fact]
+    public async Task Export_io_failure_sets_error_and_frees_the_gate()
+    {
+        var gate = new GpuWorkGate();
+        var h = Create(gate: gate);
+        await h.Editor.OpenAsync([Samples.Clip]);
+
+        h.Editor.ExportCommand.Execute(null);
+        h.Fake.EditCalls[0].Fail(new System.IO.IOException("disco lleno"));
+
+        await Wait.UntilAsync(() => !h.Editor.IsExporting, "fin de la exportación");
+        Assert.Equal("disco lleno", h.Editor.ErrorText);
+        Assert.False(gate.EditExporting);
+        Assert.True(gate.TryBeginEdit());
+        gate.EndEdit();
+    }
+
+    // The first open finishes last: its video must not replace the one asked for last.
+    [Fact]
+    public async Task Second_open_wins_when_the_first_probe_finishes_last()
+    {
+        var h = Create();
+        var held = h.Fake.HoldProbe(Samples.Clip);
+        Task first = h.Editor.OpenAsync([Samples.Clip]);
+
+        await h.Editor.OpenAsync([Samples.Short]);
+        held.SetResult(h.Fake.Files[Samples.Clip]);
+        await first;
+
+        Assert.Equal(Samples.Short, h.Editor.Media!.Path);
+    }
+
+    // An open that finishes while an export runs does not replace the video being exported.
+    [Fact]
+    public async Task Open_that_finishes_during_an_export_is_ignored()
+    {
+        var h = Create();
+        await h.Editor.OpenAsync([Samples.Clip]);
+        var held = h.Fake.HoldProbe(Samples.Short);
+        Task pending = h.Editor.OpenAsync([Samples.Short]);
+
+        h.Editor.ExportCommand.Execute(null);
+        held.SetResult(h.Fake.Files[Samples.Short]);
+        await pending;
+
+        Assert.Equal(Samples.Clip, h.Editor.Media!.Path);
+        Assert.Single(h.Fake.EditCalls);
+        Assert.Equal(Samples.Clip, h.Fake.EditCalls[0].Request.Media.Path);
+        Assert.True(h.Editor.IsExporting);
     }
 
     // ---------- Helpers ----------
