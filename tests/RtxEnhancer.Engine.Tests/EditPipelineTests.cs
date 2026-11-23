@@ -170,5 +170,31 @@ public sealed class EditPipelineTests : IDisposable
         Assert.True(peak < -80, $"pico {peak:0.#} dB");
     }
 
+    [Fact]
+    public void Start_at_the_end_of_the_video_is_rejected()
+    {
+        string output = Out("start_at_end.mp4");
+        TimeSpan end = VideoProbe.Probe(_media.Basic).Duration;
+
+        var ex = Assert.Throws<EngineException>(() => Run(new VideoJob(_media.Basic, output, null, 4, Start: end)));
+
+        Assert.Equal(EngineText.Get("Err_SegmentStartPastEnd"), ex.Message);
+        Assert.False(File.Exists(output));
+    }
+
+    [Fact]
+    public void Segment_with_no_video_frames_is_an_error()
+    {
+        // The file lasts 3 s but its video only 1 s: a segment from 2 s is inside the file and decodes no frame.
+        // The encoder would still write the audio alone; the export must fail instead.
+        string output = Out("no_frames.mp4");
+
+        var ex = Assert.Throws<EngineException>(() => Run(new VideoJob(_media.VideoShorterThanAudio, output, null, 4,
+            Start: TimeSpan.FromSeconds(2))));
+
+        Assert.Equal(EngineText.Get("Err_NoFrames"), ex.Message);
+        Assert.False(File.Exists(output));
+    }
+
     public void Dispose() => _media.Dispose();
 }

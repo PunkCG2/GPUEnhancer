@@ -32,8 +32,9 @@ internal static class EditAudioGraph
         pieces.Add(NormalPiece(cursor, null, fpsNum, fpsDen));
 
         int n = pieces.Count;
-        var graph = new StringBuilder();
-        graph.Append("[1:a:0]asplit=").Append(n);
+        // A late audio start is filled with silence and moved to 0, so the pieces keep the timeline of the video.
+        // Without it the first piece is shorter and everything after it plays early.
+        var graph = new StringBuilder("[1:a:0]aresample=async=1:first_pts=0,asplit=").Append(n);
         for (int i = 0; i < n; i++)
             graph.Append("[p").Append(i).Append(']');
         graph.Append(';');
