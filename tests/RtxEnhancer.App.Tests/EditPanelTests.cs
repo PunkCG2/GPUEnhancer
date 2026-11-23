@@ -48,7 +48,7 @@ public sealed class EditPanelTests
         StaHost.Run(() =>
         {
             EditPanel panel = PlayingPanel();
-            new Window { Content = panel, Width = 800, Height = 600 }.Show();
+            new Window { Content = panel, Width = 800, Height = 600, Left = -20000, Top = -20000, ShowInTaskbar = false }.Show();
             Assert.True(panel.IsPlayingForTest);
 
             panel.Visibility = Visibility.Collapsed;

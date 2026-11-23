@@ -148,7 +148,7 @@ public sealed class CompareViewTests
             view.Media = Video;
             view.Preview = SideBySideVideoPreview();
             Assert.True(view.IsPlaying);
-            new Window { Content = view, Width = 800, Height = 600 }.Show();
+            new Window { Content = view, Width = 800, Height = 600, Left = -20000, Top = -20000, ShowInTaskbar = false }.Show();
 
             view.Visibility = Visibility.Collapsed;
             Assert.False(view.IsPlaying);
@@ -168,7 +168,7 @@ public sealed class CompareViewTests
             view.Media = Video;
             view.Preview = SideBySideVideoPreview();
             view.TogglePlay();
-            new Window { Content = view, Width = 800, Height = 600 }.Show();
+            new Window { Content = view, Width = 800, Height = 600, Left = -20000, Top = -20000, ShowInTaskbar = false }.Show();
 
             view.Visibility = Visibility.Collapsed;
             view.Visibility = Visibility.Visible;
