@@ -288,6 +288,8 @@ public sealed class QueueViewModel : ObservableObject, IAsyncDisposable
             _host.Av1Available = available;
             RefreshAll();
         }
+        // The Edit tab listens to this name (App.xaml.cs) and rebuilds its codec choices.
+        OnPropertyChanged(nameof(Av1Available));
     }
 
     public string GpuStatusText

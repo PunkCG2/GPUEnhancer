@@ -78,13 +78,32 @@ public sealed class FakeEnhancerService : IEnhancerService
         return call.Completion.Task;
     }
 
+    // Probes held by a test: the probe of the path waits until the test completes the returned source.
+    private readonly Dictionary<string, TaskCompletionSource<MediaInfo>> _heldProbes = new(StringComparer.OrdinalIgnoreCase);
+
+    public TaskCompletionSource<MediaInfo> HoldProbe(string path)
+    {
+        var held = new TaskCompletionSource<MediaInfo>(TaskCreationOptions.RunContinuationsAsynchronously);
+        lock (_gate) _heldProbes[path] = held;
+        return held;
+    }
+
     public Task<MediaInfo> ProbeAsync(string path, CancellationToken cancel)
     {
-        lock (_gate) ProbedPaths.Add(path);
+        TaskCompletionSource<MediaInfo>? held;
+        lock (_gate)
+        {
+            ProbedPaths.Add(path);
+            _heldProbes.TryGetValue(path, out held);
+        }
         // Without ffmpeg nothing can be probed, as in the real service.
         if (Startup.FfmpegMissing)
         {
             return Task.FromException<MediaInfo>(new ServiceException("ffprobe no encontrado."));
+        }
+        if (held is not null)
+        {
+            return held.Task;
         }
         if (Files.TryGetValue(path, out var media))
         {

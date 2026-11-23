@@ -114,6 +114,7 @@ public sealed class EditorViewModel : ObservableObject
     private bool _isExporting;
     private CancellationTokenSource? _frameCts;
     private CancellationTokenSource? _exportCts;
+    private int _openGeneration;
 
     // openFolder opens a folder after a successful export; getOpenWhenDone and setOpenWhenDone are the shared
     // "open the folder when done" setting of the Enhance queue.
@@ -193,7 +194,11 @@ public sealed class EditorViewModel : ObservableObject
 
         // The queue starts or stops while the editor is open: the export is then allowed or blocked.
         _gate.Changed += (_, _) => Dispatch(RefreshAll);
-        _localizer.Changed += (_, _) => RefreshAll();
+        _localizer.Changed += (_, _) =>
+        {
+            RelabelOptions();
+            RefreshAll();
+        };
         RefreshCodecOptions();
     }
 
@@ -231,6 +236,8 @@ public sealed class EditorViewModel : ObservableObject
             return;
         }
 
+        // A newer open makes this one stale; so does an export that starts while the probe runs.
+        int generation = ++_openGeneration;
         NoticeText = null;
         ErrorText = null;
         if (paths.Count == 0)
@@ -249,9 +256,21 @@ public sealed class EditorViewModel : ObservableObject
         {
             media = await _service.ProbeAsync(paths[0], CancellationToken.None);
         }
-        catch (ServiceException ex)
+        catch (OperationCanceledException)
         {
-            ErrorText = ex.Message;
+            return;
+        }
+        catch (Exception ex)
+        {
+            if (IsCurrentOpen(generation))
+            {
+                ErrorText = ex.Message;
+            }
+            return;
+        }
+
+        if (!IsCurrentOpen(generation))
+        {
             return;
         }
 
@@ -685,12 +704,28 @@ public sealed class EditorViewModel : ObservableObject
     {
         var media = _media;
         var timeline = _timeline;
-        if (media is null || timeline is null || _isExporting || _gate.QueueRunning || !_gate.TryBeginEdit())
+        if (media is null || timeline is null || _isExporting || _gate.QueueRunning)
         {
             return;
         }
 
-        EditRequest request = BuildRequest(media, timeline);
+        // The request is built before the gate is taken: a failure here must not leave the edit gate held.
+        EditRequest request;
+        try
+        {
+            request = BuildRequest(media, timeline);
+        }
+        catch (Exception ex)
+        {
+            ErrorText = ex.Message;
+            return;
+        }
+
+        if (!_gate.TryBeginEdit())
+        {
+            return;
+        }
+
         var cts = new CancellationTokenSource();
         _exportCts = cts;
         _isExporting = true;
@@ -730,6 +765,10 @@ public sealed class EditorViewModel : ObservableObject
             ResultText = L["Edit_Cancelled"];
         }
         catch (ServiceException ex)
+        {
+            ErrorText = ex.Message;
+        }
+        catch (Exception ex)
         {
             ErrorText = ex.Message;
         }
@@ -827,9 +866,18 @@ public sealed class EditorViewModel : ObservableObject
         {
             ErrorText = ex.Message;
         }
+        catch (Exception ex)
+        {
+            // No frame for this position: the picture is cleared and the error says why.
+            FramePath = null;
+            ErrorText = ex.Message;
+        }
     }
 
     // ---------- State ----------
+
+    // Caller: the UI thread. True while an open with this generation may still replace the video.
+    private bool IsCurrentOpen(int generation) => generation == _openGeneration && !_isExporting;
 
     private bool AudioActive => _media?.AudioCodec is not null && _selectedAudio.Value != AudioChoice.None;
 
@@ -842,6 +890,41 @@ public sealed class EditorViewModel : ObservableObject
     {
         CursorSeconds = _cursorSeconds;
         RefreshAll();
+    }
+
+    // Caller: the UI thread. The language changed: every option list shows its labels again.
+    private void RelabelOptions()
+    {
+        foreach (var option in new[] { _codecHevc, _codecH264, _codecAv1 })
+        {
+            option.RelabelAll();
+        }
+        foreach (var option in AudioOptions)
+        {
+            option.RelabelAll();
+        }
+        foreach (var option in AudioBitrateOptions)
+        {
+            option.RelabelAll();
+        }
+        foreach (var option in SlowAudioOptions)
+        {
+            option.RelabelAll();
+        }
+        foreach (var option in CropPresetOptions)
+        {
+            option.RelabelAll();
+        }
+    }
+
+    /// <summary>Called when the AV1 probe changed: the codec choices are rebuilt, so AV1 shows up when it is available.</summary>
+    public void RefreshCodecs()
+    {
+        RefreshCodecOptions();
+        OnPropertyChanged(nameof(CodecOptions));
+        OnPropertyChanged(nameof(SelectedCodec));
+        OnPropertyChanged(nameof(CodecTip));
+        RaiseCommands();
     }
 
     // Caller: the UI thread. Rebuilds the derived lists, then tells the bindings and the commands.

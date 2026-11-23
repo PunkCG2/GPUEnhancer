@@ -107,6 +107,10 @@ public partial class App : Application
             {
                 editor.RefreshOpenFolderWhenDone();
             }
+            else if (e.PropertyName == nameof(QueueViewModel.Av1Available))
+            {
+                editor.RefreshCodecs();
+            }
         };
         var window = new MainWindow(queue, frameAt, editor);
         MainWindow = window;
