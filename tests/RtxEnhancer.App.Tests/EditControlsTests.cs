@@ -1,5 +1,6 @@
 using System.Windows;
 using System.Windows.Data;
+using System.Windows.Input;
 using RtxEnhancer.App.Controls;
 using RtxEnhancer.App.Logic;
 using Xunit;
@@ -94,14 +95,15 @@ public sealed class EditControlsTests
             overlay.EndDrag();
             Assert.Equal(new Int32Rect(0, 100, 400, 300), overlay.Rect);
 
-            // Dragging the bottom right corner far outside stops at the picture's bottom right corner.
+            // Dragging the bottom right corner far outside stops at the picture's right and bottom edges.
+            // The top left corner stays where it is: (0, 100) to (1920, 1080).
             overlay.BeginDrag(CropOverlay.DragMode.Resize, 2, new Point(400, 400));
             overlay.DragRect(new Point(5000, 5000));
             overlay.EndDrag();
             Assert.True(overlay.Rect.X >= 0 && overlay.Rect.Y >= 0);
             Assert.True(overlay.Rect.X + overlay.Rect.Width <= 1920);
             Assert.True(overlay.Rect.Y + overlay.Rect.Height <= 1080);
-            Assert.Equal(new Int32Rect(0, 0, 1920, 1080), overlay.Rect);
+            Assert.Equal(new Int32Rect(0, 100, 1920, 980), overlay.Rect);
         });
     }
 
@@ -126,6 +128,66 @@ public sealed class EditControlsTests
             Int32Rect rect = overlay.Rect;
             double ratio = rect.Width / (double)rect.Height;
             Assert.InRange(ratio, 16.0 / 9 - 0.02, 16.0 / 9 + 0.02);
+        });
+    }
+
+    [Fact]
+    public void Overlay_corner_drag_keeps_the_opposite_corner()
+    {
+        StaHost.Run(() =>
+        {
+            var overlay = new CropOverlay { PictureWidth = 1920, PictureHeight = 1080 };
+            overlay.Preset = CropPreset.R16x9;
+            Size(overlay, 960, 540);
+
+            // Bottom right corner (2) dragged to (1900, 300): the top left corner stays at (0, 0).
+            overlay.BeginDrag(CropOverlay.DragMode.Resize, 2, new Point(1920, 1080));
+            overlay.DragRect(new Point(1900, 300));
+            overlay.EndDrag();
+
+            Assert.Equal(new Int32Rect(0, 0, 532, 300), overlay.Rect);
+        });
+    }
+
+    [Fact]
+    public void Overlay_lost_mouse_capture_ends_the_drag()
+    {
+        StaHost.Run(() =>
+        {
+            var overlay = new CropOverlay
+            {
+                PictureWidth = 1920,
+                PictureHeight = 1080,
+                Preset = CropPreset.Free,
+                Rect = new Int32Rect(100, 100, 400, 300),
+            };
+            Size(overlay, 960, 540);
+
+            overlay.BeginDrag(CropOverlay.DragMode.Move, -1, new Point(300, 250));
+            Assert.True(overlay.IsDragging);
+
+            // The window lost the mouse before the button came up: the drag stops, so a later move changes nothing.
+            overlay.Surface.RaiseEvent(new MouseEventArgs(Mouse.PrimaryDevice, 0) { RoutedEvent = Mouse.LostMouseCaptureEvent });
+            Assert.False(overlay.IsDragging);
+
+            overlay.DragRect(new Point(900, 250));
+            Assert.Equal(new Int32Rect(100, 100, 400, 300), overlay.Rect);
+        });
+    }
+
+    [Fact]
+    public void Timeline_lost_mouse_capture_ends_the_drag()
+    {
+        StaHost.Run(() =>
+        {
+            var bar = new EditTimelineBar { RangeStart = 0, RangeEnd = 10, CursorSeconds = 5 };
+            Size(bar, 200, 40);
+
+            bar.BeginDrag(100);
+            Assert.True(bar.IsDragging);
+
+            bar.Surface.RaiseEvent(new MouseEventArgs(Mouse.PrimaryDevice, 0) { RoutedEvent = Mouse.LostMouseCaptureEvent });
+            Assert.False(bar.IsDragging);
         });
     }
 }

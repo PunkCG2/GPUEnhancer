@@ -8,7 +8,7 @@ namespace RtxEnhancer.App.Controls;
 
 // The crop frame over the picture: the outside is dimmed, the frame can be moved and its corners dragged.
 // The picture is shown with Stretch=Uniform, so its pixels map to this control with the same fit (centred, letterboxed).
-// Rect is in picture pixels. Every drag goes through CropFrame.Clamp. Hidden for the Original preset.
+// Rect is in picture pixels. A move goes through CropFrame.Clamp, a corner drag through CropFrame.Resize. Hidden for the Original preset.
 public partial class CropOverlay : UserControl
 {
     public static readonly DependencyProperty PictureWidthProperty = DependencyProperty.Register(
@@ -131,7 +131,7 @@ public partial class CropOverlay : UserControl
         _grabPicture = picturePoint;
     }
 
-    // Continues a drag to a point in picture pixels. The result always goes through CropFrame.Clamp.
+    // Continues a drag to a point in picture pixels. A move keeps the size; a corner drag keeps the opposite corner.
     internal void DragRect(Point picturePoint)
     {
         if (_mode == DragMode.None)
@@ -139,31 +139,24 @@ public partial class CropOverlay : UserControl
             return;
         }
 
-        (int X, int Y, int W, int H) rect;
         if (_mode == DragMode.Move)
         {
+            // A move keeps the size; Clamp only moves the frame back inside the picture.
             int dx = (int)Math.Round(picturePoint.X - _grabPicture.X);
             int dy = (int)Math.Round(picturePoint.Y - _grabPicture.Y);
-            rect = (_startRect.X + dx, _startRect.Y + dy, _startRect.Width, _startRect.Height);
-        }
-        else
-        {
-            // The corner opposite the grabbed one stays put; the frame runs from it to the pointer.
-            int left = _startRect.X;
-            int right = _startRect.X + _startRect.Width;
-            int top = _startRect.Y;
-            int bottom = _startRect.Y + _startRect.Height;
-            bool grabbedOnLeft = _corner is TopLeft or BottomLeft;
-            bool grabbedOnTop = _corner is TopLeft or TopRight;
-            int anchorX = grabbedOnLeft ? right : left;
-            int anchorY = grabbedOnTop ? bottom : top;
-            int pointerX = (int)Math.Round(picturePoint.X);
-            int pointerY = (int)Math.Round(picturePoint.Y);
-            rect = (Math.Min(anchorX, pointerX), Math.Min(anchorY, pointerY),
-                Math.Abs(pointerX - anchorX), Math.Abs(pointerY - anchorY));
+            var moved = (_startRect.X + dx, _startRect.Y + dy, _startRect.Width, _startRect.Height);
+            SetRect(CropFrame.Clamp(moved, Preset, PictureWidth, PictureHeight));
+            return;
         }
 
-        SetRect(CropFrame.Clamp(rect, Preset, PictureWidth, PictureHeight));
+        // The corner opposite the grabbed one stays put; the frame runs from it to the pointer.
+        bool grabbedOnLeft = _corner is TopLeft or BottomLeft;
+        bool grabbedOnTop = _corner is TopLeft or TopRight;
+        var anchor = (
+            grabbedOnLeft ? _startRect.X + _startRect.Width : _startRect.X,
+            grabbedOnTop ? _startRect.Y + _startRect.Height : _startRect.Y);
+        var pointer = ((int)Math.Round(picturePoint.X), (int)Math.Round(picturePoint.Y));
+        SetRect(CropFrame.Resize(anchor, pointer, Preset, PictureWidth, PictureHeight));
     }
 
     internal void EndDrag()
@@ -171,6 +164,9 @@ public partial class CropOverlay : UserControl
         _mode = DragMode.None;
         _corner = -1;
     }
+
+    // True while a move or a corner drag is running.
+    internal bool IsDragging => _mode != DragMode.None;
 
     // ---------- Mouse ----------
 
@@ -197,11 +193,11 @@ public partial class CropOverlay : UserControl
         Surface.Cursor = TryHit(p, out DragMode mode, out int corner) ? CursorFor(mode, corner) : Cursors.Arrow;
     }
 
-    private void Surface_MouseLeftButtonUp(object sender, MouseButtonEventArgs e)
-    {
-        EndDrag();
-        Surface.ReleaseMouseCapture();
-    }
+    // The drag ends when the capture is lost, which also happens on release (see Surface_LostMouseCapture).
+    private void Surface_MouseLeftButtonUp(object sender, MouseButtonEventArgs e) => Surface.ReleaseMouseCapture();
+
+    // Another window or a system dialog took the mouse: the drag cannot end on a button-up, so it ends here.
+    private void Surface_LostMouseCapture(object sender, MouseEventArgs e) => EndDrag();
 
     // What a press at this point grabs: a corner handle first, then the inside of the frame.
     private bool TryHit(Point p, out DragMode mode, out int corner)

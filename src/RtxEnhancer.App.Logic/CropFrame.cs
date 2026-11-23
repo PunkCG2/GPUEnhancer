@@ -61,30 +61,85 @@ public static class CropFrame
         }
 
         TryGetRatio(preset, out int rw, out int rh);
+        int target = MinimumSide(preset, width, height);
+
+        // A rectangle that already has the ratio keeps its size, so a move does not shrink it; only the position is clamped.
+        if (HasRatio(rect.W, rect.H, rw, rh) && rect.W <= pw && rect.H <= ph && ShorterSide(rect.W, rect.H, rw, rh) >= target)
+        {
+            int x = Math.Clamp(Even(rect.X), 0, pw - rect.W);
+            int y = Math.Clamp(Even(rect.Y), 0, ph - rect.H);
+            return (x, y, rect.W, rect.H);
+        }
 
         // Largest frame of the ratio that fits inside the rectangle (cut to the picture), then the minimum side.
         var (fw, fh) = FitRatio(Math.Clamp(rect.W, 0, width), Math.Clamp(rect.H, 0, height), rw, rh);
-
-        var largest = Largest(preset, width, height);
-        int target = Math.Min(MinSide, Math.Min(largest.W, largest.H));
-        if (Math.Min(fw, fh) < target)
+        if (ShorterSide(fw, fh, rw, rh) < target)
         {
-            if (fw <= fh)
-            {
-                fw = target;
-                fh = Even((int)((long)fw * rh / rw));
-            }
-            else
-            {
-                fh = target;
-                fw = Even((int)((long)fh * rw / rh));
-            }
+            (fw, fh) = MinimumFrame(rw, rh, target);
         }
 
         // Keep the frame centred on the rectangle, then inside the picture.
         int cx = rect.X + rect.W / 2;
         int cy = rect.Y + rect.H / 2;
         return Centre(fw, fh, width, height, cx, cy);
+    }
+
+    /// <summary>
+    /// Resizes a frame from one corner. The anchor is the corner that stays put and the pointer is where the
+    /// dragged corner is. Ratio presets fit their ratio in the box between them; Free uses the box as it is.
+    /// The minimum side applies. At the picture edge the size shrinks instead of moving the anchor, and when
+    /// the side that the pointer is on has no room, the frame runs to the other side of the anchor.
+    /// All results are even and inside the picture. Original gives the full picture.
+    /// </summary>
+    public static (int X, int Y, int W, int H) Resize((int X, int Y) anchor, (int X, int Y) pointer, CropPreset preset, int width, int height)
+    {
+        ValidatePicture(width, height);
+        int pw = Even(width);
+        int ph = Even(height);
+
+        if (preset == CropPreset.Original)
+        {
+            return (0, 0, pw, ph);
+        }
+
+        int ax = Even(Math.Clamp(anchor.X, 0, pw));
+        int ay = Even(Math.Clamp(anchor.Y, 0, ph));
+        bool ratio = TryGetRatio(preset, out int rw, out int rh);
+
+        int minW = Math.Min(MinSide, pw);
+        int minH = Math.Min(MinSide, ph);
+        int target = ratio ? MinimumSide(preset, width, height) : 0;
+        if (ratio)
+        {
+            (minW, minH) = MinimumFrame(rw, rh, target);
+        }
+
+        int dirX = Direction(ax, pointer.X, pw, minW);
+        int dirY = Direction(ay, pointer.Y, ph, minH);
+        int roomX = dirX > 0 ? pw - ax : ax;
+        int roomY = dirY > 0 ? ph - ay : ay;
+
+        // The box runs from the anchor to the pointer, at least the minimum and at most the room on that side.
+        int boxW = Math.Min(Math.Max(Math.Abs(pointer.X - ax), minW), roomX);
+        int boxH = Math.Min(Math.Max(Math.Abs(pointer.Y - ay), minH), roomY);
+
+        int w;
+        int h;
+        if (ratio)
+        {
+            (w, h) = FitRatio(boxW, boxH, rw, rh);
+            if (ShorterSide(w, h, rw, rh) < target)
+            {
+                (w, h) = (minW, minH);
+            }
+        }
+        else
+        {
+            w = Even(boxW);
+            h = Even(boxH);
+        }
+
+        return (dirX > 0 ? ax : ax - w, dirY > 0 ? ay : ay - h, w, h);
     }
 
     // Largest ratio rectangle (rw:rh) fitting in boxW x boxH; both results even.
@@ -104,6 +159,43 @@ public static class CropFrame
         }
 
         return (Even((int)w), Even((int)h));
+    }
+
+    // The shorter side a ratio frame may have: MinSide, or less when the largest frame of the ratio is smaller.
+    private static int MinimumSide(CropPreset preset, int width, int height)
+    {
+        var largest = Largest(preset, width, height);
+        return Math.Min(MinSide, Math.Min(largest.W, largest.H));
+    }
+
+    // The smallest frame of the ratio: its shorter side is the target, the other side follows the ratio.
+    private static (int W, int H) MinimumFrame(int rw, int rh, int target) =>
+        rw <= rh
+            ? (target, Even((int)((long)target * rh / rw)))
+            : (Even((int)((long)target * rw / rh)), target);
+
+    // The side that is shorter for the ratio: the width for a tall ratio, the height for a wide one.
+    private static int ShorterSide(int w, int h, int rw, int rh) => rw <= rh ? w : h;
+
+    // True when w x h has the ratio up to a few even steps, so a fitted frame counts as having it.
+    private static bool HasRatio(int w, int h, int rw, int rh)
+    {
+        if (w <= 0 || h <= 0 || w % 2 != 0 || h % 2 != 0)
+        {
+            return false;
+        }
+
+        long tolerance = 3L * (rw + rh);
+        return Math.Abs((long)w * rh - (long)h * rw) <= tolerance;
+    }
+
+    // The direction a corner drag runs from its anchor: towards the pointer, or back when that side has no room for the minimum.
+    private static int Direction(int anchor, int pointer, int limit, int min)
+    {
+        int preferred = pointer > anchor ? 1 : pointer < anchor ? -1 : (anchor * 2 < limit ? 1 : -1);
+        int roomPreferred = preferred > 0 ? limit - anchor : anchor;
+        int roomOther = preferred > 0 ? anchor : limit - anchor;
+        return roomPreferred >= min || roomOther <= roomPreferred ? preferred : -preferred;
     }
 
     // Places a w x h frame centred on (cx, cy), moved inside the picture; the position is even.
