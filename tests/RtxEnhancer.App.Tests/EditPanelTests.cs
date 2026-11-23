@@ -1,0 +1,59 @@
+using System.Windows;
+using RtxEnhancer.App.Controls;
+using RtxEnhancer.App.Localization;
+using RtxEnhancer.App.Logic;
+using RtxEnhancer.App.ViewModels;
+using Xunit;
+
+namespace RtxEnhancer.App.Tests;
+
+// The playback of the original on the Edit tab, on the STA thread. The file is a fake: the Windows player cannot open
+// it, so these tests check the state the panel keeps (playing or not), not the picture.
+public sealed class EditPanelTests
+{
+    // Built like the view model of the tests of the tab, without a SynchronizationContext.
+    private static EditorViewModel NewEditor(FakeEnhancerService fake)
+    {
+        var localizer = new Localizer(AppLanguage.Es);
+        var previous = SynchronizationContext.Current;
+        SynchronizationContext.SetSynchronizationContext(null);
+        try
+        {
+            return new EditorViewModel(fake, new GpuWorkGate(), localizer, () => false,
+                (_, _) => Task.FromResult(@"C:\x\frame.png"), _ => true, TimeSpan.FromMilliseconds(10));
+        }
+        finally
+        {
+            SynchronizationContext.SetSynchronizationContext(previous);
+        }
+    }
+
+    // A panel with an opened video and its playback started.
+    private static EditPanel PlayingPanel()
+    {
+        Loc.Use(new Localizer(AppLanguage.Es));
+        EditorViewModel editor = NewEditor(Samples.NewFake());
+        editor.OpenAsync([Samples.Clip]).GetAwaiter().GetResult();
+        var panel = new EditPanel { DataContext = editor };
+        panel.PressPlayForTest();
+        return panel;
+    }
+
+    // Leaving the Edit tab collapses the panel: the original must stop with it, as the Enhance tab has no control for it.
+    // The panel is shown in a window: a visibility change is only seen by an element that is in a visual tree. The
+    // window is not closed: closing the last window would shut down the application the other tests share.
+    [Fact]
+    public void Collapsing_the_panel_stops_the_playback_of_the_original()
+    {
+        StaHost.Run(() =>
+        {
+            EditPanel panel = PlayingPanel();
+            new Window { Content = panel, Width = 800, Height = 600 }.Show();
+            Assert.True(panel.IsPlayingForTest);
+
+            panel.Visibility = Visibility.Collapsed;
+
+            Assert.False(panel.IsPlayingForTest);
+        });
+    }
+}

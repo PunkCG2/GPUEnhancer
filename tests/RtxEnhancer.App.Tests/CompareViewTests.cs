@@ -1,3 +1,5 @@
+using System.Windows;
+using System.Windows.Input;
 using RtxEnhancer.App.Controls;
 using RtxEnhancer.App.Localization;
 using RtxEnhancer.App.Logic;
@@ -132,6 +134,71 @@ public sealed class CompareViewTests
 
             Assert.False(view.CanPause);
             Assert.False(view.IsPlaying);
+        });
+    }
+
+    // Leaving the Edit tab collapses the Enhance panels: the clip pauses, and it plays again when the tab is shown.
+    // The view is shown in a window: a visibility change is only seen by an element that is in a visual tree.
+    [Fact]
+    public void Hidden_view_pauses_its_clip_and_plays_again_when_shown()
+    {
+        StaHost.Run(() =>
+        {
+            CompareView view = NewView();
+            view.Media = Video;
+            view.Preview = SideBySideVideoPreview();
+            Assert.True(view.IsPlaying);
+            new Window { Content = view, Width = 800, Height = 600 }.Show();
+
+            view.Visibility = Visibility.Collapsed;
+            Assert.False(view.IsPlaying);
+
+            view.Visibility = Visibility.Visible;
+            Assert.True(view.IsPlaying);
+        });
+    }
+
+    // A clip the user paused stays paused when the view is hidden and shown again.
+    [Fact]
+    public void Clip_paused_by_the_user_stays_paused_after_a_hide()
+    {
+        StaHost.Run(() =>
+        {
+            CompareView view = NewView();
+            view.Media = Video;
+            view.Preview = SideBySideVideoPreview();
+            view.TogglePlay();
+            new Window { Content = view, Width = 800, Height = 600 }.Show();
+
+            view.Visibility = Visibility.Collapsed;
+            view.Visibility = Visibility.Visible;
+
+            Assert.False(view.IsPlaying);
+        });
+    }
+
+    // A divider drag ends when the capture is lost (Alt+Tab, a system dialog): the next move must not drag it.
+    [Fact]
+    public void Losing_the_mouse_capture_ends_a_divider_drag()
+    {
+        StaHost.Run(() =>
+        {
+            CompareView view = NewView();
+            view.Media = Image;
+            view.Preview = ImagePreview;
+
+            view.DividerHandle.RaiseEvent(new MouseButtonEventArgs(Mouse.PrimaryDevice, 0, MouseButton.Left)
+            {
+                RoutedEvent = UIElement.MouseLeftButtonDownEvent,
+            });
+            Assert.True(view.DraggingDivider);
+
+            view.Viewport.RaiseEvent(new MouseEventArgs(Mouse.PrimaryDevice, 0)
+            {
+                RoutedEvent = UIElement.LostMouseCaptureEvent,
+            });
+
+            Assert.False(view.DraggingDivider);
         });
     }
 }
