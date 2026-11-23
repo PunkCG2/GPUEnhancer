@@ -314,6 +314,68 @@ public sealed class EditorViewModelTests
         Assert.False(gate.EditExporting);
     }
 
+    // The progress line goes away when the export ends, whatever the end.
+    [Fact]
+    public async Task Export_success_clears_progress_text()
+    {
+        var h = Create();
+        await h.Editor.OpenAsync([Samples.Clip]);
+
+        h.Editor.ExportCommand.Execute(null);
+        Assert.NotNull(h.Editor.ProgressText);
+
+        h.Fake.EditCalls[0].Complete(new ProcessResult(ExpectedEditPath(Samples.Clip), 1280, 720, TimeSpan.Zero, 0, 0, []));
+
+        await Wait.UntilAsync(() => !h.Editor.IsExporting, "fin de la exportación");
+        Assert.Null(h.Editor.ProgressText);
+        Assert.NotNull(h.Editor.ResultText);
+    }
+
+    [Fact]
+    public async Task Export_failure_clears_progress_text()
+    {
+        var h = Create();
+        await h.Editor.OpenAsync([Samples.Clip]);
+        h.Editor.ExportCommand.Execute(null);
+
+        h.Fake.EditCalls[0].Fail(new ServiceException("Disco lleno."));
+
+        await Wait.UntilAsync(() => !h.Editor.IsExporting, "fin de la exportación");
+        Assert.Null(h.Editor.ProgressText);
+        Assert.NotNull(h.Editor.ErrorText);
+    }
+
+    [Fact]
+    public async Task Export_cancel_clears_progress_text()
+    {
+        var h = Create();
+        await h.Editor.OpenAsync([Samples.Clip]);
+        h.Editor.ExportCommand.Execute(null);
+        await Wait.UntilAsync(() => h.Fake.EditCalls.Count == 1, "exportación");
+
+        h.Editor.CancelCommand.Execute(null);
+
+        await Wait.UntilAsync(() => !h.Editor.IsExporting, "cancelación");
+        Assert.Null(h.Editor.ProgressText);
+    }
+
+    // A progress report that arrives after the export ended must not bring the text back.
+    [Fact]
+    public async Task Late_progress_report_after_the_export_is_ignored()
+    {
+        var h = Create();
+        await h.Editor.OpenAsync([Samples.Clip]);
+        h.Editor.ExportCommand.Execute(null);
+        var call = h.Fake.EditCalls[0];
+        call.Complete(new ProcessResult(ExpectedEditPath(Samples.Clip), 1280, 720, TimeSpan.Zero, 0, 0, []));
+        await Wait.UntilAsync(() => !h.Editor.IsExporting, "fin de la exportación");
+
+        call.Progress.Report(new ProgressInfo(5, 10, 0, TimeSpan.Zero));
+        await Task.Delay(100);
+
+        Assert.Null(h.Editor.ProgressText);
+    }
+
     // ---------- Audio ----------
 
     [Fact]
@@ -398,6 +460,41 @@ public sealed class EditorViewModelTests
         Assert.Equal(10, h.Editor.RangeStart);
         Assert.Equal(20, h.Editor.RangeEnd);
         Assert.Null(h.Editor.MarkInSeconds);
+    }
+
+    // With a trim the cursor stays in the visible range: past its end it stops at the end, before its start at the start.
+    [Fact]
+    public async Task Cursor_is_clamped_to_the_trim_range()
+    {
+        var h = Create();
+        await h.Editor.OpenAsync([Samples.Clip]);
+        MarkRange(h.Editor, 2, 6);
+        h.Editor.TrimCommand.Execute(null);
+
+        h.Editor.CursorSeconds = 10;
+        Assert.Equal(h.Editor.RangeEnd, h.Editor.CursorSeconds);
+        Assert.Equal(6, h.Editor.CursorSeconds);
+
+        h.Editor.CursorSeconds = 0;
+        Assert.Equal(h.Editor.RangeStart, h.Editor.CursorSeconds);
+        Assert.Equal(2, h.Editor.CursorSeconds);
+    }
+
+    // A trim that leaves the cursor outside the new range moves the cursor into it.
+    [Fact]
+    public async Task Trim_that_excludes_the_cursor_moves_it_into_the_range()
+    {
+        var h = Create();
+        await h.Editor.OpenAsync([Samples.Clip]);
+        MarkRange(h.Editor, 10, 20);
+        SeekTo(h.Editor, 50);
+
+        h.Editor.TrimCommand.Execute(null);
+
+        Assert.Equal(10, h.Editor.RangeStart);
+        Assert.Equal(20, h.Editor.RangeEnd);
+        Assert.Equal(20, h.Editor.CursorSeconds);
+        Assert.InRange(h.Editor.CursorSeconds, h.Editor.RangeStart, h.Editor.RangeEnd);
     }
 
     // Each choice of the crop selector is listed once, in the order of the enum, with the original first.

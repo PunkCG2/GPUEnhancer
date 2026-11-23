@@ -264,7 +264,7 @@ public sealed class EditorViewModel : ObservableObject
         }
 
         var timeline = new EditTimeline(media.Duration);
-        timeline.Changed += (_, _) => RefreshAll();
+        timeline.Changed += (_, _) => OnTimelineChanged();
 
         _media = media;
         _timeline = timeline;
@@ -300,7 +300,9 @@ public sealed class EditorViewModel : ObservableObject
                 return;
             }
 
-            double clamped = Math.Clamp(value, 0, _media.Duration.TotalSeconds);
+            // With a timeline the cursor stays in the visible range (the trim); without one, in the whole video.
+            (double low, double high) = _timeline is null ? (0, _media.Duration.TotalSeconds) : (RangeStart, RangeEnd);
+            double clamped = Math.Clamp(value, low, high);
             if (!SetProperty(ref _cursorSeconds, clamped))
             {
                 return;
@@ -699,12 +701,19 @@ public sealed class EditorViewModel : ObservableObject
             _exportCts = null;
             _gate.EndEdit();
             _isExporting = false;
+            ProgressText = null;
             RefreshAll();
         }
     }
 
     private void OnExportProgress(ProgressInfo info)
     {
+        // A report that arrives after the export ended must not bring the text back.
+        if (!_isExporting)
+        {
+            return;
+        }
+
         _progress = info.Total > 0 ? Math.Clamp((double)info.Done / info.Total, 0, 1) : 0;
         ProgressText = L.Format("Edit_Progress", (int)Math.Floor(_progress * 100));
         OnPropertyChanged(nameof(Progress));
@@ -790,6 +799,13 @@ public sealed class EditorViewModel : ObservableObject
     private int EffectiveVolume => AudioActive ? _volume : DefaultVolume;
 
     private int SlowCount => _timeline?.Slow.Count ?? 0;
+
+    // Caller: the UI thread. The trim or the marks changed: the cursor moves into the visible range, then the lists are rebuilt.
+    private void OnTimelineChanged()
+    {
+        CursorSeconds = _cursorSeconds;
+        RefreshAll();
+    }
 
     // Caller: the UI thread. Rebuilds the derived lists, then tells the bindings and the commands.
     private void RefreshAll()

@@ -171,6 +171,11 @@ public partial class EditPanel : UserControl
             _player.Open(new Uri(media.Path));
             _openedPath = media.Path;
         }
+        // At the end of the range, or before it, the playback starts from the start of the range.
+        if (_editor.CursorSeconds >= _editor.RangeEnd - 0.05 || _editor.CursorSeconds < _editor.RangeStart)
+        {
+            _editor.CursorSeconds = _editor.RangeStart;
+        }
         _player.Volume = PlayerVolume();
         _player.Position = TimeSpan.FromSeconds(_editor.CursorSeconds);
         _player.Play();
@@ -199,7 +204,8 @@ public partial class EditPanel : UserControl
         RefreshPlayButton();
     }
 
-    // Each tick: the cursor takes the player's position. At the end of the file the playback stops.
+    // Each tick: the cursor takes the player's position. At the end of the trim (or of the file) the playback stops,
+    // and the cursor stays at that end.
     private void FollowPlayer()
     {
         if (_editor?.Media is not { } media)
@@ -208,9 +214,11 @@ public partial class EditPanel : UserControl
             return;
         }
 
+        double limit = Math.Min(_editor.RangeEnd, media.Duration.TotalSeconds);
         double seconds = _player.Position.TotalSeconds;
-        if (seconds >= media.Duration.TotalSeconds)
+        if (seconds >= limit)
         {
+            _editor.CursorSeconds = limit;
             StopPlayback();
             return;
         }
