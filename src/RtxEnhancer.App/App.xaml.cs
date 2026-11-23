@@ -92,10 +92,22 @@ public partial class App : Application
         var engine = new EnhancerService(localizer);
         // One GPU gate for the queue and the editor: a queue run and an export never use the GPU at the same time.
         var gpu = new GpuWorkGate();
+        var shell = new WindowsShell(localizer);
         var queue = new QueueViewModel(engine, new OutputPlannerAdapter(localizer), new SettingsStoreAdapter(),
-            new WindowsShell(localizer), PreviewDebounce, localizer, CultureInfo.CurrentUICulture, forced, gpu);
+            shell, PreviewDebounce, localizer, CultureInfo.CurrentUICulture, forced, gpu);
         Func<string, TimeSpan, Task<string>> frameAt = (path, time) => engine.ExtractFrameAsync(path, time, CancellationToken.None);
-        var editor = new EditorViewModel(engine, gpu, localizer, () => queue.Av1Available, frameAt, ConfirmReplace);
+        // The "open the folder when done" setting is the queue's, so the Edit tab shares it.
+        var editor = new EditorViewModel(engine, gpu, localizer, () => queue.Av1Available, frameAt, ConfirmReplace,
+            openFolder: folder => shell.OpenFolder(folder),
+            getOpenWhenDone: () => queue.OpenFolderWhenDone,
+            setOpenWhenDone: value => queue.OpenFolderWhenDone = value);
+        queue.PropertyChanged += (_, e) =>
+        {
+            if (e.PropertyName == nameof(QueueViewModel.OpenFolderWhenDone))
+            {
+                editor.RefreshOpenFolderWhenDone();
+            }
+        };
         var window = new MainWindow(queue, frameAt, editor);
         MainWindow = window;
         window.Show();

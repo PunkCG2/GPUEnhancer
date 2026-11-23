@@ -181,6 +181,10 @@
                            Visibility="{Binding ProgressText, Converter={StaticResource TextToVisibility}}"/>
                 <TextBlock Text="{Binding ResultText}" TextWrapping="Wrap" Margin="0,6,0,0"
                            Visibility="{Binding ResultText, Converter={StaticResource TextToVisibility}}"/>
+                <!-- The same setting as the Enhance tab: it is the queue's, so both tabs show one value. -->
+                <CheckBox Margin="0,6,0,0"
+                          Content="{Binding Path=[Footer_OpenWhenDone], Mode=OneWay, Source={x:Static loc:Loc.Source}}"
+                          IsChecked="{Binding OpenFolderWhenDone, Mode=TwoWay}"/>
             </StackPanel>
         </ScrollViewer>
     </Grid>

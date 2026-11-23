@@ -19,6 +19,10 @@ public sealed class EditorViewModelTests
         public required List<string> Asked { get; init; }
         public bool Confirm { get; set; } = true;
         public List<(string Path, TimeSpan At)> FrameCalls { get; } = new();
+        public List<string> Opened { get; } = new();
+        public List<bool> OpenWhenDoneSet { get; } = new();
+        public bool OpenWhenDone { get; set; }
+        public Exception? OpenError { get; set; }
     }
 
     // Built without a SynchronizationContext, so the view model captures none.
@@ -44,7 +48,21 @@ public sealed class EditorViewModelTests
                     asked.Add(message);
                     return harness.Confirm;
                 },
-                frameDebounce ?? TimeSpan.FromMilliseconds(10));
+                frameDebounce ?? TimeSpan.FromMilliseconds(10),
+                folder =>
+                {
+                    harness.Opened.Add(folder);
+                    if (harness.OpenError is { } error)
+                    {
+                        throw error;
+                    }
+                },
+                () => harness.OpenWhenDone,
+                value =>
+                {
+                    harness.OpenWhenDoneSet.Add(value);
+                    harness.OpenWhenDone = value;
+                });
         }
         finally
         {
@@ -312,6 +330,96 @@ public sealed class EditorViewModelTests
         Assert.True(h.Fake.EditCalls[0].Token.IsCancellationRequested);
         Assert.Equal(Es["Edit_Cancelled"], h.Editor.ResultText);
         Assert.False(gate.EditExporting);
+    }
+
+    // ---------- Open the folder when done ----------
+
+    [Fact]
+    public async Task Export_opens_the_output_folder_when_set()
+    {
+        var h = Create();
+        h.OpenWhenDone = true;
+        await h.Editor.OpenAsync([Samples.Clip]);
+
+        h.Editor.ExportCommand.Execute(null);
+        await Wait.UntilAsync(() => h.Fake.EditCalls.Count == 1, "exportación");
+        h.Fake.EditCalls[0].Complete(new ProcessResult(ExpectedEditPath(Samples.Clip), 1280, 720, TimeSpan.Zero, 0, 0, []));
+        await Wait.UntilAsync(() => !h.Editor.IsExporting, "fin de la exportación");
+
+        Assert.Equal(new[] { Path.GetDirectoryName(ExpectedEditPath(Samples.Clip)) }, h.Opened);
+        Assert.Null(h.Editor.ErrorText);
+    }
+
+    [Fact]
+    public async Task Export_does_not_open_the_folder_when_not_set()
+    {
+        var h = Create();
+        await h.Editor.OpenAsync([Samples.Clip]);
+
+        h.Editor.ExportCommand.Execute(null);
+        await Wait.UntilAsync(() => h.Fake.EditCalls.Count == 1, "exportación");
+        h.Fake.EditCalls[0].Complete(new ProcessResult(ExpectedEditPath(Samples.Clip), 1280, 720, TimeSpan.Zero, 0, 0, []));
+        await Wait.UntilAsync(() => !h.Editor.IsExporting, "fin de la exportación");
+
+        Assert.Empty(h.Opened);
+    }
+
+    [Fact]
+    public async Task Cancelled_export_does_not_open_the_folder()
+    {
+        var h = Create();
+        h.OpenWhenDone = true;
+        await h.Editor.OpenAsync([Samples.Clip]);
+        h.Editor.ExportCommand.Execute(null);
+        await Wait.UntilAsync(() => h.Fake.EditCalls.Count == 1, "exportación");
+
+        h.Editor.CancelCommand.Execute(null);
+
+        await Wait.UntilAsync(() => !h.Editor.IsExporting, "cancelación");
+        Assert.Empty(h.Opened);
+        Assert.Equal(Es["Edit_Cancelled"], h.Editor.ResultText);
+    }
+
+    [Fact]
+    public async Task Failing_open_folder_sets_the_error_and_keeps_the_result()
+    {
+        var h = Create();
+        h.OpenWhenDone = true;
+        h.OpenError = new InvalidOperationException("No se pudo abrir la carpeta.");
+        await h.Editor.OpenAsync([Samples.Clip]);
+        h.Editor.ExportCommand.Execute(null);
+        await Wait.UntilAsync(() => h.Fake.EditCalls.Count == 1, "exportación");
+        h.Fake.EditCalls[0].Complete(new ProcessResult(ExpectedEditPath(Samples.Clip), 1280, 720, TimeSpan.Zero, 0, 0, []));
+        await Wait.UntilAsync(() => !h.Editor.IsExporting, "fin de la exportación");
+
+        Assert.Equal("No se pudo abrir la carpeta.", h.Editor.ErrorText);
+        Assert.Equal(Es.Format("Edit_Done", ExpectedEditPath(Samples.Clip)), h.Editor.ResultText);
+        Assert.Equal(ExpectedEditPath(Samples.Clip), h.Editor.OutputPath);
+    }
+
+    [Fact]
+    public void Setting_open_folder_when_done_calls_the_setter()
+    {
+        var h = Create();
+
+        h.Editor.OpenFolderWhenDone = true;
+
+        Assert.Equal(new[] { true }, h.OpenWhenDoneSet);
+        Assert.True(h.Editor.OpenFolderWhenDone);
+    }
+
+    [Fact]
+    public void Queue_setting_change_raises_property_changed()
+    {
+        var h = Create();
+        var changed = new List<string?>();
+        h.Editor.PropertyChanged += (_, e) => changed.Add(e.PropertyName);
+
+        h.OpenWhenDone = true;
+        h.Editor.RefreshOpenFolderWhenDone();
+
+        Assert.Contains(nameof(EditorViewModel.OpenFolderWhenDone), changed);
+        Assert.True(h.Editor.OpenFolderWhenDone);
     }
 
     // The progress line goes away when the export ends, whatever the end.

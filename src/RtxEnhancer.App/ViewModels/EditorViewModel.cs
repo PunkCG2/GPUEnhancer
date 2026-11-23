@@ -67,6 +67,9 @@ public sealed class EditorViewModel : ObservableObject
     private readonly Func<string, TimeSpan, Task<string>> _frameAt;
     private readonly Func<string, bool> _confirm;
     private readonly TimeSpan _frameDebounce;
+    private readonly Action<string>? _openFolder;
+    private readonly Func<bool>? _getOpenWhenDone;
+    private readonly Action<bool>? _setOpenWhenDone;
 
     private Localizer L => _localizer;
 
@@ -112,8 +115,11 @@ public sealed class EditorViewModel : ObservableObject
     private CancellationTokenSource? _frameCts;
     private CancellationTokenSource? _exportCts;
 
+    // openFolder opens a folder after a successful export; getOpenWhenDone and setOpenWhenDone are the shared
+    // "open the folder when done" setting of the Enhance queue.
     public EditorViewModel(IEnhancerService service, GpuWorkGate gate, Localizer localizer, Func<bool> av1Available,
-        Func<string, TimeSpan, Task<string>> frameAt, Func<string, bool> confirm, TimeSpan? frameDebounce = null)
+        Func<string, TimeSpan, Task<string>> frameAt, Func<string, bool> confirm, TimeSpan? frameDebounce = null,
+        Action<string>? openFolder = null, Func<bool>? getOpenWhenDone = null, Action<bool>? setOpenWhenDone = null)
     {
         ArgumentNullException.ThrowIfNull(service);
         ArgumentNullException.ThrowIfNull(gate);
@@ -129,6 +135,9 @@ public sealed class EditorViewModel : ObservableObject
         _frameAt = frameAt;
         _confirm = confirm;
         _frameDebounce = frameDebounce ?? DefaultFrameDebounce;
+        _openFolder = openFolder;
+        _getOpenWhenDone = getOpenWhenDone;
+        _setOpenWhenDone = setOpenWhenDone;
 
         // The same choices, labels and tips as the queue rows (QueueItemViewModel).
         _codecHevc = new OptionViewModel<CodecChoice>(CodecChoice.Hevc, () => L["Option_Hevc"], () => L["Option_HevcTip"]);
@@ -587,6 +596,23 @@ public sealed class EditorViewModel : ObservableObject
     /// </summary>
     public string? OutputFolder { get; set; }
 
+    /// <summary>
+    /// Open the folder of the export when it is done. It is the setting of the Enhance queue, shared with the Edit tab:
+    /// setting it saves the setting for both.
+    /// </summary>
+    public bool OpenFolderWhenDone
+    {
+        get => _getOpenWhenDone?.Invoke() ?? false;
+        set
+        {
+            _setOpenWhenDone?.Invoke(value);
+            OnPropertyChanged(nameof(OpenFolderWhenDone));
+        }
+    }
+
+    /// <summary>Called when the queue's setting changes, so the checkbox of the panel shows the new value.</summary>
+    public void RefreshOpenFolderWhenDone() => OnPropertyChanged(nameof(OpenFolderWhenDone));
+
     public ICommand ExportCommand => _exportCommand;
 
     public ICommand CancelCommand => _cancelCommand;
@@ -687,6 +713,17 @@ public sealed class EditorViewModel : ObservableObject
             ProcessResult result = await _service.EditAsync(request, progress, cts.Token);
             OutputPath = result.OutputPath;
             ResultText = L.Format("Edit_Done", result.OutputPath);
+            if (OpenFolderWhenDone && _openFolder is not null)
+            {
+                try
+                {
+                    _openFolder(System.IO.Path.GetDirectoryName(result.OutputPath)!);
+                }
+                catch (Exception ex)
+                {
+                    ErrorText = ex.Message;
+                }
+            }
         }
         catch (OperationCanceledException)
         {
