@@ -149,6 +149,25 @@ public sealed class EditControlsTests
         });
     }
 
+    // The view model sets the frame before the preset: the frame is already the largest of the new preset, so the
+    // preset change does not change Rect. The overlay must still show it.
+    [Fact]
+    public void Overlay_shows_the_frame_when_the_rect_arrives_before_the_preset()
+    {
+        StaHost.Run(() =>
+        {
+            var overlay = new CropOverlay { PictureWidth = 1920, PictureHeight = 1080 };
+            Size(overlay, 960, 540);
+            overlay.Rect = new Int32Rect(420, 0, 1080, 1080);
+            Assert.Equal(Visibility.Collapsed, overlay.Surface.Visibility);
+
+            overlay.Preset = CropPreset.R1x1;
+
+            Assert.Equal(new Int32Rect(420, 0, 1080, 1080), overlay.Rect);
+            Assert.Equal(Visibility.Visible, overlay.Surface.Visibility);
+        });
+    }
+
     [Fact]
     public void Overlay_lost_mouse_capture_ends_the_drag()
     {

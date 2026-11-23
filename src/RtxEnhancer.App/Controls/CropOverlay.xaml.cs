@@ -86,8 +86,14 @@ public partial class CropOverlay : UserControl
     private static void OnPictureChanged(DependencyObject d, DependencyPropertyChangedEventArgs e) =>
         ((CropOverlay)d).ReframeForPicture();
 
-    private static void OnPresetChanged(DependencyObject d, DependencyPropertyChangedEventArgs e) =>
-        ((CropOverlay)d).ResetRect();
+    // Redrawn even when the reset leaves Rect as it was: the view model may have set the new preset's frame first,
+    // while the old preset (Original) still hid the frame.
+    private static void OnPresetChanged(DependencyObject d, DependencyPropertyChangedEventArgs e)
+    {
+        var overlay = (CropOverlay)d;
+        overlay.ResetRect();
+        overlay.Redraw();
+    }
 
     // A picture of a new size keeps the frame when it can, clamped to the new size; without a frame it gets the largest one.
     private void ReframeForPicture()
