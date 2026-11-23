@@ -300,10 +300,23 @@ public static class SelfTest
             if (kind == MediaKind.Video && options.Hdr is { } hdr)
             {
                 source.Hdr = true;
+                // The row refuses the conversion when the service does not offer it: the row says why.
+                if (!source.Hdr)
+                {
+                    error = source.HdrDisabledReason ?? localizer["Msg_SelfOptionsFailed"];
+                    return false;
+                }
                 source.HdrContrast = hdr.Contrast;
                 source.HdrSaturation = hdr.Saturation;
                 source.HdrMiddleGray = hdr.MiddleGray;
                 source.HdrMaxNits = hdr.MaxNits;
+                // The row snaps a setting to its step. A value that changed is not the one that was asked for.
+                if (source.HdrContrast != hdr.Contrast || source.HdrSaturation != hdr.Saturation
+                    || source.HdrMiddleGray != hdr.MiddleGray || source.HdrMaxNits != hdr.MaxNits)
+                {
+                    error = localizer["Msg_SelfOptionsFailed"];
+                    return false;
+                }
             }
 
             if (rows.Length > 1 && queue.ApplyToAllCommand.CanExecute(null))

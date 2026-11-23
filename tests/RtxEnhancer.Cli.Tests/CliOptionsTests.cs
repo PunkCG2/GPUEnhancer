@@ -146,6 +146,10 @@ public class CliOptionsTests
         new[] { "video", "a.mp4", "--start", "-1" },
         new[] { "video", "a.mp4", "--duration", "0" },
         new[] { "video", "a.mp4", "--duration", "abc" },
+        new[] { "video", "a.mp4", "--duration", "1e13" },
+        new[] { "video", "a.mp4", "--start", "1e13" },
+        new[] { "video", "a.mp4", "--start", "NaN" },
+        new[] { "video", "a.mp4", "--duration", "1e300" },
     };
 
     [Theory]
@@ -153,6 +157,24 @@ public class CliOptionsTests
     public void Video_bad_segment(string[] args)
     {
         Assert.Throws<UsageException>(() => CliOptions.Parse(args));
+    }
+
+    // A slow section end beyond the TimeSpan range is a usage error too, not an overflow.
+    [Fact]
+    public void Slow_end_beyond_the_timespan_range_is_a_usage_error()
+    {
+        Assert.Throws<UsageException>(() => CliOptions.Parse(["video", "a.mp4", "--slow", "0-1e13:2"]));
+    }
+
+    // The largest value a TimeSpan holds is still accepted.
+    [Fact]
+    public void Seconds_at_the_timespan_limit_are_accepted()
+    {
+        string limit = TimeSpan.MaxValue.TotalSeconds.ToString("R", System.Globalization.CultureInfo.InvariantCulture);
+
+        CliOptions o = CliOptions.Parse(["video", "a.mp4", "--start", "0", "--duration", limit]);
+
+        Assert.True(o.Duration > TimeSpan.Zero);
     }
 
     [Fact]

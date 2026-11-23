@@ -209,6 +209,40 @@ public class VideoEndToEndTests
         Assert.True(File.Exists(Path.Combine(media.Dir, "carpeta ñ", "vídeo año_2x.mp4")), r.Stderr);
     }
 
+    // The default name uses the crop as the input size. 1920x1080 cropped to 640x360 and sized to 960x540 is 1.5x;
+    // the full picture would give 0.5x, which the core refuses, so the name step used to fail with no -o.
+    [Fact]
+    public void Default_name_uses_the_crop_size_when_it_is_below_the_full_size()
+    {
+        using var media = new CliVideoTestMedia();
+
+        CliResult r = Run("video", media.Hd, "--crop", "0,0,640,360", "--size", "960x540");
+
+        AssertOk(r);
+        string output = Path.Combine(media.Dir, "hd_960x540.mp4");
+        Assert.True(File.Exists(output), r.Stdout + r.Stderr);
+        VideoInfo info = VideoProbe.Probe(output);
+        Assert.Equal(960, info.Width);
+        Assert.Equal(540, info.Height);
+    }
+
+    // The name is taken from the crop, not from the full picture: 1080x1080 cropped, sized to 2160x2160.
+    // The old name was "..._2160x1214.mp4" for a file of 2160x2160.
+    [Fact]
+    public void Default_name_matches_the_size_of_a_cropped_upscale()
+    {
+        using var media = new CliVideoTestMedia();
+
+        CliResult r = Run("video", media.Hd, "--crop", "0,0,1080,1080", "--size", "2160x2160");
+
+        AssertOk(r);
+        string output = Path.Combine(media.Dir, "hd_2160x2160.mp4");
+        Assert.True(File.Exists(output), r.Stdout + r.Stderr);
+        VideoInfo info = VideoProbe.Probe(output);
+        Assert.Equal(2160, info.Width);
+        Assert.Equal(2160, info.Height);
+    }
+
     [Fact]
     public void Refuses_overwrite()
     {
