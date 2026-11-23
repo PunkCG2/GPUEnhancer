@@ -67,6 +67,8 @@ public static partial class EngineText
         ["Err_CodecLimitHint"] = "Use HEVC, que admite hasta 8192 píxeles por lado.",
         ["Err_SegmentStartNegative"] = "El inicio del segmento no puede ser negativo.",
         ["Err_SegmentDurationPositive"] = "La duración del segmento debe ser mayor que cero.",
+        ["Err_SegmentStartPastEnd"] = "El segmento empieza al final del video o después.",
+        ["Err_NoFrames"] = "El segmento elegido no tiene fotogramas.",
         ["Err_EncodeMaxSideMin"] = "El tamaño máximo de codificación debe ser de al menos 2 píxeles.",
 
         // Media reading

@@ -391,7 +391,7 @@ public sealed class FfmpegArgumentsTests
         [
             "-v", "error", "-y", "-f", "rawvideo", "-pix_fmt", "nv12", "-s", "640x480", "-r", "30/1",
             "-colorspace", "bt709", "-color_range", "tv", "-i", "-",
-            "-i", "in.mp4", "-map", "0:v:0", "-map", "1:a?",
+            "-i", "in.mp4", "-map", "0:v:0", "-map", "1:a:0?",
             "-c:v", "hevc_nvenc", "-preset", "p5", "-rc", "vbr", "-cq", "20", "-b:v", "0", "-pix_fmt", "nv12",
             "-colorspace", "bt709", "-color_primaries", "bt709", "-color_trc", "bt709", "-color_range", "tv",
             "-tag:v", "hvc1",
@@ -402,7 +402,7 @@ public sealed class FfmpegArgumentsTests
         [
             "-v", "error", "-y", "-f", "rawvideo", "-pix_fmt", "nv12", "-s", "640x480", "-r", "30/1",
             "-colorspace", "bt709", "-color_range", "tv", "-i", "-",
-            "-i", "in.mp4", "-map", "0:v:0", "-map", "1:a?",
+            "-i", "in.mp4", "-map", "0:v:0", "-map", "1:a:0?",
             "-c:v", "h264_nvenc", "-preset", "p5", "-rc", "vbr", "-cq", "20", "-b:v", "0", "-pix_fmt", "nv12",
             "-colorspace", "bt709", "-color_primaries", "bt709", "-color_trc", "bt709", "-color_range", "tv",
             "-c:a", "copy",

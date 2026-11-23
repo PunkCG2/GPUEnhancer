@@ -16,8 +16,8 @@ internal static class FfmpegArguments
     /// Filter order: deinterlace, the constant rate (variable sources only), the square-pixel resize, the crop to even.
     /// crop, when set, is applied after the square-pixel resize and before the crop to even sizes.
     /// cpuSlow: the slow-motion ranges whose extra frames ffmpeg makes (SlowFrames.Ffmpeg). Each one is expanded here
-    /// into its Factor x length frames by minterpolate, and the graph goes in -filter_complex. Without them the
-    /// arguments are the plain -vf form.
+    /// into its Factor x length frames (minterpolate, or frame repetition for pieces under MinInterpolatedFrames), and
+    /// the graph goes in -filter_complex. Without them the arguments are the plain -vf form.
     public static IReadOnlyList<string> Decoder(string inputPath, VideoInfo info, TimeSpan? start, TimeSpan? duration,
         CropRect? crop = null, IReadOnlyList<SlowRange>? cpuSlow = null)
     {
@@ -52,11 +52,14 @@ internal static class FfmpegArguments
         return a;
     }
 
+    // minterpolate makes no frame from fewer input frames than this; shorter pieces repeat their frames instead.
+    private const int MinInterpolatedFrames = 3;
+
     // The -filter_complex of the decoder with CPU slow-motion ranges (sorted, non-overlapping, segment-relative frames).
-    // The base filters run on the input first; the frames are split into plain pieces and CPU pieces, and the pieces
-    // are concatenated in order. A CPU piece of L frames at Factor F becomes exactly F x L frames at the source rate:
-    // minterpolate makes the frames, setpts stretches them, fps resamples them to the rate, and tpad + trim cut the
-    // result to the exact count (minterpolate has no successor for the last frame of a piece).
+    // The first filter gives the frames the constant rate from time 0, as the plain path's output does: a video that
+    // starts late or has gaps gets its frames at the indexes that the audio cut and the ranges assume. The base filters
+    // run next; the frames are split into plain pieces and CPU pieces, and the pieces are concatenated in order. A CPU piece of L
+    // frames at Factor F becomes exactly F x L frames at the source rate (see CpuPiece).
     private static string CpuSlowGraph(VideoInfo info, List<string> filters, IReadOnlyList<SlowRange> cpuSlow)
     {
         var pieces = new List<string>();
@@ -71,7 +74,8 @@ internal static class FfmpegArguments
         pieces.Add($"trim=start_frame={cursor},setpts=PTS-STARTPTS");
 
         int n = pieces.Count;
-        var graph = new System.Text.StringBuilder("[0:v:0]");
+        string constantRate = string.Create(CultureInfo.InvariantCulture, $"fps={info.FpsNum}/{info.FpsDen}:start_time=0");
+        var graph = new System.Text.StringBuilder("[0:v:0]").Append(constantRate).Append(',');
         if (filters.Count > 0)
             graph.Append(string.Join(',', filters)).Append(',');
         graph.Append("split=").Append(n);
@@ -86,17 +90,27 @@ internal static class FfmpegArguments
         return graph.ToString();
     }
 
-    // One CPU range: the frames [start, end) interpolated to Factor times the rate, then back to the rate.
+    // One CPU range: the frames [start, end) expanded to Factor times the rate, then back to the rate. Pieces of
+    // MinInterpolatedFrames or more are interpolated by minterpolate. Shorter ones cannot be (minterpolate makes
+    // nothing from them), so their frames are repeated at the higher rate instead: the result is the same frame count.
+    // Either way tpad + trim cut the piece to exactly Factor x length frames.
     private static string CpuPiece(VideoInfo info, SlowRange r)
     {
         int factor = r.Factor;
-        long count = (r.EndFrame - r.StartFrame) * factor;
-        // Rates are rationals: the source rate num/den, and the interpolated rate factor*num/den.
+        long length = r.EndFrame - r.StartFrame;
+        long count = length * factor;
+        // Rates are rationals: the source rate num/den, and the expanded rate factor*num/den.
         string rate = string.Create(CultureInfo.InvariantCulture, $"{info.FpsNum}/{info.FpsDen}");
-        string interpolated = string.Create(CultureInfo.InvariantCulture, $"{factor * info.FpsNum}/{info.FpsDen}");
+        string expanded = string.Create(CultureInfo.InvariantCulture, $"{factor * info.FpsNum}/{info.FpsDen}");
+        string trim = $"trim=start_frame={r.StartFrame}:end_frame={r.EndFrame},setpts=PTS-STARTPTS";
+        if (length < MinInterpolatedFrames)
+        {
+            return string.Create(CultureInfo.InvariantCulture,
+                $"{trim},fps={expanded},tpad=stop_mode=clone:stop={count},trim=end_frame={count},setpts=PTS-STARTPTS," +
+                $"setpts={factor}*PTS,fps={rate}");
+        }
         return string.Create(CultureInfo.InvariantCulture,
-            $"trim=start_frame={r.StartFrame}:end_frame={r.EndFrame},setpts=PTS-STARTPTS," +
-            $"minterpolate=fps={interpolated}:mi_mode=mci:mc_mode=aobmc:me_mode=bidir:vsbmc=1," +
+            $"{trim},minterpolate=fps={expanded}:mi_mode=mci:mc_mode=aobmc:me_mode=bidir:vsbmc=1," +
             $"setpts={factor}*PTS,fps={rate}," +
             $"tpad=stop_mode=clone:stop={count},trim=end_frame={count},setpts=PTS-STARTPTS");
     }
@@ -186,7 +200,8 @@ internal static class FfmpegArguments
             editAudioArguments = ["-c:a", "aac", "-b:a", string.Create(CultureInfo.InvariantCulture, $"{bitrate}k")];
         }
         else if (withAudio)
-            a.AddRange(["-map", "1:a?"]);
+            // The first audio stream only, as the probe reads it: a later track the MP4 muxer refuses would fail the encode.
+            a.AddRange(["-map", "1:a:0?"]);
 
         (int encWidth, int encHeight) = EncodedSize(outWidth, outHeight, encodeMaxSide);
         if (encWidth != outWidth || encHeight != outHeight)

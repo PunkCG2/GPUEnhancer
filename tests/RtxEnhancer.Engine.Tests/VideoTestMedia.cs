@@ -143,6 +143,24 @@ public sealed class VideoTestMedia : IDisposable
         "-f", "lavfi", "-i", Testsrc, "-f", "lavfi", "-i", "sine=frequency=440:sample_rate=48000",
         "-t", "10", "-c:v", "libx264", "-pix_fmt", "yuv420p", "-c:a", "aac");
 
+    /// 10 s, 320x240 at 30 fps, H.264 + AAC; the video starts 0.5 s after the audio (300 frames, 315 with the late start).
+    public string LateVideo => Make("late_video.mp4",
+        "-itsoffset", "0.5", "-f", "lavfi", "-i", "testsrc2=size=320x240:rate=30:duration=10",
+        "-f", "lavfi", "-i", "sine=frequency=440:sample_rate=48000:duration=10",
+        "-map", "0:v", "-map", "1:a", "-c:v", "libx264", "-pix_fmt", "yuv420p", "-c:a", "aac");
+
+    /// 5 s video, H.264, with the audio starting 0.5 s late (AAC, to 5 s).
+    public string LateAudio => Make("late_audio.mp4",
+        "-f", "lavfi", "-i", "testsrc2=size=320x240:rate=30:duration=5",
+        "-itsoffset", "0.5", "-f", "lavfi", "-i", "sine=frequency=440:sample_rate=48000:duration=4.5",
+        "-map", "0:v", "-map", "1:a", "-c:v", "libx264", "-pix_fmt", "yuv420p", "-c:a", "aac");
+
+    /// 1 s of video and 3 s of audio (AAC) in one file: a segment from 2 s is inside the file but has no frame.
+    public string VideoShorterThanAudio => Make("video_shorter.mp4",
+        "-f", "lavfi", "-i", "testsrc2=size=320x240:rate=30:duration=1",
+        "-f", "lavfi", "-i", "sine=frequency=440:sample_rate=48000:duration=3",
+        "-c:v", "libx264", "-pix_fmt", "yuv420p", "-c:a", "aac");
+
     /// Basic.mp4 inside a folder with non-ASCII characters in its name, file name included.
     public string Unicode => Make(Path.Combine("carpeta ñ", "vídeo año.mp4"),
         "-f", "lavfi", "-i", Testsrc, "-f", "lavfi", "-i", Tone,

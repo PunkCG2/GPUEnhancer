@@ -78,7 +78,7 @@ public sealed class EditArgumentsTests
     {
         var slow = new[] { new SlowRange(30, 60, 2) };
         const string expected =
-            "[1:a:0]asplit=3[p0][p1][p2];" +
+            "[1:a:0]aresample=async=1:first_pts=0,asplit=3[p0][p1][p2];" +
             "[p0]atrim=start=0.000000:end=1.000000,asetpts=PTS-STARTPTS[a0];" +
             "[p1]atrim=start=1.000000:end=2.000000,asetpts=PTS-STARTPTS,aresample=48000,asetrate=24000,aresample=48000,volume=0,apad=whole_dur=2.000000,atrim=end=2.000000[a1];" +
             "[p2]atrim=start=2.000000,asetpts=PTS-STARTPTS[a2];" +
@@ -95,7 +95,7 @@ public sealed class EditArgumentsTests
     {
         var slow = new[] { new SlowRange(30, 60, 2) };
         const string expected =
-            "[1:a:0]asplit=3[p0][p1][p2];" +
+            "[1:a:0]aresample=async=1:first_pts=0,asplit=3[p0][p1][p2];" +
             "[p0]atrim=start=0.000000:end=1.000000,asetpts=PTS-STARTPTS[a0];" +
             "[p1]atrim=start=1.000000:end=2.000000,asetpts=PTS-STARTPTS,aresample=48000,asetrate=24000,aresample=48000,apad=whole_dur=2.000000,atrim=end=2.000000[a1];" +
             "[p2]atrim=start=2.000000,asetpts=PTS-STARTPTS[a2];" +
@@ -109,7 +109,7 @@ public sealed class EditArgumentsTests
     {
         var slow = new[] { new SlowRange(0, 30, 4) };
         const string expected =
-            "[1:a:0]asplit=2[p0][p1];" +
+            "[1:a:0]aresample=async=1:first_pts=0,asplit=2[p0][p1];" +
             "[p0]atrim=start=0.000000:end=1.000000,asetpts=PTS-STARTPTS,aresample=48000,asetrate=12000,aresample=48000,apad=whole_dur=4.000000,atrim=end=4.000000[a0];" +
             "[p1]atrim=start=1.000000,asetpts=PTS-STARTPTS[a1];" +
             "[a0][a1]concat=n=2:v=0:a=1,volume=1[aout]";
@@ -122,7 +122,7 @@ public sealed class EditArgumentsTests
     {
         var slow = new[] { new SlowRange(0, 30, 4) };
         const string expected =
-            "[1:a:0]asplit=2[p0][p1];" +
+            "[1:a:0]aresample=async=1:first_pts=0,asplit=2[p0][p1];" +
             "[p0]atrim=start=0.000000:end=1.000000,asetpts=PTS-STARTPTS,rubberband=tempo=0.25:transients=smooth:window=long:formant=preserved,apad=whole_dur=4.000000,atrim=end=4.000000[a0];" +
             "[p1]atrim=start=1.000000,asetpts=PTS-STARTPTS[a1];" +
             "[a0][a1]concat=n=2:v=0:a=1,volume=1[aout]";
@@ -138,7 +138,7 @@ public sealed class EditArgumentsTests
         var args = FfmpegArguments.Decoder("in.mp4", Info(), null, null, cpuSlow: cpu);
 
         const string graph =
-            "[0:v:0]split=3[v0][v1][v2];" +
+            "[0:v:0]fps=30/1:start_time=0,split=3[v0][v1][v2];" +
             "[v0]trim=start_frame=0:end_frame=240,setpts=PTS-STARTPTS[o0];" +
             "[v1]trim=start_frame=240:end_frame=270,setpts=PTS-STARTPTS,minterpolate=fps=120/1:mi_mode=mci:mc_mode=aobmc:me_mode=bidir:vsbmc=1,setpts=4*PTS,fps=30/1,tpad=stop_mode=clone:stop=120,trim=end_frame=120,setpts=PTS-STARTPTS[o1];" +
             "[v2]trim=start_frame=270,setpts=PTS-STARTPTS[o2];" +
@@ -147,6 +147,33 @@ public sealed class EditArgumentsTests
             "-fps_mode", "passthrough", "-pix_fmt", "nv12", "-f", "rawvideo", "-");
         Assert.DoesNotContain("-vf", args);
         Assert.DoesNotContain("0:v:0", args);
+    }
+
+    [Theory]
+    [InlineData(1, 2)]
+    [InlineData(1, 4)]
+    [InlineData(2, 2)]
+    [InlineData(2, 4)]
+    public void Decoder_short_cpu_piece_repeats_frames_without_minterpolate(int length, int factor)
+    {
+        // minterpolate makes no frame from fewer than 3 frames: the piece is expanded by repetition, cut to Factor x length.
+        var cpu = new[] { new SlowRange(10, 10 + length, factor, SlowFrames.Ffmpeg) };
+        var args = FfmpegArguments.Decoder("in.mp4", Info(), null, null, cpuSlow: cpu);
+
+        string graph = args[args.ToList().IndexOf("-filter_complex") + 1];
+        Assert.DoesNotContain("minterpolate", graph, StringComparison.Ordinal);
+        Assert.Contains($"tpad=stop_mode=clone:stop={length * factor},trim=end_frame={length * factor}", graph,
+            StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void Encoder_maps_the_first_audio_stream_only()
+    {
+        // Copy or re-encode of the first track only: a later track the MP4 muxer refuses must not reach the encoder.
+        var args = Enc(Info());
+
+        AssertSequence(args, "-map", "0:v:0", "-map", "1:a:0?");
+        Assert.DoesNotContain("1:a?", args);
     }
 
     [Fact]

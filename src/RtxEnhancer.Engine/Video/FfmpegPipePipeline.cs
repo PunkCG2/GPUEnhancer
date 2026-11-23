@@ -337,6 +337,10 @@ public sealed class FfmpegPipePipeline(ICore core) : IVideoPipeline
                 throw EngineException.WithDetail("Err_DecoderExit", session.DecoderStderr.Text(), "\n", decoder.ExitCode);
             if (session.Error is { } error)
                 throw error;
+            // A decoder that outputs nothing (the segment lies after the last video frame) still gives an audio-only
+            // file: that is not an export.
+            if (frames == 0)
+                throw new EngineException(EngineText.Get("Err_NoFrames"));
 
             // 10. Close: the output must exist and be non-empty before it replaces anything.
             if (!File.Exists(temp) || new FileInfo(temp).Length == 0)
@@ -508,6 +512,10 @@ public sealed class FfmpegPipePipeline(ICore core) : IVideoPipeline
     // section lies inside the segment (1 ms of tolerance at each end).
     private static void ValidateEdit(VideoJob job, VideoInfo info)
     {
+        // A segment that starts at or after the end of the video has nothing to export.
+        if (job.Start is { } from && info.Duration > TimeSpan.Zero && from >= info.Duration)
+            throw new EngineException(EngineText.Get("Err_SegmentStartPastEnd"));
+
         if (job.Crop is { } crop)
         {
             bool even = crop.X % 2 == 0 && crop.Y % 2 == 0 && crop.Width % 2 == 0 && crop.Height % 2 == 0;
