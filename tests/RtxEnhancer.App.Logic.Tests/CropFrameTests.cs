@@ -128,4 +128,104 @@ public sealed class CropFrameTests
         AssertEven(ratio);
         AssertInside(ratio, 1920, 1080);
     }
+
+    [Fact]
+    public void Clamp_minimum_goes_on_the_shorter_side_of_the_ratio()
+    {
+        // 16:9 is wider than tall, so the height is the side that gets 64 px: 112 x 64, not 64 x 36.
+        var rect = CropFrame.Clamp((500, 500, 0, 0), CropPreset.R16x9, 1920, 1080);
+
+        Assert.Equal(64, rect.H);
+        Assert.Equal(112, rect.W);
+        AssertEven(rect);
+        AssertInside(rect, 1920, 1080);
+    }
+
+    [Fact]
+    public void Resize_from_bottom_right_corner_keeps_top_left_and_shrinks_at_the_edge()
+    {
+        // Anchor top left (0,0), pointer (1900,300): the ratio is fitted in the box, the anchor does not move.
+        var rect = CropFrame.Resize((0, 0), (1900, 300), CropPreset.R16x9, 1920, 1080);
+
+        Assert.Equal((0, 0, 532, 300), rect);
+        AssertEven(rect);
+        AssertInside(rect, 1920, 1080);
+    }
+
+    [Fact]
+    public void Resize_from_top_left_corner_keeps_bottom_right()
+    {
+        // Anchor bottom right (1920,1080), pointer (100,800): the frame runs from the anchor to the pointer.
+        var rect = CropFrame.Resize((1920, 1080), (100, 800), CropPreset.R16x9, 1920, 1080);
+
+        Assert.Equal((1424, 800, 496, 280), rect);
+        Assert.Equal(1920, rect.X + rect.W);
+        Assert.Equal(1080, rect.Y + rect.H);
+        AssertEven(rect);
+    }
+
+    [Fact]
+    public void Resize_free_keeps_anchor_and_follows_pointer()
+    {
+        var rect = CropFrame.Resize((100, 100), (500, 400), CropPreset.Free, 1920, 1080);
+
+        Assert.Equal((100, 100, 400, 300), rect);
+    }
+
+    [Fact]
+    public void Resize_free_within_minimum_grows_away_from_anchor_never_past_it()
+    {
+        // Pointer 10 px away from the anchor, towards the bottom right: the frame is 64 px and starts at the anchor.
+        var towardsEnd = CropFrame.Resize((1000, 500), (1010, 510), CropPreset.Free, 1920, 1080);
+        Assert.Equal((1000, 500, 64, 64), towardsEnd);
+
+        // Pointer 10 px away towards the top left: the frame is 64 px and ends at the anchor.
+        var towardsStart = CropFrame.Resize((1000, 500), (990, 490), CropPreset.Free, 1920, 1080);
+        Assert.Equal((936, 436, 64, 64), towardsStart);
+        Assert.Equal(1000, towardsStart.X + towardsStart.W);
+        Assert.Equal(500, towardsStart.Y + towardsStart.H);
+    }
+
+    [Fact]
+    public void Resize_at_the_picture_edge_flips_to_the_side_with_room()
+    {
+        // Pointer beyond the right and bottom edges: no room that way, so the frame runs back from the anchor.
+        var rect = CropFrame.Resize((1920, 1080), (1930, 1090), CropPreset.Free, 1920, 1080);
+
+        Assert.Equal(1920, rect.X + rect.W);
+        Assert.Equal(1080, rect.Y + rect.H);
+        AssertInside(rect, 1920, 1080);
+        AssertEven(rect);
+    }
+
+    [Fact]
+    public void Move_keeps_size_over_many_steps()
+    {
+        var rect = (X: 28, Y: 0, W: 1244, H: 700);
+
+        for (int step = 0; step < 8; step++)
+        {
+            rect = CropFrame.Clamp((rect.X + 10, rect.Y, rect.W, rect.H), CropPreset.R16x9, 1920, 1080);
+            Assert.Equal(1244, rect.W);
+            Assert.Equal(700, rect.H);
+        }
+
+        Assert.Equal(108, rect.X);
+    }
+
+    [Theory]
+    [InlineData(500, 500, 0, 0, CropPreset.R16x9)]
+    [InlineData(101, 51, 500, 300, CropPreset.R4x3)]
+    [InlineData(1800, 900, 1000, 500, CropPreset.R16x9)]
+    [InlineData(0, 0, 1000, 1000, CropPreset.R16x9)]
+    [InlineData(1800, 1000, 500, 500, CropPreset.Free)]
+    [InlineData(37, 21, 333, 444, CropPreset.R9x16)]
+    [InlineData(10, 10, 5, 5, CropPreset.R21x9)]
+    public void Clamp_is_idempotent(int x, int y, int w, int h, CropPreset preset)
+    {
+        var once = CropFrame.Clamp((x, y, w, h), preset, 1920, 1080);
+        var twice = CropFrame.Clamp(once, preset, 1920, 1080);
+
+        Assert.Equal(once, twice);
+    }
 }

@@ -112,7 +112,10 @@ public sealed class EditTimeline
     /// <summary>Slow sections in file time, sorted by start. Not clipped to <see cref="Current"/>.</summary>
     public IReadOnlyList<SlowMark> Slow => _slow.AsReadOnly();
 
-    /// <summary>Slow sections clipped to <see cref="Current"/>. Sections with no overlap are left out.</summary>
+    /// <summary>
+    /// Slow sections clipped to <see cref="Current"/>, as the export gets them. Sections with no overlap are left out,
+    /// and so are clipped ones shorter than <see cref="MinSlowLength"/>: the engine would find them empty.
+    /// </summary>
     public IReadOnlyList<SlowMark> VisibleSlow
     {
         get
@@ -122,7 +125,7 @@ public sealed class EditTimeline
             {
                 var start = TimeSpan.FromTicks(Math.Max(mark.Range.Start.Ticks, _current.Start.Ticks));
                 var end = TimeSpan.FromTicks(Math.Min(mark.Range.End.Ticks, _current.End.Ticks));
-                if (end > start)
+                if (end - start >= MinSlowLength)
                 {
                     visible.Add(mark with { Range = new TimeRange(start, end) });
                 }

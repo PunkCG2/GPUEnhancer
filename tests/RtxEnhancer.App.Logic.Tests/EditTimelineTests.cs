@@ -240,4 +240,56 @@ public sealed class EditTimelineTests
         timeline.UndoTrim();
         Assert.Equal(4, count);
     }
+
+    [Fact]
+    public void Visible_slow_leaves_out_a_clipped_section_shorter_than_the_minimum()
+    {
+        // A 3.0 to 5.0 s section cut by a trim to 0 to 3.01 s keeps only 0.01 s: the export must not get it.
+        var timeline = Timeline();
+        AddSection(timeline, 3, 5);
+
+        timeline.MarkIn = S(0);
+        timeline.MarkOut = S(3.01);
+        timeline.Trim();
+
+        Assert.Single(timeline.Slow);
+        Assert.Empty(timeline.VisibleSlow);
+    }
+
+    [Fact]
+    public void Visible_slow_keeps_a_clipped_section_of_exactly_the_minimum()
+    {
+        var timeline = Timeline();
+        AddSection(timeline, 3, 5);
+
+        timeline.MarkIn = S(0);
+        timeline.MarkOut = S(3.2);
+        timeline.Trim();
+
+        Assert.Single(timeline.VisibleSlow);
+        Assert.Equal(new TimeRange(S(3), S(3.2)), timeline.VisibleSlow[0].Range);
+    }
+
+    [Fact]
+    public void Hidden_sections_still_count_so_undoing_a_trim_never_exceeds_the_max()
+    {
+        var timeline = Timeline();
+        AddSection(timeline, 0, 1);
+        AddSection(timeline, 2, 3);
+        AddSection(timeline, 4, 5);
+
+        // Trim to 10 to 20 s: all three sections are outside it, and a new section is still refused,
+        // because undoing the trim would show all of them to the export.
+        timeline.MarkIn = S(10);
+        timeline.MarkOut = S(20);
+        timeline.Trim();
+        Assert.Empty(timeline.VisibleSlow);
+
+        timeline.MarkIn = S(12);
+        timeline.MarkOut = S(13);
+        Assert.False(timeline.CanAddSlow);
+
+        timeline.UndoTrim();
+        Assert.Equal(EditTimeline.MaxSlow, timeline.VisibleSlow.Count);
+    }
 }

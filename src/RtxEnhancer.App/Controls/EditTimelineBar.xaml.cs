@@ -151,15 +151,25 @@ public partial class EditTimelineBar : UserControl
     private void Surface_MouseLeftButtonDown(object sender, MouseButtonEventArgs e)
     {
         Point p = e.GetPosition(Surface);
-        _dragging = NearestHandle(p.X);
-        if (_dragging == Handle.None)
-        {
-            // A press on empty space moves the cursor there and drags it on.
-            _dragging = Handle.Cursor;
-        }
+        BeginDrag(p.X);
         Surface.CaptureMouse();
         ApplyDrag(p.X);
     }
+
+    // Picks what a press at x drags: the nearest handle, or the cursor on empty space.
+    internal void BeginDrag(double x)
+    {
+        _dragging = NearestHandle(x);
+        if (_dragging == Handle.None)
+        {
+            _dragging = Handle.Cursor;
+        }
+    }
+
+    internal void EndDrag() => _dragging = Handle.None;
+
+    // True while a press drags a handle or the cursor.
+    internal bool IsDragging => _dragging != Handle.None;
 
     private void Surface_MouseMove(object sender, MouseEventArgs e)
     {
@@ -169,11 +179,11 @@ public partial class EditTimelineBar : UserControl
         }
     }
 
-    private void Surface_MouseLeftButtonUp(object sender, MouseButtonEventArgs e)
-    {
-        _dragging = Handle.None;
-        Surface.ReleaseMouseCapture();
-    }
+    // The drag ends when the capture is lost, which also happens on release (see Surface_LostMouseCapture).
+    private void Surface_MouseLeftButtonUp(object sender, MouseButtonEventArgs e) => Surface.ReleaseMouseCapture();
+
+    // Another window or a system dialog took the mouse: the drag cannot end on a button-up, so it ends here.
+    private void Surface_LostMouseCapture(object sender, MouseEventArgs e) => EndDrag();
 
     private void ApplyDrag(double x)
     {
