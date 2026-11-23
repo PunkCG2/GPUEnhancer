@@ -123,6 +123,58 @@ public sealed class WindowLanguageTests
         Assert.True(offenders.Count == 0, string.Join(Environment.NewLine, offenders));
     }
 
+    // With no row selected, the controls that need a row are collapsed: their bindings go through the null selection.
+    [Fact]
+    public void Empty_queue_hides_the_controls_that_need_a_selected_row()
+    {
+        StaHost.Run(() =>
+        {
+            var queue = NewQueue(AppLanguage.Es);
+            _ = queue.InitializeAsync();
+            PumpUntil(() => queue.IsReady, "queue ready");
+            MainWindow window = Open(queue, LandscapeWidth, LandscapeHeight);
+
+            // The panels themselves are shown, so the buttons below are hidden by their own bindings.
+            Assert.True(Descendants(window).OfType<PreviewPanel>().Single().IsVisible);
+            Assert.True(Descendants(window).OfType<SettingsPanel>().Single().IsVisible);
+            Button generate = Descendants(window).OfType<Button>()
+                .Single(b => b.Content as string == Localizer.GetFor(AppLanguage.Es, "Preview_Generate"));
+            Button requeue = Descendants(window).OfType<Button>()
+                .Single(b => b.Content as string == Localizer.GetFor(AppLanguage.Es, "Settings_Requeue"));
+            Assert.False(generate.IsVisible);
+            Assert.False(requeue.IsVisible);
+        });
+    }
+
+    // The window closes even when the disposal of the queue fails: the failure goes to the dispatcher, and the next
+    // close goes through.
+    [Fact]
+    public void A_failed_disposal_does_not_keep_the_window_open()
+    {
+        StaHost.Run(() =>
+        {
+            var fake = Samples.NewFake();
+            fake.DisposeException = new InvalidOperationException("El núcleo no se pudo liberar.");
+            var queue = new QueueViewModel(fake, new FakeOutputPlanner(), new FakeSettingsStore(), new FakeShell(),
+                TimeSpan.FromMilliseconds(10), new Localizer(AppLanguage.Es), CultureInfo.GetCultureInfo("es-ES"),
+                AppLanguage.Es);
+            MainWindow window = Open(queue, LandscapeWidth, LandscapeHeight);
+
+            // The test takes the exception of the failed disposal as handled, as the app's dispatcher does.
+            DispatcherUnhandledExceptionEventHandler handler = (_, args) => args.Handled = true;
+            WpfDispatcher.CurrentDispatcher.UnhandledException += handler;
+            try
+            {
+                window.Close();
+                PumpUntil(() => !window.IsVisible, "la ventana se cierra");
+            }
+            finally
+            {
+                WpfDispatcher.CurrentDispatcher.UnhandledException -= handler;
+            }
+        });
+    }
+
     // ---------- helpers ----------
 
     private static QueueViewModel NewQueue(AppLanguage language) =>

@@ -146,6 +146,8 @@ internal static partial class Strings
         ["Msg_QueueNoneQueued"] = "No hay archivos en cola.",
         ["Msg_Busy"] = "Hay un proceso en curso.",
         ["Msg_PreviewBlockedByRun"] = "Mientras se procesa la cola no hay vistas previas.",
+        ["Queue_EditExporting"] = "Hay una exportación de Editar en curso.",
+        ["Queue_WaitingForEdit"] = "Esperando a que termine la exportación de Editar…",
         ["Msg_OutputNameEmpty"] = "Indica el nombre del archivo de salida.",
         ["Msg_OutputNameInvalid"] = "El nombre no puede contener \\ / : * ? \" < > |",
         ["Msg_ExactInvalid"] = "Ancho y alto deben ser números enteros mayores que cero.",

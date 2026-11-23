@@ -210,8 +210,8 @@ public sealed partial class QueueItemViewModel : ObservableObject
         ProbeTask = ProbeAsync();
     }
 
-    // Completes when the probe has finished (the row is Queued or Unsupported by then).
-    internal Task ProbeTask { get; }
+    // Completes when the probe has finished (the row is Queued or Unsupported by then). A probe again (Reprobe) replaces it.
+    internal Task ProbeTask { get; private set; }
 
     // ---------- Row identity and state ----------
 

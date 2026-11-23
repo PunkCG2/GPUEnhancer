@@ -146,6 +146,8 @@ internal static partial class Strings
         ["Msg_QueueNoneQueued"] = "There are no files in the queue.",
         ["Msg_Busy"] = "A process is already running.",
         ["Msg_PreviewBlockedByRun"] = "No previews while the queue is processing.",
+        ["Queue_EditExporting"] = "An Edit export is running.",
+        ["Queue_WaitingForEdit"] = "Waiting for the Edit export to finish…",
         ["Msg_OutputNameEmpty"] = "Enter the output file name.",
         ["Msg_OutputNameInvalid"] = "The name cannot contain \\ / : * ? \" < > |",
         ["Msg_ExactInvalid"] = "Width and height must be whole numbers greater than zero.",

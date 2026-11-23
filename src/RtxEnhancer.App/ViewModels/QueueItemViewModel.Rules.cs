@@ -467,6 +467,11 @@ public sealed partial class QueueItemViewModel
         {
             return L["Msg_PreviewBlockedByRun"];
         }
+        // An export of the Edit tab holds the GPU: the preview waits for it (the rows are refreshed when it ends).
+        if (_host.Gpu.EditExporting)
+        {
+            return L["Queue_EditExporting"];
+        }
         if (_media is null)
         {
             return CurrentErrorText() ?? L["Msg_Analyzing"];
