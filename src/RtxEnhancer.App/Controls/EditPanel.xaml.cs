@@ -27,12 +27,21 @@ public partial class EditPanel : UserControl
     // The view model's volume that the player plays at full scale: the player cannot amplify, so 100 % and above are 1.0.
     private const double FullVolume = 100;
 
+    // A cursor change of this size or more, while playing, moves the player. Smaller ones are the timer's lag.
+    private const double SeekTolerance = 0.2;
+
+    // Ticks to wait for the player to reach a seek before the timer takes the cursor again (1 s at the 100 ms tick).
+    private const int SeekTicks = 10;
+
     private readonly MediaPlayer _player = new();
     private readonly DispatcherTimer _timer = new() { Interval = TimeSpan.FromMilliseconds(100) };
     private EditorViewModel? _editor;
     private string? _openedPath;    // the file the player has open
     private bool _playing;
     private bool _playFailed;       // Windows cannot play the open file: the button stays disabled with the reason
+    private bool _followingPlayer;  // true while the timer writes the cursor: that write is not a seek
+    private double? _seekTarget;    // where a cursor change sent the player, until the player gets there
+    private int _seekTicksLeft;
 
     public EditPanel()
     {
@@ -41,6 +50,14 @@ public partial class EditPanel : UserControl
         _timer.Tick += (_, _) => FollowPlayer();
         _player.MediaFailed += (_, _) => OnPlayFailed();
         _player.MediaEnded += (_, _) => StopPlayback();
+        // The tab is hidden when another tab is chosen: the original must not keep playing with its sound.
+        IsVisibleChanged += (_, e) =>
+        {
+            if (e.NewValue is false)
+            {
+                StopPlayback();
+            }
+        };
         // The tooltip of the play button is a text: it follows the language.
         Loc.Localizer.Changed += (_, _) => RefreshPlayButton();
         ApplyLayout();
@@ -119,15 +136,33 @@ public partial class EditPanel : UserControl
 
     private void OnEditorChanged(object? sender, PropertyChangedEventArgs e)
     {
-        // Another video: the player is closed and an earlier failure is forgotten.
+        // Another video: the player is closed and an earlier failure is forgotten. The cursor is not written from the
+        // player here: the editor already shows the new video.
         if (_editor?.Media?.Path != _openedPath)
         {
-            StopPlayback();
+            StopPlayback(writeCursor: false);
             _openedPath = null;
             _playFailed = false;
         }
+        // A cursor change while playing that the timer did not make is a seek: the player goes to the cursor.
+        else if (_playing && !_followingPlayer && _editor is not null)
+        {
+            SeekIfMoved(_editor.CursorSeconds);
+        }
         _player.Volume = PlayerVolume();
         RefreshPlayButton();
+    }
+
+    // Moves the player to the cursor when the two are further apart than the tolerance.
+    private void SeekIfMoved(double cursor)
+    {
+        if (Math.Abs(cursor - _player.Position.TotalSeconds) <= SeekTolerance)
+        {
+            return;
+        }
+        _player.Position = TimeSpan.FromSeconds(cursor);
+        _seekTarget = cursor;
+        _seekTicksLeft = SeekTicks;
     }
 
     private void OpenButton_Click(object sender, RoutedEventArgs e)
@@ -185,8 +220,9 @@ public partial class EditPanel : UserControl
         RefreshPlayButton();
     }
 
-    // Pauses the original and moves the cursor to the position the player reached. Does nothing when it is not playing.
-    private void StopPlayback()
+    // Pauses the original. With writeCursor, the cursor moves to the position the player reached. Does nothing when it
+    // is not playing.
+    private void StopPlayback(bool writeCursor = true)
     {
         _timer.Stop();
         if (!_playing)
@@ -195,7 +231,8 @@ public partial class EditPanel : UserControl
         }
 
         _playing = false;
-        if (_editor is not null)
+        _seekTarget = null;
+        if (writeCursor && _editor is not null)
         {
             _editor.CursorSeconds = _player.Position.TotalSeconds;
         }
@@ -216,13 +253,39 @@ public partial class EditPanel : UserControl
 
         double limit = Math.Min(_editor.RangeEnd, media.Duration.TotalSeconds);
         double seconds = _player.Position.TotalSeconds;
+
+        // After a seek the player may still report the old position for a moment: the cursor keeps the seek's target
+        // until the player gets there, or until the wait runs out.
+        if (_seekTarget is { } target)
+        {
+            if (Math.Abs(seconds - target) > SeekTolerance && --_seekTicksLeft > 0)
+            {
+                return;
+            }
+            _seekTarget = null;
+        }
+
         if (seconds >= limit)
         {
-            _editor.CursorSeconds = limit;
+            WriteCursor(_editor, limit);
             StopPlayback();
             return;
         }
-        _editor.CursorSeconds = seconds;
+        WriteCursor(_editor, seconds);
+    }
+
+    // The timer's own write of the cursor. The change is marked, so that OnEditorChanged does not take it for a seek.
+    private void WriteCursor(EditorViewModel editor, double seconds)
+    {
+        _followingPlayer = true;
+        try
+        {
+            editor.CursorSeconds = seconds;
+        }
+        finally
+        {
+            _followingPlayer = false;
+        }
     }
 
     // Windows cannot play the file: the playback ends without moving the cursor, and the button says why.
@@ -230,6 +293,7 @@ public partial class EditPanel : UserControl
     {
         _playFailed = true;
         _playing = false;
+        _seekTarget = null;
         _timer.Stop();
         HidePlaybackSurface();
         RefreshPlayButton();
@@ -253,6 +317,11 @@ public partial class EditPanel : UserControl
         PlaybackSurface.Fill = null;
         FrameImage.Visibility = Visibility.Visible;
     }
+
+    // Test hooks: the playing state, and the play button's action.
+    internal bool IsPlayingForTest => _playing;
+
+    internal void PressPlayForTest() => PlayButton_Click(PlayButton, new RoutedEventArgs());
 
     // The player's volume: the edit's volume as a fraction, never above 1.
     private double PlayerVolume() => Math.Clamp((_editor?.Volume ?? 100) / FullVolume, 0, 1);

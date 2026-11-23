@@ -49,12 +49,19 @@ public partial class CompareView : UserControl
     private bool _pressed;
     private Point _pressedAt;
 
+    // True when the clip must play again once the view is shown: it was playing when the view was hidden, or it was
+    // loaded while hidden.
+    private bool _resumeOnShow;
+
     // One player for the side-by-side clip: both halves are shown from the same frames, so they stay in step.
     private readonly MediaPlayer _player;
 
     public CompareView()
     {
         InitializeComponent();
+        IsVisibleChanged += OnViewVisibleChanged;
+        // The capture can be lost before the button is released: the drag ends with it.
+        Viewport.LostMouseCapture += Viewport_LostMouseCapture;
         _player = new MediaPlayer { IsMuted = true };
         // The clip loops: when it ends, it goes back to the start and plays again.
         // A paused clip does not play on: it waits at the start until it is played again.
@@ -197,17 +204,45 @@ public partial class CompareView : UserControl
             return;
         }
         _player.Open(new Uri(path));
-        _player.Play();
-        SetValue(IsPlayingPropertyKey, true);
+        // A clip loaded while the view is hidden waits until the view is shown.
+        _resumeOnShow = IsLoaded && !IsVisible;
+        if (!_resumeOnShow)
+        {
+            _player.Play();
+        }
+        SetValue(IsPlayingPropertyKey, !_resumeOnShow);
         SetValue(CanPausePropertyKey, true);
     }
 
     private void StopVideos()
     {
+        _resumeOnShow = false;
         _player.Stop();
         _player.Close();
         SetValue(IsPlayingPropertyKey, false);
         SetValue(CanPausePropertyKey, false);
+    }
+
+    // The view is hidden with its tab: the clip pauses, and it plays again when the view is shown, if it was playing.
+    private void OnViewVisibleChanged(object sender, DependencyPropertyChangedEventArgs e)
+    {
+        if (e.NewValue is true)
+        {
+            if (_resumeOnShow && CanPause)
+            {
+                _resumeOnShow = false;
+                _player.Play();
+                SetValue(IsPlayingPropertyKey, true);
+            }
+            return;
+        }
+
+        _resumeOnShow = IsPlaying;
+        if (IsPlaying)
+        {
+            _player.Pause();
+            SetValue(IsPlayingPropertyKey, false);
+        }
     }
 
     // Pauses the clip when it plays, plays it when it is paused. Nothing happens without a clip.
@@ -395,8 +430,7 @@ public partial class CompareView : UserControl
         bool wasDividerDrag = _draggingDivider;
         bool wasClick = _pressed && (e.GetPosition(Viewport) - _pressedAt).Length < 4;
         _pressed = false;
-        _draggingDivider = false;
-        _panning = false;
+        // Releasing the capture ends the drag: Viewport_LostMouseCapture clears the drag state.
         Viewport.ReleaseMouseCapture();
 
         // A click on a video toggles play and pause. A divider drag or a pan that moved the pointer is not a click.
@@ -405,6 +439,16 @@ public partial class CompareView : UserControl
             TogglePlay();
         }
     }
+
+    // The capture went elsewhere before the button was released (Alt+Tab, a system dialog): the drag ends here.
+    private void Viewport_LostMouseCapture(object sender, MouseEventArgs e)
+    {
+        _draggingDivider = false;
+        _panning = false;
+    }
+
+    // Test hooks: whether a divider drag is under way.
+    internal bool DraggingDivider => _draggingDivider;
 
     // ---------- Zoom ----------
 
