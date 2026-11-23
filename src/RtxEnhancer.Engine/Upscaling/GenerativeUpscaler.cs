@@ -110,8 +110,10 @@ public static class GenerativeUpscaler
             }
             catch (OnnxRuntimeException ex)
             {
-                // Remembered, so that IsAvailable reports the model as unusable from now on.
-                GenerativeComponents.ReportOpenFailure(modelDirectory, ex.Message);
+                // A bad file is remembered, so that IsAvailable reports the model as unusable from now on. Other failures
+                // (out of memory, a device error) may go away, so the next attempt opens the model again.
+                if (GenerativeComponents.IsPermanentOpenFailure(ex.Message))
+                    GenerativeComponents.ReportOpenFailure(modelDirectory, ex.Message);
                 throw EngineException.WithDetail("Err_GenerativeFailed", ex.Message, " ");
             }
         }

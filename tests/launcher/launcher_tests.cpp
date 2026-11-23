@@ -238,11 +238,15 @@ int FakeAppMain()
     std::vector<wchar_t> module(32768);
     GetModuleFileNameW(nullptr, module.data(), static_cast<DWORD>(module.size()));
     const auto dotnetRoot = rl::EnvVar(L"DOTNET_ROOT");
+    const auto dotnetRootX64 = rl::EnvVar(L"DOTNET_ROOT_X64");
+    const auto dotnetRootX86 = rl::EnvVar(L"DOTNET_ROOT(x86)");
 
     int argc = 0;
     LPWSTR* argv = CommandLineToArgvW(GetCommandLineW(), &argc);
     std::wstring text = L"module=" + std::wstring(module.data()) + L"\n";
     text += L"dotnet_root=" + (dotnetRoot ? *dotnetRoot : std::wstring(L"<unset>")) + L"\n";
+    text += L"dotnet_root_x64=" + (dotnetRootX64 ? *dotnetRootX64 : std::wstring(L"<unset>")) + L"\n";
+    text += L"dotnet_root_x86=" + (dotnetRootX86 ? *dotnetRootX86 : std::wstring(L"<unset>")) + L"\n";
     text += L"argc=" + std::to_wstring(argc > 0 ? argc - 1 : 0) + L"\n";
     for (int i = 1; argv && i < argc; ++i) text += L"arg=" + std::wstring(argv[i]) + L"\n";
     if (argv) LocalFree(argv);
@@ -466,7 +470,7 @@ void test_sec_unquoted_prefix_not_started()
 
     const std::wstring record = rl::JoinPath(dir, L"record.txt");
     SetEnvironmentVariableW(L"RTXENH_TEST_RECORD", record.c_str());
-    CHECK(rl::StartApp(app, L"--marker", std::nullopt).ok());
+    CHECK(rl::StartApp(app, L"--marker", dir).ok());
 
     std::wstring text;
     const bool got = WaitForRecord(record, text, 15000);
@@ -478,6 +482,62 @@ void test_sec_unquoted_prefix_not_started()
     CHECK(BaseNameLower(module) == L"rtxenhancer.exe");
     CHECK(module.find(L"my app") != std::wstring::npos);
     CHECK(RecordValue(text, L"arg") == L"--marker");
+}
+
+// The child always gets DOTNET_ROOT set to the root the launcher found. DOTNET_ROOT_X64 and DOTNET_ROOT(x86) are
+// removed from its block, because the apphost reads them before DOTNET_ROOT.
+void test_child_env_root_vars_replaced()
+{
+    const std::wstring dir = Scratch(L"env_root");
+    const std::wstring app = rl::JoinPath(dir, L"RtxEnhancer.exe");
+    CHECK(CopyFileW(rl::LongPath(g.self).c_str(), rl::LongPath(app).c_str(), FALSE) != 0);
+    const std::wstring record = rl::JoinPath(dir, L"record.txt");
+    const std::wstring root = rl::JoinPath(dir, L"found");
+
+    // Other roots set in this process; the child must not see them.
+    const auto oldRoot = rl::EnvVar(L"DOTNET_ROOT");
+    const auto oldX64 = rl::EnvVar(L"DOTNET_ROOT_X64");
+    const auto oldX86 = rl::EnvVar(L"DOTNET_ROOT(x86)");
+    SetEnvironmentVariableW(L"DOTNET_ROOT", rl::JoinPath(dir, L"other").c_str());
+    SetEnvironmentVariableW(L"DOTNET_ROOT_X64", rl::JoinPath(dir, L"x64").c_str());
+    SetEnvironmentVariableW(L"DOTNET_ROOT(x86)", rl::JoinPath(dir, L"x86").c_str());
+    SetEnvironmentVariableW(L"RTXENH_TEST_RECORD", record.c_str());
+
+    const rl::Result started = rl::StartApp(app, L"--env", root);
+    std::wstring text;
+    const bool got = started.ok() && WaitForRecord(record, text, 15000);
+
+    SetEnvironmentVariableW(L"RTXENH_TEST_RECORD", nullptr);
+    SetEnvironmentVariableW(L"DOTNET_ROOT", oldRoot ? oldRoot->c_str() : nullptr);
+    SetEnvironmentVariableW(L"DOTNET_ROOT_X64", oldX64 ? oldX64->c_str() : nullptr);
+    SetEnvironmentVariableW(L"DOTNET_ROOT(x86)", oldX86 ? oldX86->c_str() : nullptr);
+
+    CHECK(started.ok());
+    CHECK(got);
+    if (!got) return;
+    CHECK(RecordValue(text, L"dotnet_root") == root);
+    CHECK(RecordValue(text, L"dotnet_root_x64") == L"<unset>");
+    CHECK(RecordValue(text, L"dotnet_root_x86") == L"<unset>");
+}
+
+// DOTNET_ROOT_X64 is read by the apphost before DOTNET_ROOT, so it is the first system root.
+void test_default_roots_dotnet_root_x64_first()
+{
+    const std::wstring dir = Scratch(L"roots_order");
+    const auto oldRoot = rl::EnvVar(L"DOTNET_ROOT");
+    const auto oldX64 = rl::EnvVar(L"DOTNET_ROOT_X64");
+    SetEnvironmentVariableW(L"DOTNET_ROOT", rl::JoinPath(dir, L"from_root").c_str());
+    SetEnvironmentVariableW(L"DOTNET_ROOT_X64", rl::JoinPath(dir, L"from_x64").c_str());
+    const auto roots = rl::DefaultRoots(dir);
+    SetEnvironmentVariableW(L"DOTNET_ROOT", oldRoot ? oldRoot->c_str() : nullptr);
+    SetEnvironmentVariableW(L"DOTNET_ROOT_X64", oldX64 ? oldX64->c_str() : nullptr);
+
+    CHECK(roots.has_value());
+    if (!roots) return;
+    CHECK(roots->system.size() >= 2);
+    if (roots->system.size() < 2) return;
+    CHECK(roots->system[0] == rl::FullPath(rl::JoinPath(dir, L"from_x64")).value_or(L""));
+    CHECK(roots->system[1] == rl::FullPath(rl::JoinPath(dir, L"from_root")).value_or(L""));
 }
 
 void test_sec_placeholder_hash_fails_closed()
@@ -728,7 +788,7 @@ void test_stab_start_app_from_long_path()
 
     const std::wstring record = rl::JoinPath(dir, L"record.txt");
     SetEnvironmentVariableW(L"RTXENH_TEST_RECORD", record.c_str());
-    const rl::Result started = rl::StartApp(app, L"--long", std::nullopt);
+    const rl::Result started = rl::StartApp(app, L"--long", dir);
     if (!started.ok()) Note("start from long path", started.detail);
     CHECK(started.ok());
 
@@ -797,6 +857,23 @@ void test_dotnet_present_rule()
     CHECK(!rl::DotnetPresent(rl::JoinPath(dir, L"missing")));
 }
 
+// A preview or RC folder (name with a '-') is not .NET 10 for this app: the release app does not roll forward to it.
+void test_dotnet_present_rejects_preview()
+{
+    const std::wstring dir = Scratch(L"preview");
+    const std::wstring rc = rl::JoinPath(dir, L"rc");
+    const wchar_t* ver = L"10.0.0-rc.2.25502.107";
+    TouchFile(rl::JoinPath(rc, L"dotnet.exe"));
+    TouchFile(rl::JoinPath(rc, rl::JoinPath(L"host\\fxr", rl::JoinPath(ver, L"hostfxr.dll"))));
+    TouchFile(rl::JoinPath(rc, rl::JoinPath(L"shared\\Microsoft.NETCore.App", rl::JoinPath(ver, L"x.dll"))));
+    TouchFile(rl::JoinPath(rc, rl::JoinPath(L"shared\\Microsoft.WindowsDesktop.App", rl::JoinPath(ver, L"y.dll"))));
+    CHECK(!rl::DotnetPresent(rc));
+
+    // A release 10.0.x folder next to the preview is enough.
+    MakeFakeLayout(rc, true, true);
+    CHECK(rl::DotnetPresent(rc));
+}
+
 // ---------------------------------------------------------------------------
 
 struct TestCase {
@@ -832,6 +909,9 @@ const TestCase kTests[] = {
     {"stab_present_no_download", test_stab_present_no_download},
     {"stab_redirect_followed_on_local_server", test_stab_redirect_followed_on_local_server},
     {"dotnet_present_rule", test_dotnet_present_rule},
+    {"dotnet_present_rejects_preview", test_dotnet_present_rejects_preview},
+    {"child_env_root_vars_replaced", test_child_env_root_vars_replaced},
+    {"default_roots_dotnet_root_x64_first", test_default_roots_dotnet_root_x64_first},
 };
 
 // Port of "http://127.0.0.1:<port>" as a number.

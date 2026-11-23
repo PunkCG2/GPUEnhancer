@@ -136,9 +136,7 @@ void OnDone(Window* w)
         DestroyWindow(w->hwnd);
         return;
     }
-    const std::optional<std::wstring> dotnetRoot =
-        out.isPrivate ? std::optional<std::wstring>(out.root) : std::nullopt;
-    const rl::Result started = rl::StartApp(w->plan->appPath, w->plan->tail, dotnetRoot);
+    const rl::Result started = rl::StartApp(w->plan->appPath, w->plan->tail, out.root);
     if (started.ok()) {
         w->exitCode = 0;
         DestroyWindow(w->hwnd);

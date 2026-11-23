@@ -13,7 +13,7 @@ namespace rl {
 bool DotnetPresent(const std::wstring& fullRoot);
 
 struct DotnetRoots {
-    // Searched first. The child keeps the environment as it is for these.
+    // Searched first. The child gets DOTNET_ROOT set to the one found, as for the private copies.
     std::vector<std::wstring> system;
     // <launcher folder>\dotnet. A private copy, so DOTNET_ROOT is set for the child.
     std::wstring beside;
@@ -30,7 +30,8 @@ struct FoundDotnet {
 // (test hook RTXENH_LAUNCHER_FORCE_PRIVATE).
 std::optional<FoundDotnet> LocateDotnet(const DotnetRoots& roots, bool forcePrivate);
 
-// Roots from the environment: DOTNET_ROOT and %ProgramFiles%\dotnet as system roots, `<launcherDir>\dotnet`,
+// Roots from the environment: DOTNET_ROOT_X64, DOTNET_ROOT and %ProgramFiles%\dotnet as system roots,
+// `<launcherDir>\dotnet`,
 // and %LOCALAPPDATA%\RtxEnhancer\dotnet. nullopt when LOCALAPPDATA is not set.
 std::optional<DotnetRoots> DefaultRoots(const std::wstring& launcherDir);
 

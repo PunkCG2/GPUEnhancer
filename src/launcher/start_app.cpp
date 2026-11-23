@@ -17,7 +17,25 @@ bool IsBlank(wchar_t c)
     return c == L' ' || c == L'\t';
 }
 
-// Environment block (double-NUL terminated) without DOTNET_ROOT, plus DOTNET_ROOT=root.
+// Variables that name a .NET root. The apphost reads DOTNET_ROOT_X64 before DOTNET_ROOT, so all of them are
+// removed from the child's block. DOTNET_ROOT(x86) is the 32-bit form, removed for the same reason.
+const wchar_t* const kRootVariables[] = {L"DOTNET_ROOT", L"DOTNET_ROOT_X64", L"DOTNET_ROOT(x86)"};
+
+// True when the block entry `entry` (length `len`, without its NUL) is one of kRootVariables.
+bool IsRootVariable(const wchar_t* entry, size_t len)
+{
+    for (const wchar_t* name : kRootVariables) {
+        const size_t n = wcslen(name);
+        // Names are case-insensitive. "=C:=..." style entries never match.
+        if (len > n && entry[n] == L'=' &&
+            CompareStringOrdinal(entry, static_cast<int>(n), name, static_cast<int>(n), TRUE) == CSTR_EQUAL) {
+            return true;
+        }
+    }
+    return false;
+}
+
+// Environment block (double-NUL terminated) without the root variables, plus DOTNET_ROOT=root.
 std::vector<wchar_t> BuildEnvironment(const std::wstring& root)
 {
     std::vector<wchar_t> block;
@@ -25,10 +43,7 @@ std::vector<wchar_t> BuildEnvironment(const std::wstring& root)
     if (env) {
         for (const wchar_t* p = env; *p;) {
             const size_t len = wcslen(p);
-            // Names are case-insensitive. "=C:=..." style entries are kept as they are.
-            const bool isDotnetRoot = len > 11 && p[11] == L'=' &&
-                                      CompareStringOrdinal(p, 11, L"DOTNET_ROOT", 11, TRUE) == CSTR_EQUAL;
-            if (!isDotnetRoot) block.insert(block.end(), p, p + len + 1);
+            if (!IsRootVariable(p, len)) block.insert(block.end(), p, p + len + 1);
             p += len + 1;
         }
         FreeEnvironmentStringsW(const_cast<LPWSTR>(env));
@@ -67,7 +82,7 @@ std::optional<std::wstring> BuildChildCommandLine(const std::wstring& appPath, c
     return line;
 }
 
-Result StartApp(const std::wstring& appPath, const std::wstring& tail, const std::optional<std::wstring>& dotnetRoot)
+Result StartApp(const std::wstring& appPath, const std::wstring& tail, const std::wstring& dotnetRoot)
 {
     const auto commandLine = BuildChildCommandLine(appPath, tail);
     if (!commandLine) return Failure(Status::Io, L"the application path contains a double quote");
@@ -82,8 +97,7 @@ Result StartApp(const std::wstring& appPath, const std::wstring& tail, const std
     std::vector<wchar_t> mutableLine(commandLine->begin(), commandLine->end());
     mutableLine.push_back(L'\0');
 
-    std::vector<wchar_t> environment;
-    if (dotnetRoot) environment = BuildEnvironment(*dotnetRoot);
+    std::vector<wchar_t> environment = BuildEnvironment(dotnetRoot);
 
     STARTUPINFOW si{};
     si.cb = sizeof(si);
@@ -91,8 +105,7 @@ Result StartApp(const std::wstring& appPath, const std::wstring& tail, const std
     // CreateProcessW rejects a current directory of MAX_PATH or more; then the child inherits ours.
     const wchar_t* workingDir = appDir->size() < MAX_PATH ? appDir->c_str() : nullptr;
     const BOOL created = CreateProcessW(appPath.c_str(), mutableLine.data(), nullptr, nullptr, FALSE,
-                                        dotnetRoot ? CREATE_UNICODE_ENVIRONMENT : 0,
-                                        dotnetRoot ? environment.data() : nullptr, workingDir, &si, &pi);
+                                        CREATE_UNICODE_ENVIRONMENT, environment.data(), workingDir, &si, &pi);
     if (!created) return Failure(Status::Io, L"CreateProcessW failed, error " + std::to_wstring(GetLastError()));
     CloseHandle(pi.hThread);
     CloseHandle(pi.hProcess);

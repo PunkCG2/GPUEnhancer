@@ -104,13 +104,14 @@ void read_driver_version(IDXGIAdapter1* adapter, uint32_t& major, uint32_t& mino
 // Releases everything the session owns, in the order NGX requires. Does not touch the error message.
 void release_session(rtxenh_session* s) noexcept
 {
-    if (s->ngx_initialized) {
-        NVSDK_NGX_D3D11_Shutdown1(s->device);
-        s->ngx_initialized = false;
-    }
+    // Parameters first: DestroyParameters is only valid while NGX is still initialized.
     if (s->ngx_params) {
         NVSDK_NGX_D3D11_DestroyParameters(s->ngx_params);
         s->ngx_params = nullptr;
+    }
+    if (s->ngx_initialized) {
+        NVSDK_NGX_D3D11_Shutdown1(s->device);
+        s->ngx_initialized = false;
     }
     if (s->video_context) {
         s->video_context->Release();

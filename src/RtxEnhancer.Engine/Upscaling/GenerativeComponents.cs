@@ -4,9 +4,14 @@ namespace RtxEnhancer.Engine;
 // "not available", not a load exception. Only file existence is checked here; nothing is opened.
 public static class GenerativeComponents
 {
-    // Failures of opening a model, by the full path of its folder. Kept for the life of the process.
+    // Failures of opening a model, by the full path of its folder. Kept for the life of the process. Only failures
+    // that repeat for the same file are stored (see IsPermanentOpenFailure).
     private static readonly object FailuresLock = new();
     private static readonly Dictionary<string, string> OpenFailures = new(StringComparer.OrdinalIgnoreCase);
+
+    // ONNX Runtime error codes that come from the model file itself. Any other code (memory, device, runtime) may go
+    // away, so the next attempt tries again.
+    private static readonly string[] PermanentErrorCodes = ["InvalidProtobuf", "NoModel", "InvalidGraph"];
 
     /// Model files, relative to the model folder.
     public static IReadOnlyList<string> ModelFiles { get; } =
@@ -61,6 +66,11 @@ public static class GenerativeComponents
             OpenFailures[FailureKey(modelDirectory)] = message;
         }
     }
+
+    /// True when an open failure with this ONNX Runtime message comes from the model file (it is not a valid model),
+    /// so it repeats until the file changes. Messages without one of the known codes are not permanent.
+    internal static bool IsPermanentOpenFailure(string message) =>
+        PermanentErrorCodes.Any(code => message.Contains($"[ErrorCode:{code}]", StringComparison.Ordinal));
 
     private static string FailureKey(string modelDirectory) =>
         Path.TrimEndingDirectorySeparator(Path.GetFullPath(modelDirectory));

@@ -59,9 +59,7 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE /*previous*/, LPWSTR /*command
     // .NET already there: no window, no download.
     if (const auto found = rl::LocateDotnet(*roots, forcePrivate)) {
         if (noStart) return 0;
-        const std::optional<std::wstring> dotnetRoot =
-            found->isPrivate ? std::optional<std::wstring>(found->root) : std::nullopt;
-        const rl::Result started = rl::StartApp(*appPath, tail, dotnetRoot);
+        const rl::Result started = rl::StartApp(*appPath, tail, found->root);
         if (started.ok()) return 0;
         ReportError(texts, Fill(texts.appStartFailed, {started.detail}));
         return 1;

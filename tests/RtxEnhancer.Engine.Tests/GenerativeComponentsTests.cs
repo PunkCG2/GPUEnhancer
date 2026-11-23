@@ -93,6 +93,19 @@ public sealed class GenerativeComponentsTests : IDisposable
         Assert.Equal(EngineText.Format("Err_GenerativeUnusable", "archivo dañado de prueba"), reason);
     }
 
+    [Theory]
+    [InlineData("[ErrorCode:InvalidProtobuf] Load model failed. Protobuf parsing failed.", true)]
+    [InlineData("[ErrorCode:NoModel] Model should have a graph.", true)]
+    [InlineData("[ErrorCode:InvalidGraph] Graph has a cycle.", true)]
+    [InlineData("[ErrorCode:Fail] Failed to allocate memory for requested buffer.", false)]
+    [InlineData("[ErrorCode:RuntimeException] DirectML device removed.", false)]
+    [InlineData("[ErrorCode:EngineError] Unexpected engine error.", false)]
+    [InlineData("No error code in this message.", false)]
+    public void Only_failures_of_the_file_itself_are_remembered(string message, bool permanent)
+    {
+        Assert.Equal(permanent, GenerativeComponents.IsPermanentOpenFailure(message));
+    }
+
     [Fact]
     public void Open_failure_is_only_remembered_for_its_own_folder()
     {
