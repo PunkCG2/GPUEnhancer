@@ -29,6 +29,8 @@ public sealed class ImageProcessor(ICore core)
         // The generative model has an input limit; it is checked before the picture is decoded.
         if (job.Method is UpscaleMethod.Generative or UpscaleMethod.Mixed)
             GenerativeUpscaler.CheckInputSize(info.Width, info.Height);
+        // The profile is kept so colour-managed viewers show the same colours (no conversion is made).
+        byte[]? icc = IccProfile.Read(inputFull, info.Format);
         RgbaImage source = ImageIo.Decode(inputFull, info, cancel);
         ImageFormat format = job.OutputFormat ?? info.Format;
 
@@ -76,7 +78,7 @@ public sealed class ImageProcessor(ICore core)
         cancel.ThrowIfCancellationRequested();
         var result = new RgbaImage(outWidth, outHeight, pixels);
         ImageIo.Encode(outputFull, result, format, job.Compression,
-            keepAlpha: hasAlpha && format != ImageFormat.Jpg, cancel, job.FastPng, job.Lossless);
+            keepAlpha: hasAlpha && format != ImageFormat.Jpg, cancel, job.FastPng, job.Lossless, icc);
 
         clock.Stop();
         return new ImageResult(outputFull, outWidth, outHeight, clock.Elapsed);
