@@ -96,8 +96,11 @@ public partial class App : Application
         var queue = new QueueViewModel(engine, new OutputPlannerAdapter(localizer), new SettingsStoreAdapter(),
             shell, PreviewDebounce, localizer, CultureInfo.CurrentUICulture, forced, gpu);
         Func<string, TimeSpan, Task<string>> frameAt = (path, time) => engine.ExtractFrameAsync(path, time, CancellationToken.None);
+        // The Edit tab passes its debounce token: a seek that replaces the request stops the extraction it started.
+        Func<string, TimeSpan, CancellationToken, Task<string>> editFrameAt =
+            (path, time, cancel) => engine.ExtractFrameAsync(path, time, cancel);
         // The "open the folder when done" setting is the queue's, so the Edit tab shares it.
-        var editor = new EditorViewModel(engine, gpu, localizer, () => queue.Av1Available, frameAt, ConfirmReplace,
+        var editor = new EditorViewModel(engine, gpu, localizer, () => queue.Av1Available, editFrameAt, ConfirmReplace,
             openFolder: folder => shell.OpenFolder(folder),
             getOpenWhenDone: () => queue.OpenFolderWhenDone,
             setOpenWhenDone: value => queue.OpenFolderWhenDone = value);

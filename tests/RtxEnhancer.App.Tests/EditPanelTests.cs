@@ -20,7 +20,7 @@ public sealed class EditPanelTests
         try
         {
             return new EditorViewModel(fake, new GpuWorkGate(), localizer, () => false,
-                (_, _) => Task.FromResult(@"C:\x\frame.png"), _ => true, TimeSpan.FromMilliseconds(10));
+                (_, _, _) => Task.FromResult(@"C:\x\frame.png"), _ => true, TimeSpan.FromMilliseconds(10));
         }
         finally
         {

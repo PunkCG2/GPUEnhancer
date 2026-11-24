@@ -1,0 +1,87 @@
+using System.Globalization;
+using System.Windows.Media.Imaging;
+using RtxEnhancer.App;
+using Xunit;
+
+namespace RtxEnhancer.App.Tests;
+
+// The picture converter of the Edit tab: a file that has not been written since is not decoded again.
+public sealed class ImageFileConverterTests
+{
+    // A 1 x 1 transparent PNG.
+    private const string OnePixelPng =
+        "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==";
+
+    private static string NewFolder()
+    {
+        string folder = Path.Combine(Path.GetTempPath(), "RtxEnhancerTests", Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(folder);
+        return folder;
+    }
+
+    private static object? Decode(ImageFileConverter converter, string path) =>
+        converter.Convert(path, typeof(BitmapSource), null, CultureInfo.InvariantCulture);
+
+    [Fact]
+    public void Same_path_not_written_since_returns_the_same_bitmap()
+    {
+        string folder = NewFolder();
+        try
+        {
+            string path = Path.Combine(folder, "frame.png");
+            File.WriteAllBytes(path, Convert.FromBase64String(OnePixelPng));
+
+            StaHost.Run(() =>
+            {
+                var converter = new ImageFileConverter();
+
+                object? first = Decode(converter, path);
+                object? second = Decode(converter, path);
+
+                Assert.IsType<BitmapImage>(first);
+                Assert.Same(first, second);
+            });
+        }
+        finally
+        {
+            Directory.Delete(folder, recursive: true);
+        }
+    }
+
+    [Fact]
+    public void File_written_again_gives_a_new_bitmap()
+    {
+        string folder = NewFolder();
+        try
+        {
+            string path = Path.Combine(folder, "frame.png");
+            File.WriteAllBytes(path, Convert.FromBase64String(OnePixelPng));
+
+            StaHost.Run(() =>
+            {
+                var converter = new ImageFileConverter();
+                object? first = Decode(converter, path);
+
+                File.SetLastWriteTimeUtc(path, File.GetLastWriteTimeUtc(path).AddMinutes(1));
+                object? second = Decode(converter, path);
+
+                Assert.NotSame(first, second);
+            });
+        }
+        finally
+        {
+            Directory.Delete(folder, recursive: true);
+        }
+    }
+
+    [Fact]
+    public void Missing_file_gives_null()
+    {
+        StaHost.Run(() =>
+        {
+            var converter = new ImageFileConverter();
+
+            Assert.Null(Decode(converter, @"C:\no\such\frame.png"));
+        });
+    }
+}

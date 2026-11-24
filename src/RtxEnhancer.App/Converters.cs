@@ -84,9 +84,14 @@ public sealed class CropRectConverter : IValueConverter
 }
 
 // The picture of a file, read in full at once: the file is not kept open, so it can be written again. Null when
-// there is no such file.
+// there is no such file. The last picture is kept: the same path, not written since, gives the same bitmap, so a
+// binding that is evaluated again does not decode the file again. Caller: the UI thread.
 public sealed class ImageFileConverter : IValueConverter
 {
+    private string? _lastPath;
+    private DateTime _lastWriteUtc;
+    private BitmapImage? _lastImage;
+
     public object? Convert(object? value, Type targetType, object? parameter, CultureInfo culture)
     {
         if (value is not string path || !File.Exists(path))
@@ -96,6 +101,13 @@ public sealed class ImageFileConverter : IValueConverter
 
         try
         {
+            DateTime writeUtc = File.GetLastWriteTimeUtc(path);
+            if (_lastImage is not null && string.Equals(path, _lastPath, StringComparison.OrdinalIgnoreCase)
+                && writeUtc == _lastWriteUtc)
+            {
+                return _lastImage;
+            }
+
             using var stream = File.OpenRead(path);
             var image = new BitmapImage();
             image.BeginInit();
@@ -103,6 +115,9 @@ public sealed class ImageFileConverter : IValueConverter
             image.StreamSource = stream;
             image.EndInit();
             image.Freeze();
+            _lastPath = path;
+            _lastWriteUtc = writeUtc;
+            _lastImage = image;
             return image;
         }
         catch (IOException)

@@ -28,7 +28,8 @@ public sealed class EditorViewModelTests
 
     // Built without a SynchronizationContext, so the view model captures none.
     private static Harness Create(FakeEnhancerService? fake = null, GpuWorkGate? gate = null,
-        bool av1 = false, TimeSpan? frameDebounce = null, Localizer? localizer = null)
+        bool av1 = false, TimeSpan? frameDebounce = null, Localizer? localizer = null,
+        Func<string, TimeSpan, CancellationToken, Task<string>>? frameAt = null)
     {
         fake ??= Samples.NewFake();
         var asked = new List<string>();
@@ -39,11 +40,11 @@ public sealed class EditorViewModelTests
         {
             harness.Editor = new EditorViewModel(fake, gate ?? new GpuWorkGate(), localizer ?? Es,
                 () => harness.Av1,
-                (path, at) =>
+                frameAt ?? ((path, at, _) =>
                 {
                     harness.FrameCalls.Add((path, at));
                     return Task.FromResult(Frame);
-                },
+                }),
                 message =>
                 {
                     asked.Add(message);
@@ -739,6 +740,170 @@ public sealed class EditorViewModelTests
         Assert.Single(h.Fake.EditCalls);
         Assert.Equal(Samples.Clip, h.Fake.EditCalls[0].Request.Media.Path);
         Assert.True(h.Editor.IsExporting);
+    }
+
+    // ---------- Targeted notifications ----------
+
+    // A crop move must not refresh the whole tab: an empty name makes every binding read again (the frame PNG is decoded).
+    [Fact]
+    public async Task Crop_change_raises_no_empty_name_and_no_frame_path()
+    {
+        var h = Create();
+        await h.Editor.OpenAsync([Samples.Clip]);
+        h.Editor.CropPreset = CropPreset.Free;
+        var changed = new List<string?>();
+        h.Editor.PropertyChanged += (_, e) => changed.Add(e.PropertyName);
+
+        h.Editor.CropRect = (0, 0, 640, 360);
+
+        Assert.Equal((0, 0, 640, 360), h.Editor.CropRect);
+        Assert.Contains(nameof(EditorViewModel.CropRect), changed);
+        Assert.DoesNotContain(string.Empty, changed);
+        Assert.DoesNotContain(nameof(EditorViewModel.FramePath), changed);
+        // The export size stays under the H.264 limit: the codec choices do not change.
+        Assert.DoesNotContain(nameof(EditorViewModel.CodecOptions), changed);
+    }
+
+    // Crossing the H.264 limit with a crop changes the codec choices, and only then.
+    [Fact]
+    public async Task Crop_that_crosses_the_h264_limit_raises_the_codec_options()
+    {
+        var h = Create();
+        await h.Editor.OpenAsync([Samples.Huge]);
+        h.Editor.CropPreset = CropPreset.Free;
+        Assert.False(h.Editor.CodecOptions.Single(o => o.Value == CodecChoice.H264).IsEnabled);
+        var changed = new List<string?>();
+        h.Editor.PropertyChanged += (_, e) => changed.Add(e.PropertyName);
+
+        h.Editor.CropRect = (0, 0, 1000, 1000);
+
+        Assert.Contains(nameof(EditorViewModel.CodecOptions), changed);
+        Assert.True(h.Editor.CodecOptions.Single(o => o.Value == CodecChoice.H264).IsEnabled);
+        Assert.DoesNotContain(string.Empty, changed);
+    }
+
+    // A mark change moves the marks and the commands of the timeline: no empty name, no frame.
+    [Fact]
+    public async Task Mark_change_raises_no_empty_name_and_no_frame_path()
+    {
+        var h = Create();
+        await h.Editor.OpenAsync([Samples.Clip]);
+        var changed = new List<string?>();
+        h.Editor.PropertyChanged += (_, e) => changed.Add(e.PropertyName);
+
+        h.Editor.MarkInSeconds = 10;
+
+        Assert.Contains(nameof(EditorViewModel.MarkInSeconds), changed);
+        Assert.DoesNotContain(string.Empty, changed);
+        Assert.DoesNotContain(nameof(EditorViewModel.FramePath), changed);
+    }
+
+    // The list of the slow sections is rebuilt only when the slow sections change.
+    [Fact]
+    public async Task Slow_items_are_rebuilt_only_when_the_slow_list_changes()
+    {
+        var h = Create();
+        await h.Editor.OpenAsync([Samples.Clip]);
+        var before = h.Editor.SlowItems;
+
+        h.Editor.MarkInSeconds = 10;
+        h.Editor.MarkOutSeconds = 20;
+
+        Assert.Same(before, h.Editor.SlowItems);
+
+        h.Editor.AddSlowCommand.Execute(4);
+
+        Assert.NotSame(before, h.Editor.SlowItems);
+        Assert.Single(h.Editor.SlowItems);
+    }
+
+    // Quality: a move that snaps to the value already set changes nothing.
+    [Fact]
+    public async Task Quality_that_snaps_to_the_same_value_raises_nothing()
+    {
+        var h = Create();
+        await h.Editor.OpenAsync([Samples.Clip]);
+        var changed = new List<string?>();
+        h.Editor.PropertyChanged += (_, e) => changed.Add(e.PropertyName);
+
+        h.Editor.EncodeQuality = 82;
+        Assert.Empty(changed);
+
+        h.Editor.EncodeQuality = 90;
+        Assert.Equal(90, h.Editor.EncodeQuality);
+        Assert.Equal(new[] { nameof(EditorViewModel.EncodeQuality) }, changed);
+    }
+
+    // ---------- Frame requests and frame files ----------
+
+    // The frame provider gets the debounce token: a newer seek cancels the extraction that is running.
+    [Fact]
+    public async Task Frame_request_gets_the_debounce_token_and_a_newer_seek_cancels_it()
+    {
+        var tokens = new List<CancellationToken>();
+        var h = Create(frameAt: (_, _, token) =>
+        {
+            lock (tokens)
+            {
+                tokens.Add(token);
+            }
+            return Task.FromResult(Frame);
+        });
+        await h.Editor.OpenAsync([Samples.Clip]);
+        await Wait.UntilAsync(() => Count(tokens) >= 1, "la primera petición de imagen");
+
+        SeekTo(h.Editor, 10);
+        await Wait.UntilAsync(() => Count(tokens) >= 2, "la petición de la búsqueda");
+        SeekTo(h.Editor, 20);
+
+        Assert.True(At(tokens, 1).IsCancellationRequested);
+    }
+
+    // The frame PNG of the previous frame is deleted once the new one is shown.
+    [Fact]
+    public async Task Previous_frame_png_is_deleted_when_a_new_frame_is_published()
+    {
+        string folder = Path.Combine(Path.GetTempPath(), "RtxEnhancerTests", Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(folder);
+        int calls = 0;
+        try
+        {
+            var h = Create(frameAt: (_, _, _) =>
+            {
+                string file = Path.Combine(folder, $"frame{Interlocked.Increment(ref calls)}.png");
+                File.WriteAllBytes(file, [0x89, 0x50, 0x4E, 0x47]);
+                return Task.FromResult(file);
+            });
+            await h.Editor.OpenAsync([Samples.Clip]);
+            await Wait.UntilAsync(() => h.Editor.FramePath is not null, "el primer fotograma");
+            string first = h.Editor.FramePath!;
+
+            SeekTo(h.Editor, 10);
+            await Wait.UntilAsync(() => h.Editor.FramePath is not null && h.Editor.FramePath != first, "el segundo fotograma");
+
+            Assert.False(File.Exists(first));
+            Assert.True(File.Exists(h.Editor.FramePath));
+        }
+        finally
+        {
+            Directory.Delete(folder, recursive: true);
+        }
+    }
+
+    private static int Count(List<CancellationToken> tokens)
+    {
+        lock (tokens)
+        {
+            return tokens.Count;
+        }
+    }
+
+    private static CancellationToken At(List<CancellationToken> tokens, int index)
+    {
+        lock (tokens)
+        {
+            return tokens[index];
+        }
     }
 
     // ---------- Helpers ----------

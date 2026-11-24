@@ -64,7 +64,7 @@ public sealed class EditorViewModel : ObservableObject
     private readonly GpuWorkGate _gate;
     private readonly Localizer _localizer;
     private readonly Func<bool> _av1Available;
-    private readonly Func<string, TimeSpan, Task<string>> _frameAt;
+    private readonly Func<string, TimeSpan, CancellationToken, Task<string>> _frameAt;
     private readonly Func<string, bool> _confirm;
     private readonly TimeSpan _frameDebounce;
     private readonly Action<string>? _openFolder;
@@ -116,10 +116,25 @@ public sealed class EditorViewModel : ObservableObject
     private CancellationTokenSource? _exportCts;
     private int _openGeneration;
 
-    // openFolder opens a folder after a successful export; getOpenWhenDone and setOpenWhenDone are the shared
-    // "open the folder when done" setting of the Enhance queue.
+    // The timeline as the lists were last built: a change of the trim or the slow sections is told apart from a mark change.
+    private TimeRange? _shownRange;
+    private bool _shownCanUndoTrim;
+    private List<SlowMark> _shownSlow = new();
+
+    // A provider without a token: the frame is extracted to the end, and its result is not cancelled.
     public EditorViewModel(IEnhancerService service, GpuWorkGate gate, Localizer localizer, Func<bool> av1Available,
         Func<string, TimeSpan, Task<string>> frameAt, Func<string, bool> confirm, TimeSpan? frameDebounce = null,
+        Action<string>? openFolder = null, Func<bool>? getOpenWhenDone = null, Action<bool>? setOpenWhenDone = null)
+        : this(service, gate, localizer, av1Available, WithToken(frameAt), confirm, frameDebounce, openFolder,
+            getOpenWhenDone, setOpenWhenDone)
+    {
+    }
+
+    // openFolder opens a folder after a successful export; getOpenWhenDone and setOpenWhenDone are the shared
+    // "open the folder when done" setting of the Enhance queue. frameAt gets the token of the debounce: a seek that
+    // replaces the request cancels the extraction.
+    public EditorViewModel(IEnhancerService service, GpuWorkGate gate, Localizer localizer, Func<bool> av1Available,
+        Func<string, TimeSpan, CancellationToken, Task<string>> frameAt, Func<string, bool> confirm, TimeSpan? frameDebounce = null,
         Action<string>? openFolder = null, Func<bool>? getOpenWhenDone = null, Action<bool>? setOpenWhenDone = null)
     {
         ArgumentNullException.ThrowIfNull(service);
@@ -441,8 +456,17 @@ public sealed class EditorViewModel : ObservableObject
                 return;
             }
 
-            _cropRect = CropFrame.Clamp(value, _cropPreset, media.Width, media.Height);
-            RefreshAll();
+            bool blockedBefore = H264Blocked();
+            if (!SetProperty(ref _cropRect, CropFrame.Clamp(value, _cropPreset, media.Width, media.Height)))
+            {
+                return;
+            }
+
+            // Only a crop that crosses the H.264 limit changes the codec choices.
+            if (blockedBefore != H264Blocked())
+            {
+                RefreshCodecs();
+            }
         }
     }
 
@@ -526,8 +550,14 @@ public sealed class EditorViewModel : ObservableObject
                 return;
             }
 
-            _encodeQuality = SnapQuality(value);
-            RefreshAll();
+            int snapped = SnapQuality(value);
+            if (snapped == _encodeQuality)
+            {
+                return;
+            }
+
+            _encodeQuality = snapped;
+            OnPropertyChanged(nameof(EncodeQuality));
         }
     }
 
@@ -852,10 +882,16 @@ public sealed class EditorViewModel : ObservableObject
         try
         {
             await Task.Delay(_frameDebounce, cancel);
-            string frame = await _frameAt(path, at);
+            string frame = await _frameAt(path, at, cancel);
             if (!cancel.IsCancellationRequested)
             {
+                string? previous = FramePath;
                 FramePath = frame;
+                // The binding has read the new picture: the file it replaces is no longer needed.
+                if (previous is not null && previous != frame)
+                {
+                    DeleteFrameFile(previous);
+                }
             }
         }
         catch (OperationCanceledException)
@@ -874,6 +910,25 @@ public sealed class EditorViewModel : ObservableObject
         }
     }
 
+    // A frame file still open or already gone stays where it is: the next publish or the next start removes it.
+    private static void DeleteFrameFile(string path)
+    {
+        try
+        {
+            System.IO.File.Delete(path);
+        }
+        catch (System.IO.IOException)
+        {
+            // Still in use, or already removed.
+        }
+    }
+
+    private static Func<string, TimeSpan, CancellationToken, Task<string>> WithToken(Func<string, TimeSpan, Task<string>> frameAt)
+    {
+        ArgumentNullException.ThrowIfNull(frameAt);
+        return (path, at, _) => frameAt(path, at);
+    }
+
     // ---------- State ----------
 
     // Caller: the UI thread. True while an open with this generation may still replace the video.
@@ -885,11 +940,41 @@ public sealed class EditorViewModel : ObservableObject
 
     private int SlowCount => _timeline?.Slow.Count ?? 0;
 
-    // Caller: the UI thread. The trim or the marks changed: the cursor moves into the visible range, then the lists are rebuilt.
+    // Caller: the UI thread. The trim or the marks changed: the cursor moves into the visible range, then only what the
+    // change touches is told. The slow list is rebuilt only when it changed.
     private void OnTimelineChanged()
     {
         CursorSeconds = _cursorSeconds;
-        RefreshAll();
+
+        var timeline = _timeline;
+        if (timeline is null)
+        {
+            RefreshAll();
+            return;
+        }
+
+        bool trimChanged = timeline.Current != _shownRange || timeline.CanUndoTrim != _shownCanUndoTrim;
+        bool slowChanged = !timeline.Slow.SequenceEqual(_shownSlow);
+        if (slowChanged)
+        {
+            _slowItems = BuildSlowItems();
+            OnPropertyChanged(nameof(SlowItems));
+        }
+
+        OnPropertyChanged(nameof(MarkInSeconds));
+        OnPropertyChanged(nameof(MarkOutSeconds));
+        if (trimChanged || slowChanged)
+        {
+            OnPropertyChanged(nameof(RangeStart));
+            OnPropertyChanged(nameof(RangeEnd));
+            OnPropertyChanged(nameof(Sections));
+            OnPropertyChanged(nameof(HasChanges));
+            OnPropertyChanged(nameof(AudioNotice));
+            OnPropertyChanged(nameof(CpuNotice));
+        }
+
+        TakeTimelineSnapshot();
+        RaiseTimelineCommands();
     }
 
     // Caller: the UI thread. The language changed: every option list shows its labels again.
@@ -932,8 +1017,34 @@ public sealed class EditorViewModel : ObservableObject
     {
         RefreshCodecOptions();
         _slowItems = BuildSlowItems();
+        TakeTimelineSnapshot();
         OnAllPropertiesChanged();
         RaiseCommands();
+    }
+
+    // Caller: the UI thread. Remembers the trim and the slow sections the lists were built from.
+    private void TakeTimelineSnapshot()
+    {
+        _shownRange = _timeline?.Current;
+        _shownCanUndoTrim = _timeline?.CanUndoTrim ?? false;
+        _shownSlow = _timeline?.Slow.ToList() ?? new List<SlowMark>();
+    }
+
+    // The commands whose CanExecute depends on the marks, the trim or the slow sections.
+    private void RaiseTimelineCommands()
+    {
+        _trimCommand.RaiseCanExecuteChanged();
+        _undoTrimCommand.RaiseCanExecuteChanged();
+        _addSlowCommand.RaiseCanExecuteChanged();
+        _removeSlowCommand.RaiseCanExecuteChanged();
+        _toggleCpuFramesCommand.RaiseCanExecuteChanged();
+    }
+
+    // True when H.264 is off for the export size as it is now.
+    private bool H264Blocked()
+    {
+        (int width, int height) = ExportSize();
+        return CodecRules.H264Block(width, height, false, L) is not null;
     }
 
     private IReadOnlyList<SlowItemViewModel> BuildSlowItems()
