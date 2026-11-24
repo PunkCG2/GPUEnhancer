@@ -638,7 +638,10 @@ public sealed class EnhancerService : IEnhancerService
         string output = Path.Combine(folder, Guid.NewGuid().ToString("N") + ".png");
         var job = new Engine.ImageJob(request.Media.Path, output, ToEngineScale(request.Scale), request.Quality,
             Engine.ImageFormat.Png, PreviewPngCompression, Overwrite: true, FastPng: true,
-            Method: ToEngineMethod(request.Method), ModelDirectory: ModelDirectory, MixIntensity: request.MixIntensity);
+            Method: ToEngineMethod(request.Method), ModelDirectory: ModelDirectory, MixIntensity: request.MixIntensity,
+            // The properties the probe gave when the file was added, so the picture is not probed again.
+            Info: new Engine.ImageInfo(request.Media.Width, request.Media.Height, request.Media.HasAlpha,
+                FormatOf(request.Media.FormatName)));
         new Engine.ImageProcessor(core).Process(job, token);
         return new PreviewResult(request.Media.Path, output, false, TimeSpan.Zero, TimeSpan.Zero);
     }
