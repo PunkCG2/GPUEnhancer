@@ -171,6 +171,8 @@ public sealed partial class QueueItemViewModel
         _selected = false;
         CancelDebounce();
         CancelPreview();
+        // The row is gone: its preview files go with it.
+        SetPreview(null);
     }
 
     // Caller holds the gate. Copies the options of the source row, adapting what is not allowed here

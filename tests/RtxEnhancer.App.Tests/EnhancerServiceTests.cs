@@ -462,6 +462,38 @@ public sealed class EnhancerServiceTests
         Assert.Equal((1280, 720), (written.Width, written.Height));
     }
 
+    // ---------- Frame extraction ----------
+
+    [Fact]
+    public async Task Cancelled_frame_extraction_leaves_no_png()
+    {
+        using var media = new AppMedia();
+        string root = Path.Combine(Path.GetTempPath(), "rtxenh-frame-" + Guid.NewGuid().ToString("N"));
+        await using var service = new EnhancerService(TestTools.AppDirectory, root);
+
+        // Cancelled before ffmpeg starts, and while it runs.
+        foreach (int delayMs in new[] { 0, 1, 5, 20 })
+        {
+            using var cts = new CancellationTokenSource();
+            Task<string> extraction = service.ExtractFrameAsync(media.Long, TimeSpan.FromSeconds(30), cts.Token);
+            if (delayMs > 0)
+            {
+                await Task.Delay(delayMs);
+            }
+            cts.Cancel();
+            try
+            {
+                // Finished before the cancel: the PNG is not what this test checks.
+                File.Delete(await extraction);
+            }
+            catch (OperationCanceledException)
+            {
+            }
+        }
+
+        Assert.Empty(Directory.EnumerateFiles(root, "*", SearchOption.AllDirectories));
+    }
+
     // ---------- Preview ----------
 
     [Fact]

@@ -1175,6 +1175,208 @@ public sealed class QueueItemViewModelTests
     }
 
     [Fact]
+    public async Task Cursor_change_raises_only_cursor_and_preview_names()
+    {
+        var fake = Samples.NewFake();
+        await using var queue = await Harness.ReadyAsync(fake);
+        var item = await Harness.AddAsync(queue, Samples.Clip);
+        var names = new List<string>();
+        int previewCommandChanges = 0;
+        int otherCommandChanges = 0;
+        item.PropertyChanged += (_, e) => names.Add(e.PropertyName ?? string.Empty);
+        item.GeneratePreviewCommand.CanExecuteChanged += (_, _) => previewCommandChanges++;
+        item.ResetOutputNameCommand.CanExecuteChanged += (_, _) => otherCommandChanges++;
+        item.RequeueCommand.CanExecuteChanged += (_, _) => otherCommandChanges++;
+
+        item.CursorSeconds = 40;
+
+        string[] allowed = ["CursorSeconds", "CursorText", "Preview", "IsPreviewBusy"];
+        Assert.Contains("CursorSeconds", names);
+        Assert.Contains("CursorText", names);
+        Assert.All(names, name => Assert.Contains(name, allowed));
+        Assert.Equal(1, previewCommandChanges);
+        Assert.Equal(0, otherCommandChanges);
+    }
+
+    // ---------- Preview files on disk ----------
+
+    private static string NewPreviewFolder()
+    {
+        string folder = Path.Combine(Path.GetTempPath(), "rtxenh-row-preview-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(folder);
+        return folder;
+    }
+
+    // The three clips of a video preview, written in the folder.
+    private static PreviewResult VideoPreviewFiles(string folder, string id)
+    {
+        string original = Path.Combine(folder, id + "-original.mp4");
+        string processed = Path.Combine(folder, id + "-processed.mp4");
+        string sideBySide = Path.Combine(folder, id + "-sidebyside.mp4");
+        foreach (string file in new[] { original, processed, sideBySide })
+        {
+            File.WriteAllBytes(file, new byte[] { 1, 2, 3 });
+        }
+        return new PreviewResult(original, processed, true, TimeSpan.Zero, TimeSpan.FromSeconds(5), sideBySide);
+    }
+
+    // A picture preview: the processed PNG is written in the folder; the source is the user's own file.
+    private static PreviewResult ImagePreviewFile(string source, string folder, string id)
+    {
+        string processed = Path.Combine(folder, id + ".png");
+        File.WriteAllBytes(processed, new byte[] { 1, 2, 3 });
+        return new PreviewResult(source, processed, false, TimeSpan.Zero, TimeSpan.Zero);
+    }
+
+    private static IEnumerable<string> VideoFilesOf(PreviewResult preview) =>
+        new[] { preview.OriginalPath, preview.ProcessedPath, preview.SideBySidePath! };
+
+    [Fact]
+    public async Task Replaced_preview_files_are_deleted()
+    {
+        string folder = NewPreviewFolder();
+        try
+        {
+            var fake = Samples.NewFake();
+            await using var queue = await Harness.ReadyAsync(fake);
+            var item = await Harness.AddAsync(queue, Samples.Clip);
+            item.GeneratePreviewCommand.Execute(null);
+            await Wait.UntilAsync(() => fake.PreviewCalls.Count == 1, "primera vista previa");
+            PreviewResult first = VideoPreviewFiles(folder, "first");
+            fake.PreviewCalls[0].Complete(first);
+            await Wait.UntilAsync(() => item.Preview == first, "primera lista");
+
+            item.GeneratePreviewCommand.Execute(null);
+            await Wait.UntilAsync(() => fake.PreviewCalls.Count == 2, "segunda vista previa");
+            PreviewResult second = VideoPreviewFiles(folder, "second");
+            fake.PreviewCalls[1].Complete(second);
+            await Wait.UntilAsync(() => item.Preview == second, "segunda lista");
+
+            await Wait.UntilAsync(() => VideoFilesOf(first).All(f => !File.Exists(f)), "archivos de la primera");
+            Assert.All(VideoFilesOf(second), f => Assert.True(File.Exists(f)));
+        }
+        finally
+        {
+            Directory.Delete(folder, recursive: true);
+        }
+    }
+
+    [Fact]
+    public async Task Ignored_late_preview_files_are_deleted()
+    {
+        string folder = NewPreviewFolder();
+        try
+        {
+            var fake = Samples.NewFake();
+            fake.StubbornPreview = true; // the old request ignores its cancellation and completes late
+            await using var queue = await Harness.ReadyAsync(fake);
+            var item = await Harness.AddAsync(queue, Samples.Clip);
+            item.GeneratePreviewCommand.Execute(null);
+            await Wait.UntilAsync(() => fake.PreviewCalls.Count == 1, "P1");
+            item.GeneratePreviewCommand.Execute(null);
+            await Wait.UntilAsync(() => fake.PreviewCalls.Count == 2, "P2");
+            PreviewResult current = VideoPreviewFiles(folder, "current");
+            fake.PreviewCalls[1].Complete(current);
+            await Wait.UntilAsync(() => item.Preview == current, "P2 lista");
+
+            PreviewResult late = VideoPreviewFiles(folder, "late");
+            fake.PreviewCalls[0].Complete(late);
+
+            await Wait.UntilAsync(() => VideoFilesOf(late).All(f => !File.Exists(f)), "archivos del resultado tardio");
+            Assert.Same(current, item.Preview);
+            Assert.All(VideoFilesOf(current), f => Assert.True(File.Exists(f)));
+        }
+        finally
+        {
+            Directory.Delete(folder, recursive: true);
+        }
+    }
+
+    [Fact]
+    public async Task Removed_row_deletes_its_preview_files()
+    {
+        string folder = NewPreviewFolder();
+        try
+        {
+            var fake = Samples.NewFake();
+            await using var queue = await Harness.ReadyAsync(fake);
+            var item = await Harness.AddAsync(queue, Samples.Clip);
+            item.GeneratePreviewCommand.Execute(null);
+            await Wait.UntilAsync(() => fake.PreviewCalls.Count == 1, "vista previa");
+            PreviewResult preview = VideoPreviewFiles(folder, "kept");
+            fake.PreviewCalls[0].Complete(preview);
+            await Wait.UntilAsync(() => item.Preview == preview, "vista previa lista");
+
+            queue.Selected = item;
+            queue.RemoveSelectedCommand.Execute(null);
+
+            await Wait.UntilAsync(() => VideoFilesOf(preview).All(f => !File.Exists(f)), "archivos de la fila quitada");
+        }
+        finally
+        {
+            Directory.Delete(folder, recursive: true);
+        }
+    }
+
+    [Fact]
+    public async Task Result_of_removed_row_is_deleted_when_it_arrives()
+    {
+        string folder = NewPreviewFolder();
+        try
+        {
+            var fake = Samples.NewFake();
+            fake.StubbornPreview = true;
+            await using var queue = await Harness.ReadyAsync(fake);
+            var item = await Harness.AddAsync(queue, Samples.Clip);
+            item.GeneratePreviewCommand.Execute(null);
+            await Wait.UntilAsync(() => fake.PreviewCalls.Count == 1, "vista previa");
+
+            queue.Selected = item;
+            queue.RemoveSelectedCommand.Execute(null);
+            PreviewResult late = VideoPreviewFiles(folder, "late");
+            fake.PreviewCalls[0].Complete(late);
+
+            await Wait.UntilAsync(() => VideoFilesOf(late).All(f => !File.Exists(f)), "archivos tras quitar la fila");
+        }
+        finally
+        {
+            Directory.Delete(folder, recursive: true);
+        }
+    }
+
+    [Fact]
+    public async Task Replaced_picture_preview_keeps_the_source_photo()
+    {
+        string folder = NewPreviewFolder();
+        try
+        {
+            string source = Path.Combine(folder, "foto-del-usuario.png");
+            File.WriteAllBytes(source, new byte[] { 9, 9, 9 });
+            var fake = Samples.NewFake();
+            await using var queue = await Harness.ReadyAsync(fake);
+            var item = await Harness.AddAsync(queue, Samples.Photo);
+            await Wait.UntilAsync(() => fake.PreviewCalls.Count == 1, "vista previa");
+            PreviewResult first = ImagePreviewFile(source, folder, "first");
+            fake.PreviewCalls[0].Complete(first);
+            await Wait.UntilAsync(() => item.Preview == first, "primera lista");
+
+            item.GeneratePreviewCommand.Execute(null);
+            await Wait.UntilAsync(() => fake.PreviewCalls.Count == 2, "segunda vista previa");
+            PreviewResult second = ImagePreviewFile(source, folder, "second");
+            fake.PreviewCalls[1].Complete(second);
+            await Wait.UntilAsync(() => item.Preview == second, "segunda lista");
+
+            await Wait.UntilAsync(() => !File.Exists(first.ProcessedPath), "PNG de la primera vista previa");
+            Assert.True(File.Exists(source));
+            Assert.True(File.Exists(second.ProcessedPath));
+        }
+        finally
+        {
+            Directory.Delete(folder, recursive: true);
+        }
+    }
+
+    [Fact]
     public async Task Preview_error()
     {
         var fake = Samples.NewFake();
