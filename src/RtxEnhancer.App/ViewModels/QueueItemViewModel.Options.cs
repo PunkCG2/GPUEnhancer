@@ -138,17 +138,11 @@ public sealed partial class QueueItemViewModel
 
     // The tooltip of a group of choices explains every choice of the group, not only the selected one, so the user
     // can compare them without opening the list.
-    public string QualityTip => JoinTips(QualityOptions);
-
-    public string CodecTip => JoinTips(CodecOptions);
+    public string QualityTip => VideoExportOptions.JoinTips(QualityOptions);
 
     public string MethodTip =>
-        L["Option_MethodVsrTip"] + TipSeparator + L["Option_MethodGenerativeTip"] + TipSeparator + L["Option_MethodMixedTip"];
-
-    private const string TipSeparator = "\n\n";
-
-    private static string JoinTips<T>(IEnumerable<OptionViewModel<T>> options) =>
-        string.Join(TipSeparator, options.Where(option => option.IsVisible).Select(option => option.Tip));
+        L["Option_MethodVsrTip"] + VideoExportOptions.TipSeparator + L["Option_MethodGenerativeTip"]
+        + VideoExportOptions.TipSeparator + L["Option_MethodMixedTip"];
 
     // The generative method has no quality levels: its result does not depend on them. The mixed method is the one
     // exception: it sets the VSR half, which does take the quality.
@@ -222,26 +216,6 @@ public sealed partial class QueueItemViewModel
         }
     }
 
-    // HEVC, H.264, and AV1 when the service offers it. Rebuilt by SyncCodecOptions, which raises its PropertyChanged.
-    public IReadOnlyList<OptionViewModel<CodecChoice>> CodecOptions => _codecOptions;
-
-    public OptionViewModel<CodecChoice> SelectedCodec
-    {
-        get => _selectedCodec;
-        set
-        {
-            lock (_host.Gate)
-            {
-                if (!IsEditable || ReferenceEquals(_selectedCodec, value) || !_codecOptions.Contains(value))
-                {
-                    return;
-                }
-                _selectedCodec = value;
-                OptionChanged(affectsPreview: false);
-            }
-        }
-    }
-
     public IReadOnlyList<OptionViewModel<ImageFormatChoice>> FormatOptions { get; }
 
     public OptionViewModel<ImageFormatChoice> SelectedFormat
@@ -287,7 +261,7 @@ public sealed partial class QueueItemViewModel
                 {
                     return;
                 }
-                _imageQuality = SnapQuality(value);
+                _imageQuality = VideoExportOptions.SnapQuality(value);
                 OptionChanged(affectsPreview: false);
             }
         }
@@ -308,24 +282,6 @@ public sealed partial class QueueItemViewModel
                     return;
                 }
                 _lossless = value;
-                OptionChanged(affectsPreview: false);
-            }
-        }
-    }
-
-    // Quality of the video, 10..100 in steps of 10. Only the codecs that take a quality use it.
-    public int EncodeQuality
-    {
-        get => _encodeQuality;
-        set
-        {
-            lock (_host.Gate)
-            {
-                if (!IsEditable)
-                {
-                    return;
-                }
-                _encodeQuality = SnapQuality(value);
                 OptionChanged(affectsPreview: false);
             }
         }
@@ -489,53 +445,6 @@ public sealed partial class QueueItemViewModel
             }
         }
     }
-
-    public IReadOnlyList<OptionViewModel<AudioChoice>> AudioOptions { get; }
-
-    public OptionViewModel<AudioChoice> SelectedAudio
-    {
-        get => _selectedAudio;
-        set
-        {
-            lock (_host.Gate)
-            {
-                if (!IsEditable || ReferenceEquals(_selectedAudio, value))
-                {
-                    return;
-                }
-                _selectedAudio = value;
-                OptionChanged(affectsPreview: false);
-            }
-        }
-    }
-
-    // The audio controls are for a video that has an audio track; a picture or a silent video has nothing to choose.
-    public bool IsAudioVisible => IsVideo && _media?.AudioCodec is not null;
-
-    public IReadOnlyList<OptionViewModel<int>> AudioBitrateOptions { get; }
-
-    public OptionViewModel<int> SelectedAudioBitrate
-    {
-        get => _selectedAudioBitrate;
-        set
-        {
-            lock (_host.Gate)
-            {
-                if (!IsEditable || ReferenceEquals(_selectedAudioBitrate, value))
-                {
-                    return;
-                }
-                _selectedAudioBitrate = value;
-                OptionChanged(affectsPreview: false);
-            }
-        }
-    }
-
-    // The bitrate only matters when the audio is re-encoded to AAC: Original and None do not use it.
-    public bool IsAudioBitrateVisible => IsAudioVisible && _selectedAudio.Value == AudioChoice.Aac;
-
-    private static int SnapQuality(int value) =>
-        Math.Clamp((int)Math.Round(value / 10.0, MidpointRounding.AwayFromZero) * 10, 10, 100);
 
     private static int SnapMixIntensity(int value) =>
         Math.Clamp((int)Math.Round(value / 10.0, MidpointRounding.AwayFromZero) * 10, 10, 90);

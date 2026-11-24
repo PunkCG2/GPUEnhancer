@@ -29,7 +29,6 @@ public sealed class QueueViewModel : ObservableObject, IAsyncDisposable
     private readonly RelayCommand _removeFinishedCommand;
     private readonly RelayCommand _removeAllCommand;
     private readonly RelayCommand _applyToAllCommand;
-    private readonly RelayCommand _openFolderCommand;
     private readonly RelayCommand _downloadFfmpegCommand;
 
     // The ffmpeg download: the panel, and the token of the download that runs (null when none does).
@@ -99,7 +98,6 @@ public sealed class QueueViewModel : ObservableObject, IAsyncDisposable
         _removeFinishedCommand = new RelayCommand(_ => RemoveFinished(), _ => HasFinishedRows);
         _removeAllCommand = new RelayCommand(_ => RemoveAll(), _ => CanRemoveAll);
         _applyToAllCommand = new RelayCommand(_ => ApplyToAll(), _ => CanApplyToAll);
-        _openFolderCommand = new RelayCommand(_ => _shell.OpenFolder(BatchFolder), _ => !IsDownloadShown);
         _downloadFfmpegCommand = new RelayCommand(_ => DownloadFfmpeg(), _ => CanDownloadFfmpeg);
 
         ProcessCommand = _processCommand;
@@ -108,7 +106,6 @@ public sealed class QueueViewModel : ObservableObject, IAsyncDisposable
         RemoveFinishedCommand = _removeFinishedCommand;
         RemoveAllCommand = _removeAllCommand;
         ApplyToAllCommand = _applyToAllCommand;
-        OpenFolderCommand = _openFolderCommand;
         DownloadFfmpegCommand = _downloadFfmpegCommand;
     }
 
@@ -550,8 +547,6 @@ public sealed class QueueViewModel : ObservableObject, IAsyncDisposable
             }
         }
     }
-
-    public ICommand OpenFolderCommand { get; }
 
     // ---------- Run ----------
 
@@ -1390,7 +1385,6 @@ public sealed class QueueViewModel : ObservableObject, IAsyncDisposable
             _removeFinishedCommand.RaiseCanExecuteChanged();
             _removeAllCommand.RaiseCanExecuteChanged();
             _applyToAllCommand.RaiseCanExecuteChanged();
-            _openFolderCommand.RaiseCanExecuteChanged();
             _downloadFfmpegCommand.RaiseCanExecuteChanged();
         });
     }

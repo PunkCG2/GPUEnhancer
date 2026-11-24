@@ -176,7 +176,8 @@
                             </ListBox>
 
                             <!-- Codec, video quality, audio and audio bitrate: the shared control, bound to the selected row. -->
-                            <controls:VideoExportControls x:Name="VideoExport" DataContext="{Binding Selected}"/>
+                            <controls:VideoExportControls x:Name="VideoExport" DataContext="{Binding Selected.Export}"
+                                                          IsEnabled="{Binding DataContext.Selected.IsEditable, RelativeSource={RelativeSource AncestorType={x:Type controls:SettingsPanel}}, FallbackValue=False}"/>
 
                             <!-- HDR: the SDR to HDR10 conversion of the video. It needs 10 bits, so H.264 is off while it is
                                  ticked; the choice is disabled with the reason when the service lacks it. The preview never shows it. -->

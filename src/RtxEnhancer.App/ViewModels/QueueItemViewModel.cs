@@ -18,9 +18,7 @@ public sealed partial class QueueItemViewModel : ObservableObject
     public const double DefaultPreviewSeconds = 5.0;
     private const double RepeatWarningShare = 0.10;
     private const int DefaultQuality = 3;
-    private const int DefaultEncodeQuality = 80;
     private const int DefaultImageQuality = 90;
-    private const int DefaultAudioBitrateKbps = 192;
     public const int DefaultMixIntensity = 50;
     public const int DefaultHdrContrast = 100;
     public const int DefaultHdrSaturation = 100;
@@ -44,13 +42,6 @@ public sealed partial class QueueItemViewModel : ObservableObject
     private readonly OptionViewModel<ScaleChoice> _scale2x;
     private readonly OptionViewModel<ScaleChoice> _scaleExact;
     private readonly OptionViewModel<int?> _fpsOriginal;
-    private readonly OptionViewModel<CodecChoice> _codecHevc;
-    private readonly OptionViewModel<CodecChoice> _codecH264;
-    private readonly OptionViewModel<CodecChoice> _codecAv1;
-    private readonly OptionViewModel<AudioChoice> _audioOriginal;
-    private readonly OptionViewModel<AudioChoice> _audioAac;
-    private readonly OptionViewModel<AudioChoice> _audioNone;
-    private readonly OptionViewModel<int> _audioBitrateDefault;
     private readonly OptionViewModel<ImageFormatChoice> _formatSame;
     private readonly OptionViewModel<int> _qualityDefault;
     private readonly OptionViewModel<MethodChoice> _methodVsr;
@@ -82,10 +73,8 @@ public sealed partial class QueueItemViewModel : ObservableObject
     private bool _cleanImage = true;
     private OptionViewModel<int> _selectedQuality;
     private OptionViewModel<int?> _selectedFps;
-    private OptionViewModel<CodecChoice> _selectedCodec;
     private OptionViewModel<ImageFormatChoice> _selectedFormat;
     private OptionViewModel<MethodChoice> _selectedMethod;
-    private int _encodeQuality = DefaultEncodeQuality;
     private int _mixIntensity = DefaultMixIntensity;
     private bool _hdr;
     private int _hdrContrast = DefaultHdrContrast;
@@ -94,10 +83,6 @@ public sealed partial class QueueItemViewModel : ObservableObject
     private int _hdrMaxNits = DefaultHdrMaxNits;
     private int _imageQuality = DefaultImageQuality;
     private bool _lossless;
-    private OptionViewModel<AudioChoice> _selectedAudio;
-    private OptionViewModel<int> _selectedAudioBitrate;
-    // The codec choices offered now: AV1 is in it only while the service has it (see SyncCodecOptions).
-    private IReadOnlyList<OptionViewModel<CodecChoice>> _codecOptions;
     private string _exactWidthText = string.Empty;
     private string _exactHeightText = string.Empty;
 
@@ -114,12 +99,17 @@ public sealed partial class QueueItemViewModel : ObservableObject
     private CancellationTokenSource? _previewCts;
     private CancellationTokenSource? _debounceCts;
 
+    // The codec, quality, audio and audio bitrate of a video export. VideoExportControls binds it.
+    public VideoExportOptions Export { get; }
+
     // Created in the Probing state; the probe finishes it as Queued or Unsupported.
     internal QueueItemViewModel(QueueHost host, string inputPath)
         : base(host.Context)
     {
         _host = host;
         _inputPath = inputPath;
+        Export = new VideoExportOptions(host.Localizer, host.Context, host.Gate, () => IsEditable);
+        Export.Changed += _ => OptionChanged(affectsPreview: false);
 
         var scale = new List<OptionViewModel<ScaleChoice>>();
         foreach (double factor in new[] { 1.0, 1.5, 2.0, 3.0, 4.0 })
@@ -150,25 +140,6 @@ public sealed partial class QueueItemViewModel : ObservableObject
             new(120, "120"),
         };
 
-        _codecHevc = new OptionViewModel<CodecChoice>(CodecChoice.Hevc, () => L["Option_Hevc"], () => L["Option_HevcTip"]);
-        _codecH264 = new OptionViewModel<CodecChoice>(CodecChoice.H264, () => L["Option_H264"], () => L["Option_H264Tip"]);
-        _codecAv1 = new OptionViewModel<CodecChoice>(CodecChoice.Av1, () => L["Option_Av1"], () => L["Option_Av1Tip"]);
-        _codecOptions = new List<OptionViewModel<CodecChoice>> { _codecHevc, _codecH264 };
-
-        _audioOriginal = new OptionViewModel<AudioChoice>(AudioChoice.Original, () => L["Option_AudioOriginal"],
-            () => L["Option_AudioOriginalTip"]);
-        _audioAac = new OptionViewModel<AudioChoice>(AudioChoice.Aac, () => L["Option_AudioAac"]);
-        _audioNone = new OptionViewModel<AudioChoice>(AudioChoice.None, () => L["Option_AudioNone"]);
-        AudioOptions = new List<OptionViewModel<AudioChoice>> { _audioOriginal, _audioAac, _audioNone };
-
-        var bitrates = new List<OptionViewModel<int>>();
-        foreach (int kbps in new[] { 96, 128, 160, 192, 256, 320 })
-        {
-            bitrates.Add(new OptionViewModel<int>(kbps, () => L.Format("Option_Kbps", kbps)));
-        }
-        AudioBitrateOptions = bitrates;
-        _audioBitrateDefault = bitrates.Single(o => o.Value == DefaultAudioBitrateKbps);
-
         _formatSame = new OptionViewModel<ImageFormatChoice>(ImageFormatChoice.Same, () => L["Option_SameFormat"]);
         FormatOptions = new List<OptionViewModel<ImageFormatChoice>>
         {
@@ -187,11 +158,8 @@ public sealed partial class QueueItemViewModel : ObservableObject
         _selectedScale = _scale2x;
         _selectedQuality = _qualityDefault;
         _selectedFps = _fpsOriginal;
-        _selectedCodec = _codecHevc;
         _selectedFormat = _formatSame;
         _selectedMethod = _methodVsr;
-        _selectedAudio = _audioOriginal;
-        _selectedAudioBitrate = _audioBitrateDefault;
 
         _previewCommand = new RelayCommand(_ => _ = StartPreviewAsync(null), _ => CanGeneratePreview);
         _resetNameCommand = new RelayCommand(_ => ResetOutputName(), _ => CanResetOutputName);

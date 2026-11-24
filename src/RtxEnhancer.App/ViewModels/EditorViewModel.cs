@@ -53,12 +53,8 @@ public sealed class EditorViewModel : ObservableObject
 {
     public const int DefaultVolume = 100;
     public const int MaxVolume = 200;
-    private const int DefaultEncodeQuality = 80;
-    private const int DefaultAudioBitrateKbps = 192;
     private const int DefaultSlowFactor = 4;
     private static readonly TimeSpan DefaultFrameDebounce = TimeSpan.FromMilliseconds(150);
-    private static readonly int[] AudioBitrates = [96, 128, 160, 192, 256, 320];
-    private const string TipSeparator = "\n\n";
 
     private readonly IEnhancerService _service;
     private readonly GpuWorkGate _gate;
@@ -73,13 +69,8 @@ public sealed class EditorViewModel : ObservableObject
 
     private Localizer L => _localizer;
 
-    private readonly OptionViewModel<CodecChoice> _codecHevc;
-    private readonly OptionViewModel<CodecChoice> _codecH264;
-    private readonly OptionViewModel<CodecChoice> _codecAv1;
-    private readonly OptionViewModel<AudioChoice> _audioOriginal;
-    private readonly OptionViewModel<AudioChoice> _audioAac;
-    private readonly OptionViewModel<AudioChoice> _audioNone;
-    private readonly OptionViewModel<int> _audioBitrateDefault;
+    // The codec, quality, audio and audio bitrate of the export: the same object the queue rows use (VideoExportControls binds it).
+    public VideoExportOptions Export { get; }
 
     private readonly RelayCommand _markInCommand;
     private readonly RelayCommand _markOutCommand;
@@ -99,11 +90,6 @@ public sealed class EditorViewModel : ObservableObject
     private (int X, int Y, int W, int H) _cropRect;
     private int _volume = DefaultVolume;
     private SlowAudioChoice _slowAudio = SlowAudioChoice.Silence;
-    private OptionViewModel<CodecChoice> _selectedCodec;
-    private IReadOnlyList<OptionViewModel<CodecChoice>> _codecOptions;
-    private int _encodeQuality = DefaultEncodeQuality;
-    private OptionViewModel<AudioChoice> _selectedAudio;
-    private OptionViewModel<int> _selectedAudioBitrate;
     private IReadOnlyList<SlowItemViewModel> _slowItems = Array.Empty<SlowItemViewModel>();
     private string? _noticeText;
     private string? _errorText;
@@ -155,28 +141,9 @@ public sealed class EditorViewModel : ObservableObject
         _getOpenWhenDone = getOpenWhenDone;
         _setOpenWhenDone = setOpenWhenDone;
 
-        // The same choices, labels and tips as the queue rows (QueueItemViewModel).
-        _codecHevc = new OptionViewModel<CodecChoice>(CodecChoice.Hevc, () => L["Option_Hevc"], () => L["Option_HevcTip"]);
-        _codecH264 = new OptionViewModel<CodecChoice>(CodecChoice.H264, () => L["Option_H264"], () => L["Option_H264Tip"]);
-        _codecAv1 = new OptionViewModel<CodecChoice>(CodecChoice.Av1, () => L["Option_Av1"], () => L["Option_Av1Tip"]);
-        _codecOptions = new List<OptionViewModel<CodecChoice>> { _codecHevc, _codecH264 };
-        _selectedCodec = _codecHevc;
-
-        _audioOriginal = new OptionViewModel<AudioChoice>(AudioChoice.Original, () => L["Option_AudioOriginal"],
-            () => L["Option_AudioOriginalTip"]);
-        _audioAac = new OptionViewModel<AudioChoice>(AudioChoice.Aac, () => L["Option_AudioAac"]);
-        _audioNone = new OptionViewModel<AudioChoice>(AudioChoice.None, () => L["Option_AudioNone"]);
-        AudioOptions = new List<OptionViewModel<AudioChoice>> { _audioOriginal, _audioAac, _audioNone };
-        _selectedAudio = _audioOriginal;
-
-        var bitrates = new List<OptionViewModel<int>>();
-        foreach (int kbps in AudioBitrates)
-        {
-            bitrates.Add(new OptionViewModel<int>(kbps, () => L.Format("Option_Kbps", kbps)));
-        }
-        AudioBitrateOptions = bitrates;
-        _audioBitrateDefault = bitrates.Single(o => o.Value == DefaultAudioBitrateKbps);
-        _selectedAudioBitrate = _audioBitrateDefault;
+        // The same choices, labels and tips as the queue rows: both use VideoExportOptions.
+        Export = new VideoExportOptions(localizer, CapturedContext, new object(), () => IsEditable);
+        Export.Changed += OnExportChanged;
 
         SlowAudioOptions = new List<OptionViewModel<SlowAudioChoice>>
         {
@@ -214,7 +181,7 @@ public sealed class EditorViewModel : ObservableObject
             RelabelOptions();
             RefreshAll();
         };
-        RefreshCodecOptions();
+        PushExportInputs();
     }
 
     // ---------- Opening ----------
@@ -317,10 +284,7 @@ public sealed class EditorViewModel : ObservableObject
         _cropRect = CropFrame.Largest(CropPreset.Original, media.Width, media.Height);
         _volume = DefaultVolume;
         _slowAudio = SlowAudioChoice.Silence;
-        _selectedCodec = _codecHevc;
-        _encodeQuality = DefaultEncodeQuality;
-        _selectedAudio = _audioOriginal;
-        _selectedAudioBitrate = _audioBitrateDefault;
+        Export.Reset();
         ResultText = null;
         OutputPath = null;
         ProgressText = null;
@@ -520,90 +484,9 @@ public sealed class EditorViewModel : ObservableObject
     /// <summary>True while an edit is being exported: the panel is read-only.</summary>
     public bool IsEditable => _media is not null && !_isExporting;
 
-    public IReadOnlyList<OptionViewModel<CodecChoice>> CodecOptions => _codecOptions;
-
-    public OptionViewModel<CodecChoice> SelectedCodec
-    {
-        get => _selectedCodec;
-        set
-        {
-            if (!IsEditable || ReferenceEquals(_selectedCodec, value) || !_codecOptions.Contains(value) || !value.IsEnabled)
-            {
-                return;
-            }
-
-            _selectedCodec = value;
-            RefreshAll();
-        }
-    }
-
-    public string CodecTip => JoinTips(CodecOptions);
-
-    /// <summary>Video quality, 10 to 100 in steps of 10.</summary>
-    public int EncodeQuality
-    {
-        get => _encodeQuality;
-        set
-        {
-            if (!IsEditable)
-            {
-                return;
-            }
-
-            int snapped = SnapQuality(value);
-            if (snapped == _encodeQuality)
-            {
-                return;
-            }
-
-            _encodeQuality = snapped;
-            OnPropertyChanged(nameof(EncodeQuality));
-        }
-    }
-
-    public IReadOnlyList<OptionViewModel<AudioChoice>> AudioOptions { get; }
-
-    public OptionViewModel<AudioChoice> SelectedAudio
-    {
-        get => _selectedAudio;
-        set
-        {
-            if (!IsEditable || ReferenceEquals(_selectedAudio, value))
-            {
-                return;
-            }
-
-            _selectedAudio = value;
-            RefreshAll();
-        }
-    }
-
-    // The audio controls are for a video that has an audio track; a silent video has nothing to choose.
-    public bool IsAudioVisible => _media?.AudioCodec is not null;
-
-    public IReadOnlyList<OptionViewModel<int>> AudioBitrateOptions { get; }
-
-    public OptionViewModel<int> SelectedAudioBitrate
-    {
-        get => _selectedAudioBitrate;
-        set
-        {
-            if (!IsEditable || ReferenceEquals(_selectedAudioBitrate, value))
-            {
-                return;
-            }
-
-            _selectedAudioBitrate = value;
-            RefreshAll();
-        }
-    }
-
-    // The bitrate only matters when the audio is re-encoded to AAC.
-    public bool IsAudioBitrateVisible => IsAudioVisible && _selectedAudio.Value == AudioChoice.Aac;
-
     // Shown when the audio is kept as it is but the export must re-encode it (slow sections or another volume).
     public string? AudioNotice =>
-        AudioActive && _selectedAudio.Value == AudioChoice.Original && (SlowCount > 0 || EffectiveVolume != DefaultVolume)
+        AudioActive && Export.SelectedAudio.Value == AudioChoice.Original && (SlowCount > 0 || EffectiveVolume != DefaultVolume)
             ? L["Edit_AudioReencoded"]
             : null;
 
@@ -850,10 +733,10 @@ public sealed class EditorViewModel : ObservableObject
             _slowAudio,
             crop,
             EffectiveVolume,
-            _selectedCodec.Value,
-            _encodeQuality,
-            _selectedAudio.Value,
-            _selectedAudioBitrate.Value,
+            Export.SelectedCodec.Value,
+            Export.EncodeQuality,
+            Export.SelectedAudio.Value,
+            Export.SelectedAudioBitrate.Value,
             false);
     }
 
@@ -934,7 +817,7 @@ public sealed class EditorViewModel : ObservableObject
     // Caller: the UI thread. True while an open with this generation may still replace the video.
     private bool IsCurrentOpen(int generation) => generation == _openGeneration && !_isExporting;
 
-    private bool AudioActive => _media?.AudioCodec is not null && _selectedAudio.Value != AudioChoice.None;
+    private bool AudioActive => _media?.AudioCodec is not null && Export.SelectedAudio.Value != AudioChoice.None;
 
     private int EffectiveVolume => AudioActive ? _volume : DefaultVolume;
 
@@ -980,18 +863,7 @@ public sealed class EditorViewModel : ObservableObject
     // Caller: the UI thread. The language changed: every option list shows its labels again.
     private void RelabelOptions()
     {
-        foreach (var option in new[] { _codecHevc, _codecH264, _codecAv1 })
-        {
-            option.RelabelAll();
-        }
-        foreach (var option in AudioOptions)
-        {
-            option.RelabelAll();
-        }
-        foreach (var option in AudioBitrateOptions)
-        {
-            option.RelabelAll();
-        }
+        Export.Relabel();
         foreach (var option in SlowAudioOptions)
         {
             option.RelabelAll();
@@ -1005,21 +877,29 @@ public sealed class EditorViewModel : ObservableObject
     /// <summary>Called when the AV1 probe changed: the codec choices are rebuilt, so AV1 shows up when it is available.</summary>
     public void RefreshCodecs()
     {
-        RefreshCodecOptions();
-        OnPropertyChanged(nameof(CodecOptions));
-        OnPropertyChanged(nameof(SelectedCodec));
-        OnPropertyChanged(nameof(CodecTip));
+        PushExportInputs();
         RaiseCommands();
     }
 
     // Caller: the UI thread. Rebuilds the derived lists, then tells the bindings and the commands.
     private void RefreshAll()
     {
-        RefreshCodecOptions();
+        PushExportInputs();
+        Export.Refresh();
         _slowItems = BuildSlowItems();
         TakeTimelineSnapshot();
         OnAllPropertiesChanged();
         RaiseCommands();
+    }
+
+    // Caller: the UI thread. A change of the export choices: the codec, the audio... are all read again, except the
+    // quality, which only changes its own value.
+    private void OnExportChanged(VideoExportChange change)
+    {
+        if (change != VideoExportChange.Quality)
+        {
+            RefreshAll();
+        }
     }
 
     // Caller: the UI thread. Remembers the trim and the slow sections the lists were built from.
@@ -1084,28 +964,13 @@ public sealed class EditorViewModel : ObservableObject
         _cancelCommand.RaiseCanExecuteChanged();
     }
 
-    // The codec choices as the queue rows offer them: H.264 is blocked by the export size and by HDR (never set here),
-    // AV1 is listed only while the service has it.
-    private void RefreshCodecOptions()
+    // The export choices read the size of the export (the crop), the AV1 probe and the audio track of the video. HDR is
+    // never set in the Edit tab, and the export is always a video.
+    private void PushExportInputs()
     {
         (int width, int height) = ExportSize();
-        string? block = CodecRules.H264Block(width, height, false, L);
-        _codecH264.Update(block is null, block, visible: true);
-        _codecHevc.Update(true, null, visible: true);
-        _codecAv1.Update(true, null, visible: true);
-
-        bool offered = _av1Available();
-        if (offered != _codecOptions.Contains(_codecAv1))
-        {
-            _codecOptions = offered
-                ? new List<OptionViewModel<CodecChoice>> { _codecHevc, _codecH264, _codecAv1 }
-                : new List<OptionViewModel<CodecChoice>> { _codecHevc, _codecH264 };
-        }
-
-        if (!_codecOptions.Contains(_selectedCodec) || !_selectedCodec.IsEnabled)
-        {
-            _selectedCodec = _codecHevc;
-        }
+        Export.SetAv1Offered(_av1Available());
+        Export.SetSource(isVideo: true, hasAudio: _media?.AudioCodec is not null, width, height, hdr: false);
     }
 
     // The export size: the crop when there is one, else the picture.
@@ -1117,9 +982,4 @@ public sealed class EditorViewModel : ObservableObject
     private static int SnapVolume(int value) =>
         Math.Clamp((int)Math.Round(value / 10.0, MidpointRounding.AwayFromZero) * 10, 0, MaxVolume);
 
-    private static int SnapQuality(int value) =>
-        Math.Clamp((int)Math.Round(value / 10.0, MidpointRounding.AwayFromZero) * 10, 10, 100);
-
-    private static string JoinTips<T>(IEnumerable<OptionViewModel<T>> options) =>
-        string.Join(TipSeparator, options.Where(option => option.IsVisible).Select(option => option.Tip));
 }

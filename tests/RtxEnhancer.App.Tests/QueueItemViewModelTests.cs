@@ -77,7 +77,7 @@ public sealed class QueueItemViewModelTests
         Assert.True(item.IsImage);
         Assert.False(item.IsVideo);
         Assert.All(item.FpsOptions, o => Assert.False(o.IsVisible));
-        Assert.All(item.CodecOptions, o => Assert.False(o.IsVisible));
+        Assert.All(item.Export.CodecOptions, o => Assert.False(o.IsVisible));
         Assert.All(item.FormatOptions, o => Assert.True(o.IsVisible));
         Assert.Contains("1920×1080", item.FileInfoText);
     }
@@ -108,7 +108,7 @@ public sealed class QueueItemViewModelTests
         Assert.True(item.IsVideo);
         Assert.All(item.FormatOptions, o => Assert.False(o.IsVisible));
         Assert.All(item.FpsOptions, o => Assert.True(o.IsVisible));
-        Assert.All(item.CodecOptions, o => Assert.True(o.IsVisible));
+        Assert.All(item.Export.CodecOptions, o => Assert.True(o.IsVisible));
         Assert.Equal(120, item.DurationSeconds, 6);
         Assert.Equal(0, item.CursorSeconds);
     }
@@ -828,14 +828,14 @@ public sealed class QueueItemViewModelTests
         var fake = Samples.NewFake();
         await using var queue = await Harness.ReadyAsync(fake);
         var item = await Harness.AddAsync(queue, Samples.Full);
-        item.SelectedCodec = Pick.Codec(item, CodecChoice.H264);
+        item.Export.SelectedCodec = Pick.Codec(item, CodecChoice.H264);
         Assert.True(Pick.Codec(item, CodecChoice.H264).IsEnabled);
 
         item.SelectedScale = Pick.ScaleFactor(item, 3);
 
         Assert.False(Pick.Codec(item, CodecChoice.H264).IsEnabled);
         Assert.NotNull(Pick.Codec(item, CodecChoice.H264).DisabledReason);
-        Assert.Equal(CodecChoice.Hevc, item.SelectedCodec.Value);
+        Assert.Equal(CodecChoice.Hevc, item.Export.SelectedCodec.Value);
     }
 
     [Fact]
@@ -1449,11 +1449,11 @@ public sealed class QueueItemViewModelTests
 
         var clip = await Harness.AddAsync(queue, Samples.Clip);
 
-        Assert.Equal(80, clip.EncodeQuality);
+        Assert.Equal(80, clip.Export.EncodeQuality);
         Assert.Equal(90, clip.ImageQuality);
         Assert.False(clip.Lossless);
-        Assert.Equal(AudioChoice.Original, clip.SelectedAudio.Value);
-        Assert.Equal(192, clip.SelectedAudioBitrate.Value);
+        Assert.Equal(AudioChoice.Original, clip.Export.SelectedAudio.Value);
+        Assert.Equal(192, clip.Export.SelectedAudioBitrate.Value);
     }
 
     [Fact]
@@ -1464,14 +1464,14 @@ public sealed class QueueItemViewModelTests
         var clip = await Harness.AddAsync(queue, Samples.Clip);
         var photo = await Harness.AddAsync(queue, Samples.Photo);
 
-        clip.EncodeQuality = 84;
-        Assert.Equal(80, clip.EncodeQuality);
-        clip.EncodeQuality = 85;
-        Assert.Equal(90, clip.EncodeQuality);
-        clip.EncodeQuality = 3;
-        Assert.Equal(10, clip.EncodeQuality);
-        clip.EncodeQuality = 140;
-        Assert.Equal(100, clip.EncodeQuality);
+        clip.Export.EncodeQuality = 84;
+        Assert.Equal(80, clip.Export.EncodeQuality);
+        clip.Export.EncodeQuality = 85;
+        Assert.Equal(90, clip.Export.EncodeQuality);
+        clip.Export.EncodeQuality = 3;
+        Assert.Equal(10, clip.Export.EncodeQuality);
+        clip.Export.EncodeQuality = 140;
+        Assert.Equal(100, clip.Export.EncodeQuality);
 
         photo.ImageQuality = 84;
         Assert.Equal(80, photo.ImageQuality);
@@ -1539,10 +1539,10 @@ public sealed class QueueItemViewModelTests
         var silent = await Harness.AddAsync(queue, silentPath);
         var photo = await Harness.AddAsync(queue, Samples.Photo);
 
-        Assert.True(clip.IsAudioVisible);
-        Assert.False(silent.IsAudioVisible);
-        Assert.False(photo.IsAudioVisible);
-        Assert.Equal(3, clip.AudioOptions.Count);
+        Assert.True(clip.Export.IsAudioVisible);
+        Assert.False(silent.Export.IsAudioVisible);
+        Assert.False(photo.Export.IsAudioVisible);
+        Assert.Equal(3, clip.Export.AudioOptions.Count);
     }
 
     [Fact]
@@ -1551,13 +1551,13 @@ public sealed class QueueItemViewModelTests
         var fake = Samples.NewFake();
         await using var queue = await Harness.ReadyAsync(fake);
         var clip = await Harness.AddAsync(queue, Samples.Clip);
-        Assert.False(clip.IsAudioBitrateVisible);
+        Assert.False(clip.Export.IsAudioBitrateVisible);
 
-        clip.SelectedAudio = clip.AudioOptions.Single(o => o.Value == AudioChoice.Aac);
-        Assert.True(clip.IsAudioBitrateVisible);
+        clip.Export.SelectedAudio = clip.Export.AudioOptions.Single(o => o.Value == AudioChoice.Aac);
+        Assert.True(clip.Export.IsAudioBitrateVisible);
 
-        clip.SelectedAudio = clip.AudioOptions.Single(o => o.Value == AudioChoice.None);
-        Assert.False(clip.IsAudioBitrateVisible);
+        clip.Export.SelectedAudio = clip.Export.AudioOptions.Single(o => o.Value == AudioChoice.None);
+        Assert.False(clip.Export.IsAudioBitrateVisible);
     }
 
     [Fact]
@@ -1573,9 +1573,9 @@ public sealed class QueueItemViewModelTests
         photo.SelectedFormat = Pick.Format(photo, ImageFormatChoice.WebP);
         photo.Lossless = true;
         photo.ImageQuality = 50;
-        photo.EncodeQuality = 50;
-        photo.SelectedAudio = photo.AudioOptions.Single(o => o.Value == AudioChoice.None);
-        photo.SelectedAudioBitrate = photo.AudioBitrateOptions.Single(o => o.Value == 128);
+        photo.Export.EncodeQuality = 50;
+        photo.Export.SelectedAudio = photo.Export.AudioOptions.Single(o => o.Value == AudioChoice.None);
+        photo.Export.SelectedAudioBitrate = photo.Export.AudioBitrateOptions.Single(o => o.Value == 128);
 
         Assert.NotNull(photo.Preview);
         Assert.Single(fake.PreviewCalls);
@@ -1661,20 +1661,20 @@ public sealed class QueueItemViewModelTests
         var fake = Samples.NewFake();
         await using var queue = await Harness.ReadyAsync(fake);
         var clip = await Harness.AddAsync(queue, Samples.Clip);
-        clip.SelectedCodec = Pick.Codec(clip, CodecChoice.H264);
-        Assert.Equal(CodecChoice.H264, clip.SelectedCodec.Value);
+        clip.Export.SelectedCodec = Pick.Codec(clip, CodecChoice.H264);
+        Assert.Equal(CodecChoice.H264, clip.Export.SelectedCodec.Value);
 
         clip.Hdr = true;
 
         OptionViewModel<CodecChoice> h264 = Pick.Codec(clip, CodecChoice.H264);
         Assert.False(h264.IsEnabled);
         Assert.Equal("HDR necesita 10 bits: H.264 no los admite. Use HEVC o AV1.", h264.DisabledReason);
-        Assert.Equal(CodecChoice.Hevc, clip.SelectedCodec.Value);
+        Assert.Equal(CodecChoice.Hevc, clip.Export.SelectedCodec.Value);
 
         // Without HDR the choice is offered again, but the row stays on HEVC.
         clip.Hdr = false;
         Assert.True(h264.IsEnabled);
-        Assert.Equal(CodecChoice.Hevc, clip.SelectedCodec.Value);
+        Assert.Equal(CodecChoice.Hevc, clip.Export.SelectedCodec.Value);
     }
 
     [Fact]

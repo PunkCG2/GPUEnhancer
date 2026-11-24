@@ -118,7 +118,7 @@ internal static class Pick
         item.FpsOptions.Single(o => o.Value == fps);
 
     public static OptionViewModel<CodecChoice> Codec(QueueItemViewModel item, CodecChoice codec) =>
-        item.CodecOptions.Single(o => o.Value == codec);
+        item.Export.CodecOptions.Single(o => o.Value == codec);
 
     public static OptionViewModel<ImageFormatChoice> Format(QueueItemViewModel item, ImageFormatChoice format) =>
         item.FormatOptions.Single(o => o.Value == format);
