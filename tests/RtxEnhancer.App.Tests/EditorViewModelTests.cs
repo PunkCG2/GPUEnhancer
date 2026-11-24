@@ -1,3 +1,4 @@
+using System.ComponentModel;
 using RtxEnhancer.App.Logic;
 using RtxEnhancer.App.Services;
 using RtxEnhancer.App.ViewModels;
@@ -893,6 +894,132 @@ public sealed class EditorViewModelTests
         {
             Directory.Delete(folder, recursive: true);
         }
+    }
+
+    // Opening another video drops the picture of the previous one and deletes its frame file.
+    [Fact]
+    public async Task Open_another_video_deletes_the_previous_frame_png()
+    {
+        string folder = Path.Combine(Path.GetTempPath(), "RtxEnhancerTests", Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(folder);
+        int calls = 0;
+        try
+        {
+            var h = Create(frameAt: (_, _, _) =>
+            {
+                string file = Path.Combine(folder, $"frame{Interlocked.Increment(ref calls)}.png");
+                File.WriteAllBytes(file, [0x89, 0x50, 0x4E, 0x47]);
+                return Task.FromResult(file);
+            });
+            await h.Editor.OpenAsync([Samples.Clip]);
+            await Wait.UntilAsync(() => h.Editor.FramePath is not null, "el primer fotograma");
+            string first = h.Editor.FramePath!;
+
+            await h.Editor.OpenAsync([Samples.Short]);
+
+            Assert.False(File.Exists(first));
+        }
+        finally
+        {
+            Directory.Delete(folder, recursive: true);
+        }
+    }
+
+    // ---------- Targeted notifications of the one-click setters ----------
+
+    private static List<string?> TrackNames(INotifyPropertyChanged source)
+    {
+        var names = new List<string?>();
+        source.PropertyChanged += (_, e) => names.Add(e.PropertyName);
+        return names;
+    }
+
+    // An empty name makes every binding read again, the picture included.
+    private static void AssertNoEmptyName(List<string?> names) =>
+        Assert.DoesNotContain(names, name => string.IsNullOrEmpty(name));
+
+    [Fact]
+    public async Task Crop_preset_raises_its_dependents_and_no_empty_name()
+    {
+        var h = Create();
+        await h.Editor.OpenAsync([Samples.Clip]);
+        var slowBefore = h.Editor.SlowItems;
+        var changed = TrackNames(h.Editor);
+
+        h.Editor.CropPreset = CropPreset.R16x9;
+
+        AssertNoEmptyName(changed);
+        Assert.Contains(nameof(EditorViewModel.CropPreset), changed);
+        Assert.Contains(nameof(EditorViewModel.CropRect), changed);
+        Assert.Contains(nameof(EditorViewModel.HasChanges), changed);
+        Assert.DoesNotContain(nameof(EditorViewModel.FramePath), changed);
+        Assert.Same(slowBefore, h.Editor.SlowItems);
+    }
+
+    [Fact]
+    public async Task Volume_raises_its_dependents_and_no_empty_name()
+    {
+        var h = Create();
+        await h.Editor.OpenAsync([Samples.Clip]);
+        var slowBefore = h.Editor.SlowItems;
+        var changed = TrackNames(h.Editor);
+
+        h.Editor.Volume = 150;
+
+        AssertNoEmptyName(changed);
+        Assert.Contains(nameof(EditorViewModel.Volume), changed);
+        Assert.Contains(nameof(EditorViewModel.VolumeText), changed);
+        Assert.Contains(nameof(EditorViewModel.HasChanges), changed);
+        Assert.Contains(nameof(EditorViewModel.AudioNotice), changed);
+        Assert.DoesNotContain(nameof(EditorViewModel.FramePath), changed);
+        Assert.Same(slowBefore, h.Editor.SlowItems);
+    }
+
+    [Fact]
+    public async Task Slow_audio_raises_its_own_name_and_no_empty_name()
+    {
+        var h = Create();
+        await h.Editor.OpenAsync([Samples.Clip]);
+        var slowBefore = h.Editor.SlowItems;
+        var changed = TrackNames(h.Editor);
+
+        h.Editor.SlowAudio = SlowAudioChoice.Stretch;
+
+        AssertNoEmptyName(changed);
+        Assert.Contains(nameof(EditorViewModel.SlowAudio), changed);
+        Assert.DoesNotContain(nameof(EditorViewModel.FramePath), changed);
+        Assert.Same(slowBefore, h.Editor.SlowItems);
+    }
+
+    [Fact]
+    public async Task Codec_change_raises_no_empty_name()
+    {
+        var h = Create();
+        await h.Editor.OpenAsync([Samples.Clip]);
+        var slowBefore = h.Editor.SlowItems;
+        var changed = TrackNames(h.Editor);
+
+        h.Editor.Export.SelectedCodec = h.Editor.Export.CodecOptions.Single(o => o.Value == CodecChoice.H264);
+
+        AssertNoEmptyName(changed);
+        Assert.DoesNotContain(nameof(EditorViewModel.FramePath), changed);
+        Assert.Same(slowBefore, h.Editor.SlowItems);
+    }
+
+    [Fact]
+    public async Task Audio_change_raises_the_audio_notice_and_no_empty_name()
+    {
+        var h = Create();
+        await h.Editor.OpenAsync([Samples.Clip]);
+        h.Editor.Volume = 150;
+        Assert.NotNull(h.Editor.AudioNotice);
+        var changed = TrackNames(h.Editor);
+
+        h.Editor.Export.SelectedAudio = h.Editor.Export.AudioOptions.Single(o => o.Value == AudioChoice.Aac);
+
+        AssertNoEmptyName(changed);
+        Assert.Contains(nameof(EditorViewModel.AudioNotice), changed);
+        Assert.Null(h.Editor.AudioNotice);
     }
 
     private static int Count(List<CancellationToken> tokens)
