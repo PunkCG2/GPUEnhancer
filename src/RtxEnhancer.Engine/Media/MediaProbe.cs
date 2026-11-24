@@ -18,7 +18,7 @@ public static class MediaProbe
     /// still picture gets its count and its rotation in one call.
     internal enum ProbeMode { Plain, CountPackets, CountPacketsAndFrames }
 
-    /// Detect and the properties of the file. A normal video costs one ffprobe call, without counting packets;
+    /// The kind of the file and its properties. A normal video costs one ffprobe call, without counting packets;
     /// a normal picture two (the second one reads its rotation). Counting packets reads the whole file, so it is
     /// only done when the headers do not decide what the file is.
     public static MediaDescription Inspect(string path, CancellationToken cancel = default)
@@ -27,14 +27,6 @@ public static class MediaProbe
         string fullPath = RequireFile(path);
         return InspectWith(fullPath, mode => RunFfprobe(fullPath, mode, cancel),
             () => ImageIo.ProbeRotationJson(fullPath, cancel));
-    }
-
-    /// Image or video, from the same decision as Inspect, without the rotation or the video properties.
-    public static MediaKind Detect(string path, CancellationToken cancel = default)
-    {
-        ArgumentException.ThrowIfNullOrWhiteSpace(path);
-        string fullPath = RequireFile(path);
-        return Decide(fullPath, mode => RunFfprobe(fullPath, mode, cancel)).Kind;
     }
 
     /// The ffprobe arguments for one mode. Only the counting modes have -count_packets; only the last has frames.

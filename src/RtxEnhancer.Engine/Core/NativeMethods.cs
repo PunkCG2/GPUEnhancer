@@ -18,10 +18,7 @@ internal static unsafe partial class NativeMethods
     [LibraryImport(LibraryName)]
     public static partial nint rtxenh_last_error_message();
 
-    [LibraryImport(LibraryName, StringMarshalling = StringMarshalling.Utf16)]
-    public static partial int rtxenh_session_create(string? nvidiaDllDir, out nint outSession);
-
-    // Added in the same ABI version: flags == 0 behaves exactly like rtxenh_session_create.
+    // The only session entry point the engine calls. flags == 0 is the default session (VSR and FRUC).
     [LibraryImport(LibraryName, StringMarshalling = StringMarshalling.Utf16)]
     public static partial int rtxenh_session_create_ex(string? nvidiaDllDir, uint flags, out nint outSession);
 

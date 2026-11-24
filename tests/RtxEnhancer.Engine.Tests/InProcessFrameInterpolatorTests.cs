@@ -105,7 +105,7 @@ public sealed class InProcessFrameInterpolatorTests
         var interp = Create(core);
         interp.Dispose();
 
-        using IVsr vsr = core.CreateVsr(4, 4, 8, 8, 1);
+        using IVsr vsr = core.CreateVsr(4, 4, 8, 8, 1, PixelFormat.Rgba8, Bt709);
         Assert.NotNull(vsr);
     }
 

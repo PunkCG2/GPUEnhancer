@@ -17,25 +17,25 @@ public sealed class MediaProbeTests : IDisposable
     [Fact]
     public void Png_is_image()
     {
-        Assert.Equal(MediaKind.Image, MediaProbe.Detect(_images.OpaquePng));
+        Assert.Equal(MediaKind.Image, MediaProbe.Inspect(_images.OpaquePng).Kind);
     }
 
     [Fact]
     public void Jpg_is_image()
     {
-        Assert.Equal(MediaKind.Image, MediaProbe.Detect(_images.PhotoJpg));
+        Assert.Equal(MediaKind.Image, MediaProbe.Inspect(_images.PhotoJpg).Kind);
     }
 
     [Fact]
     public void WebP_is_image()
     {
-        Assert.Equal(MediaKind.Image, MediaProbe.Detect(_images.PicWebp));
+        Assert.Equal(MediaKind.Image, MediaProbe.Inspect(_images.PicWebp).Kind);
     }
 
     [Fact]
     public void Unicode_path_image_is_image()
     {
-        Assert.Equal(MediaKind.Image, MediaProbe.Detect(_images.UnicodePng));
+        Assert.Equal(MediaKind.Image, MediaProbe.Inspect(_images.UnicodePng).Kind);
     }
 
     [Theory]
@@ -53,7 +53,7 @@ public sealed class MediaProbeTests : IDisposable
             _ => _videos.ClipFlv,
         };
 
-        Assert.Equal(MediaKind.Video, MediaProbe.Detect(path));
+        Assert.Equal(MediaKind.Video, MediaProbe.Inspect(path).Kind);
     }
 
     [Fact]
@@ -92,7 +92,7 @@ public sealed class MediaProbeTests : IDisposable
     [Fact]
     public void Unicode_path_video_is_video()
     {
-        Assert.Equal(MediaKind.Video, MediaProbe.Detect(_videos.Unicode));
+        Assert.Equal(MediaKind.Video, MediaProbe.Inspect(_videos.Unicode).Kind);
     }
 
     [Fact]
@@ -101,7 +101,7 @@ public sealed class MediaProbeTests : IDisposable
         string disguised = Path.Combine(_images.Dir, "imagen_disfrazada.mp4");
         File.Copy(_images.OpaquePng, disguised);
 
-        Assert.Equal(MediaKind.Image, MediaProbe.Detect(disguised));
+        Assert.Equal(MediaKind.Image, MediaProbe.Inspect(disguised).Kind);
     }
 
     [Fact]
@@ -110,7 +110,7 @@ public sealed class MediaProbeTests : IDisposable
         string disguised = Path.Combine(_videos.Dir, "video_disfrazado.png");
         File.Copy(_videos.Basic, disguised);
 
-        Assert.Equal(MediaKind.Video, MediaProbe.Detect(disguised));
+        Assert.Equal(MediaKind.Video, MediaProbe.Inspect(disguised).Kind);
     }
 
     [Fact]
@@ -119,13 +119,13 @@ public sealed class MediaProbeTests : IDisposable
         string animated = Path.Combine(_videos.Dir, "animado.webp");
         MakeAnimatedWebp(animated);
 
-        Assert.Throws<EngineException>(() => MediaProbe.Detect(animated));
+        Assert.Throws<EngineException>(() => MediaProbe.Inspect(animated).Kind);
     }
 
     [Fact]
     public void Text_file_is_refused_in_spanish()
     {
-        var ex = Assert.Throws<EngineException>(() => MediaProbe.Detect(_videos.NotVideoText));
+        var ex = Assert.Throws<EngineException>(() => MediaProbe.Inspect(_videos.NotVideoText).Kind);
 
         Assert.Contains("El archivo no es una imagen ni un video admitido", ex.Message);
     }
@@ -133,7 +133,7 @@ public sealed class MediaProbeTests : IDisposable
     [Fact]
     public void Missing_file_throws()
     {
-        Assert.Throws<EngineException>(() => MediaProbe.Detect(Path.Combine(_images.Dir, "no_existe.png")));
+        Assert.Throws<EngineException>(() => MediaProbe.Inspect(Path.Combine(_images.Dir, "no_existe.png")).Kind);
     }
 
     // Two-second animated WebP made with ffmpeg: more than one frame, so it is not a still image.

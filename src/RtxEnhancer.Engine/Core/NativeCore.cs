@@ -46,9 +46,8 @@ public sealed class NativeCore : ICore
         if (abi != ExpectedAbiVersion)
             throw new EngineException(EngineText.Format("Err_NativeAbiMismatch", abi, ExpectedAbiVersion));
 
-        NativeErrors.ThrowIfFailed(enableVsr
-            ? NativeMethods.rtxenh_session_create(nvidiaDllDir, out _session)
-            : NativeMethods.rtxenh_session_create_ex(nvidiaDllDir, RtxenhSessionFlags.NoVsr, out _session));
+        NativeErrors.ThrowIfFailed(NativeMethods.rtxenh_session_create_ex(nvidiaDllDir,
+            enableVsr ? 0u : RtxenhSessionFlags.NoVsr, out _session));
 
         try
         {
@@ -61,10 +60,6 @@ public sealed class NativeCore : ICore
             throw;
         }
     }
-
-    public IVsr CreateVsr(int inWidth, int inHeight, int outWidth, int outHeight, int quality)
-        => CreateVsr(inWidth, inHeight, outWidth, outHeight, quality, PixelFormat.Rgba8,
-            new ColorSpace(ColorMatrix.Bt709, FullRange: false));
 
     public IVsr CreateVsr(int inWidth, int inHeight, int outWidth, int outHeight, int quality,
         PixelFormat format, ColorSpace colorSpace)

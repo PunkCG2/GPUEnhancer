@@ -136,18 +136,18 @@ public sealed class MediaProbeCallsTests : IDisposable
             m => { modes.Add(m); return MediaProbe.RunFfprobe(path, m, default); },
             () => ""));
         Assert.Equal(new[] { MediaProbe.ProbeMode.Plain, MediaProbe.ProbeMode.CountPacketsAndFrames }, modes);
-        Assert.Throws<EngineException>(() => MediaProbe.Detect(path));
+        Assert.Throws<EngineException>(() => MediaProbe.Inspect(path).Kind);
     }
 
     [Fact]
-    public void Detect_agrees_with_inspect_for_every_clip()
+    public void Kind_of_every_clip()
     {
-        Assert.Equal(MediaKind.Image, MediaProbe.Detect(PngPicture()));
-        Assert.Equal(MediaKind.Image, MediaProbe.Detect(JpgPicture()));
-        Assert.Equal(MediaKind.Image, MediaProbe.Detect(PngInMkv()));
-        Assert.Equal(MediaKind.Video, MediaProbe.Detect(MkvClip()));
-        Assert.Equal(MediaKind.Video, MediaProbe.Detect(Mp4Clip()));
-        Assert.Equal(MediaKind.Video, MediaProbe.Detect(AviMjpegClip()));
+        Assert.Equal(MediaKind.Image, MediaProbe.Inspect(PngPicture()).Kind);
+        Assert.Equal(MediaKind.Image, MediaProbe.Inspect(JpgPicture()).Kind);
+        Assert.Equal(MediaKind.Image, MediaProbe.Inspect(PngInMkv()).Kind);
+        Assert.Equal(MediaKind.Video, MediaProbe.Inspect(MkvClip()).Kind);
+        Assert.Equal(MediaKind.Video, MediaProbe.Inspect(Mp4Clip()).Kind);
+        Assert.Equal(MediaKind.Video, MediaProbe.Inspect(AviMjpegClip()).Kind);
     }
 
     // ---- Helpers ----

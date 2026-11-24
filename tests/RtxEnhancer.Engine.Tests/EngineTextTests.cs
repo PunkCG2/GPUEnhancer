@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Text.RegularExpressions;
 using RtxEnhancer.Engine;
 using Xunit;
@@ -88,6 +89,18 @@ public sealed class EngineTextTests
         Assert.Equal("1.5", EngineText.DecimalFor(EngineLanguage.Es, 1.5, "0.###"));
         Assert.Equal("1.5", EngineText.DecimalFor(EngineLanguage.En, 1.5, "0.###"));
         Assert.Equal("1,5", EngineText.DecimalFor(EngineLanguage.PtBr, 1.5, "0.###"));
+    }
+
+    [Fact]
+    public void Format_culture_is_one_read_only_instance_per_language()
+    {
+        // A culture from GetCultureInfo is cached and read-only; a new CultureInfo per message is neither.
+        foreach (EngineLanguage language in AllLanguages)
+        {
+            CultureInfo first = EngineText.CultureOf(language);
+            Assert.True(first.IsReadOnly, language.ToString());
+            Assert.Same(first, EngineText.CultureOf(language));
+        }
     }
 
     [Fact]
@@ -258,7 +271,7 @@ public sealed class EngineTextTests
                 () => new ImageProcessor(new FakeCore()).Process(new ImageJob(input, otherOutput, new ScaleRequest.Factor(2), 9)),
                 "La calidad debe estar entre 1 y 4.", "4"),
             new Case("Not_media",
-                () => MediaProbe.Detect(text),
+                () => MediaProbe.Inspect(text),
                 $"El archivo no es una imagen ni un video admitido: {text}", text),
             new Case("Already_at_target_fps",
                 () => FrameSchedule.Create(120, 1, 60),
