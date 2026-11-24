@@ -38,6 +38,21 @@ rtxenh_status blt(ID3D11VideoContext1* vctx, ID3D11VideoProcessor* proc,
 void set_colour(ID3D11VideoContext1* vctx, ID3D11VideoProcessor* proc,
                 DXGI_COLOR_SPACE_TYPE stream_space, DXGI_COLOR_SPACE_TYPE output_space);
 
+// Frame checks shared by rtxenh_vsr_process and rtxenh_fruc_process: format (RGBA8 or NV12), sizes, data pointer
+// and stride. `which` names the frame in messages ("entrada" or "salida"). Memory type is checked by the caller.
+rtxenh_status check_frame(const rtxenh_frame& f, uint32_t width, uint32_t height, const char* which);
+
+// Checks the matrix (BT.709 or BT.601) and the range (0 or 1) of a set_colorspace call. The caller stores them.
+rtxenh_status check_colour_space(int32_t matrix, int32_t full_range);
+
+// Status and message for a failed CreateTexture2D. `what` names the texture in the message.
+rtxenh_status texture_failure(HRESULT hr, const char* what);
+
+// Uploads an NV12 frame of w x h pixels, Y rows then UV rows (stride from `data`), through the staging texture
+// into `target`. The staging texture must be D3D11_USAGE_STAGING with CPU write access.
+rtxenh_status upload_nv12(ID3D11DeviceContext* ctx, ID3D11Texture2D* staging, ID3D11Texture2D* target,
+                          const uint8_t* data, uint32_t stride, uint32_t w, uint32_t h);
+
 // NV12 <-> RGBA8 conversion at fixed sizes, with two video processors:
 //   NV12 -> RGBA at the input size, writing into the caller's RGBA input texture;
 //   RGBA -> NV12 at the output size, reading the caller's RGBA output texture.

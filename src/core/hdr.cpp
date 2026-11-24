@@ -19,6 +19,7 @@
 #include <memory>
 
 using rtxenh_core::blt;
+using rtxenh_core::check_colour_space;
 using rtxenh_core::clear_error;
 using rtxenh_core::format_supported;
 using rtxenh_core::guarded;
@@ -27,6 +28,8 @@ using rtxenh_core::MultithreadLock;
 using rtxenh_core::NV12Colour;
 using rtxenh_core::set_colour;
 using rtxenh_core::set_error;
+using rtxenh_core::texture_failure;
+using rtxenh_core::upload_nv12;
 using rtxenh_core::ycbcr_space;
 
 struct rtxenh_hdr {
@@ -127,17 +130,6 @@ void release_hdr(rtxenh_hdr* h) noexcept
     drop(h->tex_nv12);
     drop(h->stage_in);
     delete h;
-}
-
-rtxenh_status texture_failure(HRESULT hr, const char* what)
-{
-    if (hr == E_OUTOFMEMORY) {
-        set_error(RTXENH_ERR_OUT_OF_MEMORY, "Memoria insuficiente al crear la textura de %s.", what);
-        return RTXENH_ERR_OUT_OF_MEMORY;
-    }
-    set_error(RTXENH_ERR_DEVICE, "No se pudo crear la textura de %s (HRESULT 0x%08lX).",
-              what, static_cast<unsigned long>(hr));
-    return RTXENH_ERR_DEVICE;
 }
 
 rtxenh_status device_failure(HRESULT hr, const char* what)
@@ -427,14 +419,8 @@ RTXENH_API rtxenh_status rtxenh_hdr_set_colorspace(rtxenh_hdr* hdr, int32_t matr
             set_error(RTXENH_ERR_INVALID_ARG, "Argumento nulo en rtxenh_hdr_set_colorspace.");
             return RTXENH_ERR_INVALID_ARG;
         }
-        if (matrix != RTXENH_MATRIX_BT709 && matrix != RTXENH_MATRIX_BT601) {
-            set_error(RTXENH_ERR_INVALID_ARG, "Matriz de color no válida (%d): use BT.709 o BT.601.", static_cast<int>(matrix));
-            return RTXENH_ERR_INVALID_ARG;
-        }
-        if (full_range != 0 && full_range != 1) {
-            set_error(RTXENH_ERR_INVALID_ARG, "El rango de color debe ser 0 (limitado) o 1 (completo), no %d.",
-                      static_cast<int>(full_range));
-            return RTXENH_ERR_INVALID_ARG;
+        if (const rtxenh_status st = check_colour_space(matrix, full_range); st != RTXENH_OK) {
+            return st;
         }
         hdr->matrix = matrix;
         hdr->full_range = full_range == 1;
@@ -499,27 +485,9 @@ RTXENH_API rtxenh_status rtxenh_hdr_process(rtxenh_hdr* hdr, const rtxenh_frame*
         MultithreadLock lock(s->multithread);
 
         // 1. Upload the NV12 frame: Y rows, then the UV rows starting at RowPitch * height.
-        D3D11_MAPPED_SUBRESOURCE m = {};
-        HRESULT hr = ctx->Map(hdr->stage_in, 0, D3D11_MAP_WRITE, 0, &m);
-        if (FAILED(hr)) {
-            set_error(RTXENH_ERR_DEVICE, "No se pudo preparar la subida NV12 a la GPU (HRESULT 0x%08lX).",
-                      static_cast<unsigned long>(hr));
-            return RTXENH_ERR_DEVICE;
-        }
-        {
-            const uint8_t* src = static_cast<const uint8_t*>(in_frame->data);
-            uint8_t* dst = static_cast<uint8_t*>(m.pData);
-            for (uint32_t y = 0; y < h; ++y) {
-                std::memcpy(dst + size_t(y) * m.RowPitch, src + size_t(y) * in_frame->stride, w);
-            }
-            const uint8_t* src_uv = src + size_t(in_frame->stride) * h;
-            uint8_t* dst_uv = dst + size_t(m.RowPitch) * h;
-            for (uint32_t y = 0; y < h / 2; ++y) {
-                std::memcpy(dst_uv + size_t(y) * m.RowPitch, src_uv + size_t(y) * in_frame->stride, w);
-            }
-        }
-        ctx->Unmap(hdr->stage_in, 0);
-        ctx->CopyResource(hdr->tex_nv12, hdr->stage_in);
+        st = upload_nv12(ctx, hdr->stage_in, hdr->tex_nv12, static_cast<const uint8_t*>(in_frame->data),
+                         in_frame->stride, w, h);
+        if (st != RTXENH_OK) return st;
 
         // 2. NV12 -> RGBA8, SDR.
         NV12Colour colour;
@@ -556,7 +524,8 @@ RTXENH_API rtxenh_status rtxenh_hdr_process(rtxenh_hdr* hdr, const rtxenh_frame*
 
         // 5. Read the P010 frame back. Map blocks until the GPU has finished the copy.
         ctx->CopyResource(hdr->stage_out, hdr->tex_p010);
-        hr = ctx->Map(hdr->stage_out, 0, D3D11_MAP_READ, 0, &m);
+        D3D11_MAPPED_SUBRESOURCE m = {};
+        const HRESULT hr = ctx->Map(hdr->stage_out, 0, D3D11_MAP_READ, 0, &m);
         if (FAILED(hr)) {
             set_error(RTXENH_ERR_DEVICE, "No se pudo leer la imagen HDR de la GPU (HRESULT 0x%08lX).",
                       static_cast<unsigned long>(hr));

@@ -10,12 +10,15 @@
 #include <cstring>
 #include <memory>
 
+using rtxenh_core::check_colour_space;
+using rtxenh_core::check_frame;
 using rtxenh_core::clear_error;
 using rtxenh_core::ColorConverter;
 using rtxenh_core::guarded;
 using rtxenh_core::MultithreadLock;
 using rtxenh_core::NV12Colour;
 using rtxenh_core::set_error;
+using rtxenh_core::texture_failure;
 
 struct rtxenh_vsr {
     rtxenh_session* session = nullptr;
@@ -56,56 +59,6 @@ void release_vsr(rtxenh_vsr* v) noexcept
         v->tex_in = nullptr;
     }
     delete v;
-}
-
-rtxenh_status texture_failure(HRESULT hr, const char* what)
-{
-    if (hr == E_OUTOFMEMORY) {
-        set_error(RTXENH_ERR_OUT_OF_MEMORY, "Memoria insuficiente al crear la textura de %s.", what);
-        return RTXENH_ERR_OUT_OF_MEMORY;
-    }
-    set_error(RTXENH_ERR_DEVICE, "No se pudo crear la textura de %s (HRESULT 0x%08lX).",
-              what, static_cast<unsigned long>(hr));
-    return RTXENH_ERR_DEVICE;
-}
-
-// Frame checks shared by process: sizes, format and stride. Memory type is checked by the caller.
-rtxenh_status check_frame(const rtxenh_frame& f, uint32_t width, uint32_t height, const char* which)
-{
-    if (f.format != RTXENH_FMT_RGBA8 && f.format != RTXENH_FMT_NV12) {
-        set_error(RTXENH_ERR_INVALID_ARG, "Formato de %s no soportado: solo RGBA8 y NV12.", which);
-        return RTXENH_ERR_INVALID_ARG;
-    }
-    if (f.width != width || f.height != height) {
-        set_error(RTXENH_ERR_INVALID_ARG,
-                  "Las dimensiones de %s (%ux%u) no coinciden con las de creación (%ux%u).",
-                  which, static_cast<unsigned>(f.width), static_cast<unsigned>(f.height),
-                  static_cast<unsigned>(width), static_cast<unsigned>(height));
-        return RTXENH_ERR_INVALID_ARG;
-    }
-    if (f.data == nullptr) {
-        set_error(RTXENH_ERR_INVALID_ARG, "El puntero de datos de %s es nulo.", which);
-        return RTXENH_ERR_INVALID_ARG;
-    }
-    if (f.format == RTXENH_FMT_NV12) {
-        if (f.width % 2u != 0 || f.height % 2u != 0) {
-            set_error(RTXENH_ERR_INVALID_ARG, "NV12 requiere ancho y alto pares; %s es de %ux%u.",
-                      which, static_cast<unsigned>(f.width), static_cast<unsigned>(f.height));
-            return RTXENH_ERR_INVALID_ARG;
-        }
-        if (f.stride < f.width) {
-            set_error(RTXENH_ERR_INVALID_ARG, "El stride NV12 de %s (%u) es menor que el ancho.",
-                      which, static_cast<unsigned>(f.stride));
-            return RTXENH_ERR_INVALID_ARG;
-        }
-        return RTXENH_OK;
-    }
-    if (static_cast<uint64_t>(f.stride) < static_cast<uint64_t>(f.width) * 4u) {
-        set_error(RTXENH_ERR_INVALID_ARG, "El stride de %s (%u) es menor que width * 4.",
-                  which, static_cast<unsigned>(f.stride));
-        return RTXENH_ERR_INVALID_ARG;
-    }
-    return RTXENH_OK;
 }
 
 // Creates the NV12 converter of `v` on first use.
@@ -197,11 +150,8 @@ RTXENH_API rtxenh_status rtxenh_vsr_create(rtxenh_session* session,
         v->out_height = out_height;
         v->quality = quality;
 
+        // NGX_D3D11_CREATE_VSR_EXT ignores its create parameters (nvsdk_ngx_helpers_vsr.h); sizes go to the textures.
         NVSDK_NGX_Feature_Create_Params create_params = {};
-        create_params.InWidth = in_width;
-        create_params.InHeight = in_height;
-        create_params.InTargetWidth = out_width;
-        create_params.InTargetHeight = out_height;
 
         NVSDK_NGX_Result ngx = NVSDK_NGX_Result_Fail;
         {
@@ -372,14 +322,8 @@ RTXENH_API rtxenh_status rtxenh_vsr_set_colorspace(rtxenh_vsr* vsr, int32_t matr
             set_error(RTXENH_ERR_INVALID_ARG, "Argumento nulo en rtxenh_vsr_set_colorspace.");
             return RTXENH_ERR_INVALID_ARG;
         }
-        if (matrix != RTXENH_MATRIX_BT709 && matrix != RTXENH_MATRIX_BT601) {
-            set_error(RTXENH_ERR_INVALID_ARG, "Matriz de color no válida (%d): use BT.709 o BT.601.", static_cast<int>(matrix));
-            return RTXENH_ERR_INVALID_ARG;
-        }
-        if (full_range != 0 && full_range != 1) {
-            set_error(RTXENH_ERR_INVALID_ARG, "El rango de color debe ser 0 (limitado) o 1 (completo), no %d.",
-                      static_cast<int>(full_range));
-            return RTXENH_ERR_INVALID_ARG;
+        if (const rtxenh_status st = check_colour_space(matrix, full_range); st != RTXENH_OK) {
+            return st;
         }
         vsr->matrix = matrix;
         vsr->full_range = full_range == 1;

@@ -10,7 +10,7 @@ using rtxenh_core::set_error;
 
 namespace rtxenh_core {
 
-// The helpers below are shared with hdr.cpp (declared in convert.h).
+// The helpers below are shared by vsr.cpp, fruc.cpp and hdr.cpp (declared in convert.h).
 
 // YCbCr colour space of an NV12 buffer for the given matrix and range.
 DXGI_COLOR_SPACE_TYPE ycbcr_space(NV12Colour c)
@@ -82,6 +82,95 @@ void set_colour(ID3D11VideoContext1* vctx, ID3D11VideoProcessor* proc,
 {
     vctx->VideoProcessorSetStreamColorSpace1(proc, 0, stream_space);
     vctx->VideoProcessorSetOutputColorSpace1(proc, output_space);
+}
+
+// Frame checks, same rules for every frame that goes through a conversion or a processing call.
+rtxenh_status check_frame(const rtxenh_frame& f, uint32_t width, uint32_t height, const char* which)
+{
+    if (f.format != RTXENH_FMT_RGBA8 && f.format != RTXENH_FMT_NV12) {
+        set_error(RTXENH_ERR_INVALID_ARG, "Formato de %s no soportado: solo RGBA8 y NV12.", which);
+        return RTXENH_ERR_INVALID_ARG;
+    }
+    if (f.width != width || f.height != height) {
+        set_error(RTXENH_ERR_INVALID_ARG,
+                  "Las dimensiones de %s (%ux%u) no coinciden con las de creación (%ux%u).",
+                  which, static_cast<unsigned>(f.width), static_cast<unsigned>(f.height),
+                  static_cast<unsigned>(width), static_cast<unsigned>(height));
+        return RTXENH_ERR_INVALID_ARG;
+    }
+    if (f.data == nullptr) {
+        set_error(RTXENH_ERR_INVALID_ARG, "El puntero de datos de %s es nulo.", which);
+        return RTXENH_ERR_INVALID_ARG;
+    }
+    if (f.format == RTXENH_FMT_NV12) {
+        if (f.width % 2u != 0 || f.height % 2u != 0) {
+            set_error(RTXENH_ERR_INVALID_ARG, "NV12 requiere ancho y alto pares; %s es de %ux%u.",
+                      which, static_cast<unsigned>(f.width), static_cast<unsigned>(f.height));
+            return RTXENH_ERR_INVALID_ARG;
+        }
+        if (f.stride < f.width) {
+            set_error(RTXENH_ERR_INVALID_ARG, "El stride NV12 de %s (%u) es menor que el ancho.",
+                      which, static_cast<unsigned>(f.stride));
+            return RTXENH_ERR_INVALID_ARG;
+        }
+        return RTXENH_OK;
+    }
+    if (static_cast<uint64_t>(f.stride) < static_cast<uint64_t>(f.width) * 4u) {
+        set_error(RTXENH_ERR_INVALID_ARG, "El stride de %s (%u) es menor que width * 4.",
+                  which, static_cast<unsigned>(f.stride));
+        return RTXENH_ERR_INVALID_ARG;
+    }
+    return RTXENH_OK;
+}
+
+rtxenh_status check_colour_space(int32_t matrix, int32_t full_range)
+{
+    if (matrix != RTXENH_MATRIX_BT709 && matrix != RTXENH_MATRIX_BT601) {
+        set_error(RTXENH_ERR_INVALID_ARG, "Matriz de color no válida (%d): use BT.709 o BT.601.", static_cast<int>(matrix));
+        return RTXENH_ERR_INVALID_ARG;
+    }
+    if (full_range != 0 && full_range != 1) {
+        set_error(RTXENH_ERR_INVALID_ARG, "El rango de color debe ser 0 (limitado) o 1 (completo), no %d.",
+                  static_cast<int>(full_range));
+        return RTXENH_ERR_INVALID_ARG;
+    }
+    return RTXENH_OK;
+}
+
+rtxenh_status texture_failure(HRESULT hr, const char* what)
+{
+    if (hr == E_OUTOFMEMORY) {
+        set_error(RTXENH_ERR_OUT_OF_MEMORY, "Memoria insuficiente al crear la textura de %s.", what);
+        return RTXENH_ERR_OUT_OF_MEMORY;
+    }
+    set_error(RTXENH_ERR_DEVICE, "No se pudo crear la textura de %s (HRESULT 0x%08lX).",
+              what, static_cast<unsigned long>(hr));
+    return RTXENH_ERR_DEVICE;
+}
+
+rtxenh_status upload_nv12(ID3D11DeviceContext* ctx, ID3D11Texture2D* staging, ID3D11Texture2D* target,
+                          const uint8_t* data, uint32_t stride, uint32_t w, uint32_t h)
+{
+    // Y rows, then the UV rows starting at RowPitch * height.
+    D3D11_MAPPED_SUBRESOURCE m = {};
+    const HRESULT hr = ctx->Map(staging, 0, D3D11_MAP_WRITE, 0, &m);
+    if (FAILED(hr)) {
+        set_error(RTXENH_ERR_DEVICE, "No se pudo preparar la subida NV12 a la GPU (HRESULT 0x%08lX).",
+                  static_cast<unsigned long>(hr));
+        return RTXENH_ERR_DEVICE;
+    }
+    uint8_t* dst = static_cast<uint8_t*>(m.pData);
+    for (uint32_t y = 0; y < h; ++y) {
+        std::memcpy(dst + size_t(y) * m.RowPitch, data + size_t(y) * stride, size_t(w));
+    }
+    uint8_t* dst_uv = dst + size_t(m.RowPitch) * h;
+    const uint8_t* src_uv = data + size_t(stride) * h;
+    for (uint32_t y = 0; y < h / 2; ++y) {
+        std::memcpy(dst_uv + size_t(y) * m.RowPitch, src_uv + size_t(y) * stride, size_t(w));
+    }
+    ctx->Unmap(staging, 0);
+    ctx->CopyResource(target, staging);
+    return RTXENH_OK;
 }
 
 ColorConverter::~ColorConverter()
@@ -248,26 +337,10 @@ rtxenh_status ColorConverter::init(rtxenh_session* s, uint32_t in_w, uint32_t in
 
 rtxenh_status ColorConverter::nv12_to_rgba(const uint8_t* data, uint32_t stride, NV12Colour colour)
 {
-    // Upload through a staging texture: Y rows, then the UV rows starting at RowPitch * height.
-    D3D11_MAPPED_SUBRESOURCE m = {};
-    HRESULT hr = ctx_->Map(stage_in_, 0, D3D11_MAP_WRITE, 0, &m);
-    if (FAILED(hr)) {
-        set_error(RTXENH_ERR_DEVICE, "No se pudo preparar la subida NV12 a la GPU (HRESULT 0x%08lX).",
-                  static_cast<unsigned long>(hr));
-        return RTXENH_ERR_DEVICE;
+    rtxenh_status st = upload_nv12(ctx_, stage_in_, tex_nv12_in_, data, stride, in_w_, in_h_);
+    if (st != RTXENH_OK) {
+        return st;
     }
-    const size_t w = in_w_;
-    uint8_t* dst = static_cast<uint8_t*>(m.pData);
-    for (uint32_t y = 0; y < in_h_; ++y) {
-        std::memcpy(dst + size_t(y) * m.RowPitch, data + size_t(y) * stride, w);
-    }
-    uint8_t* dst_uv = dst + size_t(m.RowPitch) * in_h_;
-    const uint8_t* src_uv = data + size_t(stride) * in_h_;
-    for (uint32_t y = 0; y < in_h_ / 2; ++y) {
-        std::memcpy(dst_uv + size_t(y) * m.RowPitch, src_uv + size_t(y) * stride, w);
-    }
-    ctx_->Unmap(stage_in_, 0);
-    ctx_->CopyResource(tex_nv12_in_, stage_in_);
 
     set_colour(vctx_, proc_in_, ycbcr_space(colour), DXGI_COLOR_SPACE_RGB_FULL_G22_NONE_P709);
     return blt(vctx_, proc_in_, view_nv12_in_, view_rgba_in_);
