@@ -31,6 +31,20 @@ public sealed class FrucLaneInterpolatorTests
     }
 
     [Fact]
+    public void Lane_results_are_written_into_the_caller_buffers()
+    {
+        using var interp = Create(2);
+        interp.Push(Solid(0), []);
+        byte[] first = new byte[64];
+        byte[] second = new byte[64];
+        IReadOnlyList<InterpolatedFrame> result = interp.Push(Solid(200), [0.25, 0.75], [first, second]);
+
+        Assert.Same(first, result[0].Pixels);
+        Assert.Same(second, result[1].Pixels);
+        Assert.True(first.Any(b => b != 0) && second.Any(b => b != 0), "A caller buffer was not written.");
+    }
+
+    [Fact]
     public void One_lane_midpoint()
     {
         using var interp = Create(1);

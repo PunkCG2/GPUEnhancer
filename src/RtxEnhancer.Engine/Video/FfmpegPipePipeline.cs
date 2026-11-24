@@ -28,6 +28,9 @@ public sealed class FfmpegPipePipeline(ICore core) : IVideoPipeline
     /// Size of the frames given to the interpolator in the most recent Run; (0, 0) when it did not interpolate.
     internal (int Width, int Height) LastInterpolatorSize { get; private set; }
 
+    /// Tests only: builds the interpolator for the given lane count instead of the real one. Null in production.
+    internal Func<int, IFrameInterpolator>? InterpolatorFactory { get; set; }
+
     public VideoResult Run(VideoJob job, IProgress<VideoProgress>? progress = null, CancellationToken cancel = default)
     {
         ArgumentNullException.ThrowIfNull(job);
@@ -155,7 +158,11 @@ public sealed class FfmpegPipePipeline(ICore core) : IVideoPipeline
             IFrameInterpolator? interpolator = null;
             if (driver is not null)
             {
-                if (driver.Lanes <= 1)
+                if (InterpolatorFactory is { } factory)
+                {
+                    interpolator = factory(driver.Lanes);
+                }
+                else if (driver.Lanes <= 1)
                 {
                     interpolator = new InProcessFrameInterpolator(core, interpWidth, interpHeight,
                         PixelFormat.Nv12, info.ColorSpace);
@@ -250,20 +257,21 @@ public sealed class FfmpegPipePipeline(ICore core) : IVideoPipeline
                         continue;
                     }
 
-                    byte[] copy = pools.Take(interpBytes, linked.Token);
                     if (last)
                     {
+                        // The last source frame has no successor: its extra frames are copies of it.
+                        byte[] copy = pools.Take(interpBytes, linked.Token);
                         Buffer.BlockCopy(frame, 0, copy, 0, interpBytes);
+                        Emit(copy);
                     }
                     else
                     {
-                        // The interpolator owns its buffers until its next Push: copy before the next frame.
+                        // The interpolator wrote this frame into a buffer taken for it before its Push.
                         InterpolatedFrame result = produced![next++];
-                        Buffer.BlockCopy(result.Pixels, 0, copy, 0, interpBytes);
                         interpolated++;
                         if (result.Repeated) repeated++;
+                        Emit(result.Pixels);
                     }
-                    Emit(copy);
                 }
                 if (!keptFrame) pools.Give(frame);
             }
@@ -272,6 +280,8 @@ public sealed class FfmpegPipePipeline(ICore core) : IVideoPipeline
             {
                 long decoded = 0;
                 byte[]? previous = null;   // interpolation-size frame of source frame decoded - 1
+                // Phases of the interval between decoded - 1 and decoded: those of source frame decoded - 1.
+                IReadOnlyList<double> wanted = Array.Empty<double>();
                 // With an upscaling stage the frames arrive here already upscaled.
                 foreach (byte[] raw in (upFull ?? inFull).GetConsumingEnumerable(linked.Token))
                 {
@@ -291,12 +301,29 @@ public sealed class FfmpegPipePipeline(ICore core) : IVideoPipeline
                     }
                     else
                     {
-                        // Frames between decoded - 1 and decoded: the phases of source frame decoded - 1.
-                        IReadOnlyList<double> wanted = decoded == 0 ? Array.Empty<double>() : PhasesOf(driver, decoded - 1);
-                        IReadOnlyList<InterpolatedFrame> produced = interpolator!.Push(current, wanted);
+                        // With a speed schedule, a frame goes to the interpolator only when it ends an interval with
+                        // phases (it is the target) or starts one (it is the reference of the next): the frames of a
+                        // FRUC range, its first frame included. Other frames are only skipped, so they cost nothing.
+                        IReadOnlyList<double> next = PhasesOf(driver, decoded);
+                        bool push = driver is not SpeedSchedule || wanted.Count > 0 || next.Count > 0;
+                        IReadOnlyList<InterpolatedFrame> produced;
+                        if (push)
+                        {
+                            // One buffer per phase, taken now: the interpolator writes the frames straight into them.
+                            var destinations = new byte[wanted.Count][];
+                            for (int i = 0; i < destinations.Length; i++)
+                                destinations[i] = pools.Take(interpBytes, linked.Token);
+                            produced = interpolator!.Push(current, wanted, destinations);
+                        }
+                        else
+                        {
+                            interpolator!.Skip();
+                            produced = Array.Empty<InterpolatedFrame>();
+                        }
                         if (previous is not null)
                             EmitSource(driver, decoded - 1, previous, produced);
                         previous = current;
+                        wanted = next;
                     }
                     decoded++;
                 }
