@@ -46,9 +46,33 @@ public partial class CropOverlay : UserControl
     private Int32Rect _startRect;
     private Point _grabPicture;
 
+    // The shapes are made once, in a fixed order, and only moved and resized in Redraw.
+    private readonly System.Windows.Shapes.Path _shade = new() { Fill = ShadeBrush };
+    private readonly System.Windows.Shapes.Rectangle _frameShape = new() { Stroke = FrameBrush, StrokeThickness = 1.5 };
+    private readonly System.Windows.Shapes.Rectangle[] _handles = new System.Windows.Shapes.Rectangle[4];
+
     public CropOverlay()
     {
         InitializeComponent();
+        for (int i = 0; i < _handles.Length; i++)
+        {
+            _handles[i] = new System.Windows.Shapes.Rectangle
+            {
+                Width = HandleSize,
+                Height = HandleSize,
+                Fill = HandleFillBrush,
+                Stroke = HandleStrokeBrush,
+                StrokeThickness = 1,
+            };
+        }
+        Surface.Children.Add(_shade);
+        Surface.Children.Add(_frameShape);
+        foreach (System.Windows.Shapes.Rectangle handle in _handles)
+        {
+            Surface.Children.Add(handle);
+        }
+        Canvas.SetLeft(_shade, 0);
+        Canvas.SetTop(_shade, 0);
         SizeChanged += (_, _) => Redraw();
     }
 
@@ -298,10 +322,9 @@ public partial class CropOverlay : UserControl
 
     // ---------- Drawing ----------
 
-    // Rebuilds the shapes: the dimmed picture outside the frame, the frame, and the four corner handles.
+    // Moves the shapes to the frame: the dimmed picture outside the frame, the frame, and the four corner handles.
     private void Redraw()
     {
-        Surface.Children.Clear();
         if (!TryFrameOnScreen(out double x, out double y, out double w, out double h)
             || !TryPictureFit(out double left, out double top, out double scale))
         {
@@ -310,40 +333,23 @@ public partial class CropOverlay : UserControl
         }
         Surface.Visibility = Visibility.Visible;
 
-        // Dim the picture except the frame: a picture-sized rectangle minus the frame, filled once.
+        // Dim the picture except the frame: a picture-sized rectangle minus the frame.
         var picture = new System.Windows.Rect(left, top, PictureWidth * scale, PictureHeight * scale);
         var frame = new System.Windows.Rect(x, y, w, h);
-        var dim = new CombinedGeometry(GeometryCombineMode.Exclude,
+        _shade.Data = new CombinedGeometry(GeometryCombineMode.Exclude,
             new RectangleGeometry(picture), new RectangleGeometry(frame));
-        Place(new System.Windows.Shapes.Path { Data = dim, Fill = ShadeBrush }, 0, 0);
 
-        Place(new System.Windows.Shapes.Rectangle
-        {
-            Width = w,
-            Height = h,
-            Stroke = FrameBrush,
-            StrokeThickness = 1.5,
-        }, x, y);
+        _frameShape.Width = w;
+        _frameShape.Height = h;
+        Canvas.SetLeft(_frameShape, x);
+        Canvas.SetTop(_frameShape, y);
 
-        for (int i = 0; i < 4; i++)
+        for (int i = 0; i < _handles.Length; i++)
         {
             Point corner = CornerOnScreen(i, x, y, w, h);
-            Place(new System.Windows.Shapes.Rectangle
-            {
-                Width = HandleSize,
-                Height = HandleSize,
-                Fill = HandleFillBrush,
-                Stroke = HandleStrokeBrush,
-                StrokeThickness = 1,
-            }, corner.X - HandleSize / 2, corner.Y - HandleSize / 2);
+            Canvas.SetLeft(_handles[i], corner.X - HandleSize / 2);
+            Canvas.SetTop(_handles[i], corner.Y - HandleSize / 2);
         }
-    }
-
-    private void Place(UIElement element, double left, double top)
-    {
-        Canvas.SetLeft(element, left);
-        Canvas.SetTop(element, top);
-        Surface.Children.Add(element);
     }
 
     private static SolidColorBrush Solid(Color color)

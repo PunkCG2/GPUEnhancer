@@ -46,11 +46,27 @@ public partial class EditTimelineBar : UserControl
 
     private Handle _dragging = Handle.None;
 
+    // The shapes are made once and only moved, resized and shown or hidden in Redraw. The band shapes are the
+    // exception: one pair per slow section, added or removed when the number of sections changes.
+    private readonly Rectangle _track = new() { Fill = TrackBrush };
+    private readonly Rectangle _markIn = new() { Width = 3, Fill = MarkBrush };
+    private readonly Rectangle _markOut = new() { Width = 3, Fill = MarkBrush };
+    private readonly Rectangle _cursor = new() { Width = 2, Fill = CursorBrush };
+    private readonly List<SlowBand> _bands = new();
+
     public EditTimelineBar()
     {
         InitializeComponent();
+        // Children order: the track, the bands (inserted after it), then the marks and the cursor on top.
+        Surface.Children.Add(_track);
+        Surface.Children.Add(_markIn);
+        Surface.Children.Add(_markOut);
+        Surface.Children.Add(_cursor);
         SizeChanged += (_, _) => Redraw();
     }
+
+    // The shapes of one slow section: its band and the label with its factor.
+    private sealed record SlowBand(Rectangle Rect, TextBlock Label);
 
     public double RangeStart
     {
@@ -229,68 +245,102 @@ public partial class EditTimelineBar : UserControl
 
     // ---------- Drawing ----------
 
-    // Rebuilds the shapes: track, slow-motion bands with their factor, the marks, then the cursor on top.
+    // Moves the shapes to the state: the track, one band per slow section with its factor, the marks, then the cursor on top.
     private void Redraw()
     {
-        Surface.Children.Clear();
         double width = ActualWidth;
         double height = ActualHeight;
         if (width <= 0 || height <= 0)
         {
+            foreach (UIElement child in Surface.Children)
+            {
+                child.Visibility = Visibility.Collapsed;
+            }
             return;
         }
 
-        Place(new Rectangle { Width = width, Height = height, Fill = TrackBrush }, 0, 0);
+        _track.Width = width;
+        _track.Height = height;
+        _track.Visibility = Visibility.Visible;
 
+        int shown = 0;
         if (Sections is { } sections)
         {
             foreach (SlowMark mark in sections)
             {
-                AddBand(mark, height);
+                if (shown == _bands.Count)
+                {
+                    AddBand();
+                }
+                UpdateBand(_bands[shown], mark, height);
+                shown++;
             }
         }
+        while (_bands.Count > shown)
+        {
+            RemoveLastBand();
+        }
 
-        if (MarkIn is { } inSeconds)
+        PlaceLine(_markIn, MarkIn is { } inSeconds ? SecondsToX(inSeconds) : null, height, 3);
+        PlaceLine(_markOut, MarkOut is { } outSeconds ? SecondsToX(outSeconds) : null, height, 3);
+        PlaceLine(_cursor, SecondsToX(CursorSeconds), height, 2);
+    }
+
+    // Makes the shapes of one more band. They go after the track and the bands already there, so the marks stay on top.
+    private void AddBand()
+    {
+        var rect = new Rectangle();
+        rect.SetResourceReference(Shape.FillProperty, "AccentFillColorDefaultBrush");
+        var label = new TextBlock
         {
-            AddLine(SecondsToX(inSeconds), height, 3, MarkBrush);
-        }
-        if (MarkOut is { } outSeconds)
-        {
-            AddLine(SecondsToX(outSeconds), height, 3, MarkBrush);
-        }
-        AddLine(SecondsToX(CursorSeconds), height, 2, CursorBrush);
+            Foreground = Brushes.White,
+            FontSize = 11,
+        };
+        int position = 1 + 2 * _bands.Count;
+        Surface.Children.Insert(position, rect);
+        Surface.Children.Insert(position + 1, label);
+        _bands.Add(new SlowBand(rect, label));
+    }
+
+    private void RemoveLastBand()
+    {
+        SlowBand last = _bands[^1];
+        _bands.RemoveAt(_bands.Count - 1);
+        Surface.Children.Remove(last.Rect);
+        Surface.Children.Remove(last.Label);
     }
 
     // A slow section: a band with its factor. A CPU-frame band is drawn stronger than a GPU one.
-    private void AddBand(SlowMark mark, double height)
+    private void UpdateBand(SlowBand band, SlowMark mark, double height)
     {
         double left = SecondsToX(mark.Range.Start.TotalSeconds);
         double right = SecondsToX(mark.Range.End.TotalSeconds);
-        var band = new Rectangle
-        {
-            Width = Math.Max(1, right - left),
-            Height = height,
-            Opacity = mark.CpuFrames ? 0.8 : 0.45,
-        };
-        band.SetResourceReference(Shape.FillProperty, "AccentFillColorDefaultBrush");
-        Place(band, left, 0);
+        band.Rect.Width = Math.Max(1, right - left);
+        band.Rect.Height = height;
+        band.Rect.Opacity = mark.CpuFrames ? 0.8 : 0.45;
+        Canvas.SetLeft(band.Rect, left);
+        Canvas.SetTop(band.Rect, 0);
+        band.Rect.Visibility = Visibility.Visible;
 
-        Place(new TextBlock
-        {
-            Text = $"{mark.Factor}x",
-            Foreground = Brushes.White,
-            FontSize = 11,
-        }, left + 4, 2);
+        band.Label.Text = $"{mark.Factor}x";
+        Canvas.SetLeft(band.Label, left + 4);
+        Canvas.SetTop(band.Label, 2);
+        band.Label.Visibility = Visibility.Visible;
     }
 
-    private void AddLine(double x, double height, double thickness, Brush brush) =>
-        Place(new Rectangle { Width = thickness, Height = height, Fill = brush }, x - thickness / 2, 0);
-
-    private void Place(UIElement element, double left, double top)
+    // A vertical line at x, or hidden when x is null (a mark that is not set).
+    private static void PlaceLine(Rectangle line, double? x, double height, double thickness)
     {
-        Canvas.SetLeft(element, left);
-        Canvas.SetTop(element, top);
-        Surface.Children.Add(element);
+        if (x is not { } position)
+        {
+            line.Visibility = Visibility.Collapsed;
+            return;
+        }
+        line.Width = thickness;
+        line.Height = height;
+        Canvas.SetLeft(line, position - thickness / 2);
+        Canvas.SetTop(line, 0);
+        line.Visibility = Visibility.Visible;
     }
 
     private static SolidColorBrush Solid(Color color)

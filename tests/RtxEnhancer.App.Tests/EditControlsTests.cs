@@ -209,4 +209,87 @@ public sealed class EditControlsTests
             Assert.False(bar.IsDragging);
         });
     }
+
+    // Every redraw used to clear the canvas and make new shapes. The shapes are now made once and moved.
+    [Fact]
+    public void Overlay_moves_the_same_shapes_on_each_rect_change()
+    {
+        StaHost.Run(() =>
+        {
+            var overlay = new CropOverlay
+            {
+                PictureWidth = 1920,
+                PictureHeight = 1080,
+                Preset = CropPreset.Free,
+                Rect = new Int32Rect(100, 100, 400, 300),
+            };
+            Size(overlay, 960, 540);
+            var before = overlay.Surface.Children.Cast<UIElement>().ToList();
+            Assert.Equal(6, before.Count);
+
+            overlay.Rect = new Int32Rect(120, 110, 400, 300);
+            overlay.Rect = new Int32Rect(140, 120, 300, 200);
+
+            var after = overlay.Surface.Children.Cast<UIElement>().ToList();
+            Assert.Equal(before.Count, after.Count);
+            for (int i = 0; i < before.Count; i++)
+            {
+                Assert.Same(before[i], after[i]);
+            }
+        });
+    }
+
+    [Fact]
+    public void Timeline_moves_the_same_shapes_on_each_cursor_change()
+    {
+        StaHost.Run(() =>
+        {
+            var section = new SlowMark(new TimeRange(TimeSpan.FromSeconds(1), TimeSpan.FromSeconds(2)), 4);
+            var bar = new EditTimelineBar
+            {
+                RangeStart = 0,
+                RangeEnd = 10,
+                CursorSeconds = 5,
+                MarkIn = 2,
+                MarkOut = 8,
+            };
+            Size(bar, 200, 40);
+            bar.Sections = new[] { section };
+            var before = bar.Surface.Children.Cast<UIElement>().ToList();
+            // Track, the band and its label, two marks, the cursor.
+            Assert.Equal(6, before.Count);
+
+            bar.CursorSeconds = 6;
+            bar.CursorSeconds = 7;
+
+            var after = bar.Surface.Children.Cast<UIElement>().ToList();
+            Assert.Equal(before.Count, after.Count);
+            for (int i = 0; i < before.Count; i++)
+            {
+                Assert.Same(before[i], after[i]);
+            }
+        });
+    }
+
+    // A new number of sections adds or removes only the band shapes; the cursor keeps its shape.
+    [Fact]
+    public void Timeline_section_count_change_keeps_the_cursor_shape()
+    {
+        StaHost.Run(() =>
+        {
+            var first = new SlowMark(new TimeRange(TimeSpan.FromSeconds(1), TimeSpan.FromSeconds(2)), 4);
+            var second = new SlowMark(new TimeRange(TimeSpan.FromSeconds(3), TimeSpan.FromSeconds(4)), 2);
+            var bar = new EditTimelineBar { RangeStart = 0, RangeEnd = 10, CursorSeconds = 5, Sections = new[] { first } };
+            Size(bar, 200, 40);
+            UIElement cursor = bar.Surface.Children[^1];
+
+            bar.Sections = new[] { first, second };
+            Assert.Equal(8, bar.Surface.Children.Count);
+            Assert.Same(cursor, bar.Surface.Children[^1]);
+
+            bar.Sections = new[] { second };
+            Assert.Equal(6, bar.Surface.Children.Count);
+            Assert.Same(cursor, bar.Surface.Children[^1]);
+        });
+    }
 }
