@@ -74,6 +74,51 @@ public sealed class ImageFileConverterTests
         }
     }
 
+    // A frame that is still being written, or damaged on disk, has no picture: it must not throw out of Convert.
+    [Fact]
+    public void Zero_length_png_gives_null()
+    {
+        string folder = NewFolder();
+        try
+        {
+            string path = Path.Combine(folder, "frame.png");
+            File.WriteAllBytes(path, Array.Empty<byte>());
+
+            StaHost.Run(() =>
+            {
+                var converter = new ImageFileConverter();
+
+                Assert.Null(Decode(converter, path));
+            });
+        }
+        finally
+        {
+            Directory.Delete(folder, recursive: true);
+        }
+    }
+
+    [Fact]
+    public void Garbage_png_gives_null()
+    {
+        string folder = NewFolder();
+        try
+        {
+            string path = Path.Combine(folder, "frame.png");
+            File.WriteAllBytes(path, System.Text.Encoding.ASCII.GetBytes("this is not a picture"));
+
+            StaHost.Run(() =>
+            {
+                var converter = new ImageFileConverter();
+
+                Assert.Null(Decode(converter, path));
+            });
+        }
+        finally
+        {
+            Directory.Delete(folder, recursive: true);
+        }
+    }
+
     [Fact]
     public void Missing_file_gives_null()
     {
