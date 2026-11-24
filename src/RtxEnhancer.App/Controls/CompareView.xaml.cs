@@ -308,19 +308,25 @@ public partial class CompareView : UserControl
         }
     }
 
-    // Shows the two image paths. The sides are cleared at once, so the previous row's picture never stays on screen,
-    // and the pictures are decoded off the UI thread. A path shared by both sides is decoded once.
+    // Shows the two image paths. When the original is another picture (another row, or none on screen), the sides are
+    // cleared at once, so the previous row's picture never stays on screen. When only the processed path changes, the
+    // current pictures stay until ShowImagesAsync sets the new ones, so a new preview of the same picture does not blank
+    // the view. The pictures are decoded off the UI thread. A path shared by both sides is decoded once.
     private void LoadImages(string originalPath, string processedPath)
     {
         if (originalPath == _loadedOriginal && processedPath == _loadedProcessed)
         {
             return;
         }
+        bool sameOriginal = _loadedOriginal is not null && originalPath == _loadedOriginal;
         _loadedOriginal = originalPath;
         _loadedProcessed = processedPath;
         int version = unchecked(++_imageVersion);
-        OriginalImage.Source = null;
-        ProcessedImage.Source = null;
+        if (!sameOriginal)
+        {
+            OriginalImage.Source = null;
+            ProcessedImage.Source = null;
+        }
         _imageLoad = ShowImagesAsync(version, originalPath, processedPath);
     }
 

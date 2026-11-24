@@ -1344,6 +1344,32 @@ public sealed class QueueItemViewModelTests
         }
     }
 
+    // A file the player still holds is skipped at first. A later deletion retries it once the handle is released.
+    [Fact]
+    public void Locked_preview_file_is_deleted_by_a_later_deletion()
+    {
+        string folder = NewPreviewFolder();
+        try
+        {
+            PreviewResult locked = VideoPreviewFiles(folder, "locked");
+            PreviewResult later = VideoPreviewFiles(folder, "later");
+            using (new FileStream(locked.ProcessedPath, FileMode.Open, FileAccess.Read, FileShare.None))
+            {
+                QueueItemViewModel.DeletePreviewFiles(locked);
+                Assert.True(File.Exists(locked.ProcessedPath));
+            }
+
+            QueueItemViewModel.DeletePreviewFiles(later);
+
+            Assert.False(File.Exists(locked.ProcessedPath));
+            Assert.All(VideoFilesOf(later), f => Assert.False(File.Exists(f)));
+        }
+        finally
+        {
+            Directory.Delete(folder, recursive: true);
+        }
+    }
+
     [Fact]
     public async Task Replaced_picture_preview_keeps_the_source_photo()
     {
