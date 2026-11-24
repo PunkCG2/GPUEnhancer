@@ -203,6 +203,25 @@ public sealed class QueueViewModel : ObservableObject, IAsyncDisposable
         SetProperty(ref _batchFolderError, _planner.ValidateBatchFolder(_batchFolder), nameof(BatchFolderError));
     }
 
+    // Called when the window is activated: a folder on a drive or a share may have been connected (or lost) since the
+    // last check, and Process depends on that. Nothing is refreshed when the reason stays the same.
+    public void RevalidateBatchFolder()
+    {
+        lock (_host.Gate)
+        {
+            if (_host.Disposed || _isBusy)
+            {
+                return;
+            }
+            string? before = _batchFolderError;
+            ValidateBatchFolderNow();
+            if (before != _batchFolderError)
+            {
+                RefreshAll();
+            }
+        }
+    }
+
     // The run waits for an edit export that holds the GPU. The batch text says so while the wait lasts.
     // Returns false when the run is cancelled meanwhile.
     private async Task<bool> WaitForEditExportAsync(CancellationToken token)
