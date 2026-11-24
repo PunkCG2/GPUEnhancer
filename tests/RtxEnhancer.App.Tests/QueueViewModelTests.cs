@@ -413,13 +413,13 @@ public sealed class QueueViewModelTests
         var fake = Samples.NewFake();
         await using var queue = await Harness.ReadyAsync(fake);
         var source = await Harness.AddAsync(queue, Samples.Clip);
-        source.SelectedCodec = Pick.Codec(source, CodecChoice.H264);
+        source.Export.SelectedCodec = Pick.Codec(source, CodecChoice.H264);
         var target = await Harness.AddAsync(queue, Samples.Huge);
 
         queue.Selected = source;
         queue.ApplyToAllCommand.Execute(null);
 
-        Assert.Equal(CodecChoice.Hevc, target.SelectedCodec.Value);
+        Assert.Equal(CodecChoice.Hevc, target.Export.SelectedCodec.Value);
         Assert.True(target.AdjustedNotice);
         Assert.True(target.IsValid);
     }
@@ -609,7 +609,7 @@ public sealed class QueueViewModelTests
         item.SelectedFps = Pick.Fps(item, 60);
         item.SelectedScale = Pick.ScaleFactor(item, 1);
         item.CleanImage = false;
-        item.SelectedCodec = Pick.Codec(item, CodecChoice.H264);
+        item.Export.SelectedCodec = Pick.Codec(item, CodecChoice.H264);
 
         queue.ProcessCommand.Execute(null);
         await Wait.UntilAsync(() => fake.ProcessCalls.Count == 1, "proceso");
@@ -1142,7 +1142,7 @@ public sealed class QueueViewModelTests
 
         Assert.All(item.QualityOptions, option => Assert.False(string.IsNullOrWhiteSpace(option.Tip)));
         Assert.Equal(4, item.QualityOptions.Select(option => option.Tip).Distinct().Count());
-        Assert.All(item.CodecOptions, option => Assert.False(string.IsNullOrWhiteSpace(option.Tip)));
+        Assert.All(item.Export.CodecOptions, option => Assert.False(string.IsNullOrWhiteSpace(option.Tip)));
         Assert.Contains("8192", Pick.Codec(item, CodecChoice.Hevc).Tip);
         Assert.Contains("4096", Pick.Codec(item, CodecChoice.H264).Tip);
     }
@@ -1155,7 +1155,7 @@ public sealed class QueueViewModelTests
         QueueItemViewModel item = await Harness.AddAsync(queue, Samples.Clip);
 
         Assert.All(item.QualityOptions, option => Assert.Contains(option.Tip!, item.QualityTip));
-        Assert.All(item.CodecOptions, option => Assert.Contains(option.Tip!, item.CodecTip));
+        Assert.All(item.Export.CodecOptions, option => Assert.Contains(option.Tip!, item.Export.CodecTip));
 
         // Both methods are explained on either button, whichever is selected.
         Assert.Contains("RTX VSR:", item.MethodTip);
@@ -1213,17 +1213,17 @@ public sealed class QueueViewModelTests
         await using var queue = await Harness.ReadyAsync(fake);
         var clip = await Harness.AddAsync(queue, Samples.Clip);
 
-        Assert.Equal(new[] { CodecChoice.Hevc, CodecChoice.H264 }, clip.CodecOptions.Select(o => o.Value));
+        Assert.Equal(new[] { CodecChoice.Hevc, CodecChoice.H264 }, clip.Export.CodecOptions.Select(o => o.Value));
 
         fake.Av1 = true;
         await queue.InitializeAsync();
 
-        Assert.Contains(clip.CodecOptions, o => o.Value == CodecChoice.Av1);
+        Assert.Contains(clip.Export.CodecOptions, o => o.Value == CodecChoice.Av1);
         var added = await Harness.AddAsync(queue, Samples.Full);
         Assert.Equal(new[] { CodecChoice.Hevc, CodecChoice.H264, CodecChoice.Av1 },
-            added.CodecOptions.Select(o => o.Value));
+            added.Export.CodecOptions.Select(o => o.Value));
         Assert.Equal(new[] { CodecChoice.Hevc, CodecChoice.H264, CodecChoice.Av1 },
-            clip.CodecOptions.Select(o => o.Value));
+            clip.Export.CodecOptions.Select(o => o.Value));
     }
 
     [Fact]
@@ -1233,14 +1233,14 @@ public sealed class QueueViewModelTests
         fake.Av1 = true;
         await using var queue = await Harness.ReadyAsync(fake);
         var clip = await Harness.AddAsync(queue, Samples.Clip);
-        clip.SelectedCodec = Pick.Codec(clip, CodecChoice.Av1);
-        Assert.Equal(CodecChoice.Av1, clip.SelectedCodec.Value);
+        clip.Export.SelectedCodec = Pick.Codec(clip, CodecChoice.Av1);
+        Assert.Equal(CodecChoice.Av1, clip.Export.SelectedCodec.Value);
 
         fake.Av1 = false;
         await queue.InitializeAsync();
 
-        Assert.Equal(CodecChoice.Hevc, clip.SelectedCodec.Value);
-        Assert.DoesNotContain(clip.CodecOptions, o => o.Value == CodecChoice.Av1);
+        Assert.Equal(CodecChoice.Hevc, clip.Export.SelectedCodec.Value);
+        Assert.DoesNotContain(clip.Export.CodecOptions, o => o.Value == CodecChoice.Av1);
     }
 
     [Fact]
@@ -1251,10 +1251,10 @@ public sealed class QueueViewModelTests
         await using var queue = await Harness.ReadyAsync(fake);
         queue.BatchFolder = @"C:\x\salida";
         var clip = await Harness.AddAsync(queue, Samples.Clip);
-        clip.SelectedCodec = Pick.Codec(clip, CodecChoice.Av1);
-        clip.EncodeQuality = 50;
-        clip.SelectedAudio = clip.AudioOptions.Single(o => o.Value == AudioChoice.Aac);
-        clip.SelectedAudioBitrate = clip.AudioBitrateOptions.Single(o => o.Value == 128);
+        clip.Export.SelectedCodec = Pick.Codec(clip, CodecChoice.Av1);
+        clip.Export.EncodeQuality = 50;
+        clip.Export.SelectedAudio = clip.Export.AudioOptions.Single(o => o.Value == AudioChoice.Aac);
+        clip.Export.SelectedAudioBitrate = clip.Export.AudioBitrateOptions.Single(o => o.Value == 128);
 
         queue.ProcessCommand.Execute(null);
         await Wait.UntilAsync(() => fake.ProcessCalls.Count == 1, "proceso");
@@ -1276,9 +1276,9 @@ public sealed class QueueViewModelTests
         fake.Av1 = true;
         await using var queue = await Harness.ReadyAsync(fake);
         var clip = await Harness.AddAsync(queue, Samples.Clip);
-        clip.SelectedCodec = Pick.Codec(clip, CodecChoice.Av1);
-        clip.EncodeQuality = 50;
-        clip.SelectedAudio = clip.AudioOptions.Single(o => o.Value == AudioChoice.None);
+        clip.Export.SelectedCodec = Pick.Codec(clip, CodecChoice.Av1);
+        clip.Export.EncodeQuality = 50;
+        clip.Export.SelectedAudio = clip.Export.AudioOptions.Single(o => o.Value == AudioChoice.None);
         var target = await Harness.AddAsync(queue, Samples.Clip60);
         var photo = await Harness.AddAsync(queue, Samples.Photo);
         photo.SelectedFormat = Pick.Format(photo, ImageFormatChoice.WebP);
@@ -1289,9 +1289,9 @@ public sealed class QueueViewModelTests
         queue.Selected = clip;
         queue.ApplyToAllCommand.Execute(null);
 
-        Assert.Equal(CodecChoice.Av1, target.SelectedCodec.Value);
-        Assert.Equal(50, target.EncodeQuality);
-        Assert.Equal(AudioChoice.None, target.SelectedAudio.Value);
+        Assert.Equal(CodecChoice.Av1, target.Export.SelectedCodec.Value);
+        Assert.Equal(50, target.Export.EncodeQuality);
+        Assert.Equal(AudioChoice.None, target.Export.SelectedAudio.Value);
         Assert.False(target.AdjustedNotice);
 
         queue.Selected = photo;

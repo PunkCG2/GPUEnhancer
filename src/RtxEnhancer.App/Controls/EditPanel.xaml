@@ -158,8 +158,9 @@
                     <TextBlock Grid.Column="1" Text="{Binding VolumeText}" HorizontalAlignment="Right" VerticalAlignment="Center"/>
                 </Grid>
 
-                <!-- The export settings shared with the Enhance queue. They take the DataContext of this panel: the editor. -->
-                <controls:VideoExportControls Margin="0,10,0,0"/>
+                <!-- The export settings shared with the Enhance queue: the editor's Export. Enabled while the editor is editable. -->
+                <controls:VideoExportControls Margin="0,10,0,0" DataContext="{Binding Export}"
+                                              IsEnabled="{Binding DataContext.IsEditable, RelativeSource={RelativeSource AncestorType={x:Type controls:EditPanel}}, FallbackValue=False}"/>
                 <TextBlock Text="{Binding AudioNotice}" Style="{StaticResource Secondary}" TextWrapping="Wrap" Margin="0,4,0,0"
                            Visibility="{Binding AudioNotice, Converter={StaticResource TextToVisibility}}"/>
 

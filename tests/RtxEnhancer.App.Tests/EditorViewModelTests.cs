@@ -501,7 +501,7 @@ public sealed class EditorViewModelTests
         Assert.Equal(Es["Edit_AudioReencoded"], h.Editor.AudioNotice);
         Assert.NotNull(h.Editor.CpuNotice);
 
-        h.Editor.SelectedAudio = h.Editor.AudioOptions.Single(o => o.Value == AudioChoice.Aac);
+        h.Editor.Export.SelectedAudio = h.Editor.Export.AudioOptions.Single(o => o.Value == AudioChoice.Aac);
         Assert.Null(h.Editor.AudioNotice);
     }
 
@@ -663,16 +663,16 @@ public sealed class EditorViewModelTests
         var notified = new HashSet<string>();
         static void Watch<T>(OptionViewModel<T> option, string name, HashSet<string> seen) =>
             option.PropertyChanged += (_, _) => seen.Add(name);
-        Watch(h.Editor.CodecOptions[0], "codec", notified);
-        Watch(h.Editor.AudioOptions[2], "audio", notified);
-        Watch(h.Editor.AudioBitrateOptions[0], "bitrate", notified);
+        Watch(h.Editor.Export.CodecOptions[0], "codec", notified);
+        Watch(h.Editor.Export.AudioOptions[2], "audio", notified);
+        Watch(h.Editor.Export.AudioBitrateOptions[0], "bitrate", notified);
         Watch(h.Editor.SlowAudioOptions[0], "slow", notified);
         Watch(h.Editor.CropPresetOptions[1], "crop", notified);
 
         localizer.Language = AppLanguage.En;
 
         Assert.Equal(new[] { "audio", "bitrate", "codec", "crop", "slow" }, notified.Order().ToArray());
-        Assert.Equal(en["Option_AudioNone"], h.Editor.AudioOptions[2].Label);
+        Assert.Equal(en["Option_AudioNone"], h.Editor.Export.AudioOptions[2].Label);
         Assert.Equal(en["Edit_CropFree"], h.Editor.CropPresetOptions[1].Label);
         Assert.Equal(en["Edit_SlowAudioSilence"], h.Editor.SlowAudioOptions[0].Label);
     }
@@ -682,12 +682,12 @@ public sealed class EditorViewModelTests
     public void Refresh_codecs_offers_av1_once_the_probe_found_it()
     {
         var h = Create(av1: false);
-        Assert.DoesNotContain(h.Editor.CodecOptions, o => o.Value == CodecChoice.Av1);
+        Assert.DoesNotContain(h.Editor.Export.CodecOptions, o => o.Value == CodecChoice.Av1);
 
         h.Av1 = true;
         h.Editor.RefreshCodecs();
 
-        Assert.Contains(h.Editor.CodecOptions, o => o.Value == CodecChoice.Av1);
+        Assert.Contains(h.Editor.Export.CodecOptions, o => o.Value == CodecChoice.Av1);
     }
 
     // A failure other than ServiceException ends the export with its message and frees the gate.
@@ -754,14 +754,19 @@ public sealed class EditorViewModelTests
         var changed = new List<string?>();
         h.Editor.PropertyChanged += (_, e) => changed.Add(e.PropertyName);
 
+        var exportChanged = new List<string?>();
+        h.Editor.Export.PropertyChanged += (_, e) => exportChanged.Add(e.PropertyName);
+
         h.Editor.CropRect = (0, 0, 640, 360);
 
         Assert.Equal((0, 0, 640, 360), h.Editor.CropRect);
         Assert.Contains(nameof(EditorViewModel.CropRect), changed);
         Assert.DoesNotContain(string.Empty, changed);
         Assert.DoesNotContain(nameof(EditorViewModel.FramePath), changed);
-        // The export size stays under the H.264 limit: the codec choices do not change.
-        Assert.DoesNotContain(nameof(EditorViewModel.CodecOptions), changed);
+        // The export size stays under the H.264 limit: the codec choices do not change, and the export options
+        // raise no empty name either.
+        Assert.DoesNotContain(nameof(VideoExportOptions.CodecOptions), exportChanged);
+        Assert.DoesNotContain(string.Empty, exportChanged);
     }
 
     // Crossing the H.264 limit with a crop changes the codec choices, and only then.
@@ -771,14 +776,14 @@ public sealed class EditorViewModelTests
         var h = Create();
         await h.Editor.OpenAsync([Samples.Huge]);
         h.Editor.CropPreset = CropPreset.Free;
-        Assert.False(h.Editor.CodecOptions.Single(o => o.Value == CodecChoice.H264).IsEnabled);
+        Assert.False(h.Editor.Export.CodecOptions.Single(o => o.Value == CodecChoice.H264).IsEnabled);
         var changed = new List<string?>();
-        h.Editor.PropertyChanged += (_, e) => changed.Add(e.PropertyName);
+        h.Editor.Export.PropertyChanged += (_, e) => changed.Add(e.PropertyName);
 
         h.Editor.CropRect = (0, 0, 1000, 1000);
 
-        Assert.Contains(nameof(EditorViewModel.CodecOptions), changed);
-        Assert.True(h.Editor.CodecOptions.Single(o => o.Value == CodecChoice.H264).IsEnabled);
+        Assert.Contains(nameof(VideoExportOptions.CodecOptions), changed);
+        Assert.True(h.Editor.Export.CodecOptions.Single(o => o.Value == CodecChoice.H264).IsEnabled);
         Assert.DoesNotContain(string.Empty, changed);
     }
 
@@ -824,14 +829,14 @@ public sealed class EditorViewModelTests
         var h = Create();
         await h.Editor.OpenAsync([Samples.Clip]);
         var changed = new List<string?>();
-        h.Editor.PropertyChanged += (_, e) => changed.Add(e.PropertyName);
+        h.Editor.Export.PropertyChanged += (_, e) => changed.Add(e.PropertyName);
 
-        h.Editor.EncodeQuality = 82;
+        h.Editor.Export.EncodeQuality = 82;
         Assert.Empty(changed);
 
-        h.Editor.EncodeQuality = 90;
-        Assert.Equal(90, h.Editor.EncodeQuality);
-        Assert.Equal(new[] { nameof(EditorViewModel.EncodeQuality) }, changed);
+        h.Editor.Export.EncodeQuality = 90;
+        Assert.Equal(90, h.Editor.Export.EncodeQuality);
+        Assert.Equal(new[] { nameof(VideoExportOptions.EncodeQuality) }, changed);
     }
 
     // ---------- Frame requests and frame files ----------

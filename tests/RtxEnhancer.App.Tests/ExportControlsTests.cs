@@ -81,7 +81,7 @@ public sealed class ExportControlsTests
             Assert.Equal(10, video.TickFrequency);
             Assert.True(video.IsSnapToTickEnabled);
             video.Value = 47;
-            Assert.Equal(50, clip.EncodeQuality);
+            Assert.Equal(50, clip.Export.EncodeQuality);
 
             queue.Selected = jpeg;
             Slider image = Find<Slider>(panel, "ImageQualitySlider");

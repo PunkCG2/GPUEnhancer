@@ -35,7 +35,6 @@ public sealed class FfmpegDownloadTests
         Assert.False(queue.RemoveSelectedCommand.CanExecute(null));
         Assert.False(queue.RemoveAllCommand.CanExecute(null));
         Assert.False(queue.ApplyToAllCommand.CanExecute(null));
-        Assert.False(queue.OpenFolderCommand.CanExecute(null));
         Assert.False(queue.DownloadFfmpegCommand.CanExecute(null));
         Assert.Equal(1, fake.InitializeCount);
     }

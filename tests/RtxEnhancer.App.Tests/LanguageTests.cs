@@ -152,7 +152,7 @@ public sealed class LanguageTests
         var item = await Harness.AddAsync(queue, Samples.Clip);
         item.SelectedScale = Pick.ScaleFactor(item, 3);
         item.SelectedFps = Pick.Fps(item, 60);
-        item.SelectedCodec = Pick.Codec(item, CodecChoice.H264);
+        item.Export.SelectedCodec = Pick.Codec(item, CodecChoice.H264);
         item.OutputName = "mi salida";
         int previews = fake.PreviewCalls.Count;
 
@@ -161,7 +161,7 @@ public sealed class LanguageTests
         Assert.Same(queue.Items[0], queue.Selected);
         Assert.Equal(3, item.SelectedScale.Value.Factor);
         Assert.Equal(60, item.SelectedFps.Value);
-        Assert.Equal(CodecChoice.H264, item.SelectedCodec.Value);
+        Assert.Equal(CodecChoice.H264, item.Export.SelectedCodec.Value);
         Assert.Equal("mi salida", item.OutputName);
         Assert.Equal(QueueItemState.Queued, item.State);
         Assert.Equal(previews, fake.PreviewCalls.Count);

@@ -20,10 +20,9 @@ public sealed partial class QueueItemViewModel
         _cleanImage = true;
         _selectedQuality = _qualityDefault;
         _selectedFps = _fpsOriginal;
-        _selectedCodec = _codecHevc;
+        Export.Reset();
         _selectedFormat = _formatSame;
         _selectedMethod = _methodVsr;
-        _encodeQuality = DefaultEncodeQuality;
         _imageQuality = DefaultImageQuality;
         _mixIntensity = DefaultMixIntensity;
         _hdr = false;
@@ -32,8 +31,6 @@ public sealed partial class QueueItemViewModel
         _hdrMiddleGray = DefaultHdrMiddleGray;
         _hdrMaxNits = DefaultHdrMaxNits;
         _lossless = false;
-        _selectedAudio = _audioOriginal;
-        _selectedAudioBitrate = _audioBitrateDefault;
         _exactWidthText = info.Width.ToString(CultureInfo.InvariantCulture);
         _exactHeightText = info.Height.ToString(CultureInfo.InvariantCulture);
         _cursorSeconds = 0;
@@ -77,6 +74,7 @@ public sealed partial class QueueItemViewModel
         }
         RefreshSuggestedName();
         OnAllPropertiesChanged();
+        Export.Refresh();
         // Through the captured context, like PropertyChanged: buttons react on the thread that raises it.
         Dispatch(() =>
         {
@@ -101,10 +99,7 @@ public sealed partial class QueueItemViewModel
         {
             option.Update(false, null, visible: false);
         }
-        foreach (var option in CodecOptions)
-        {
-            option.Update(false, null, visible: false);
-        }
+        Export.HideCodecs();
         foreach (var option in FormatOptions)
         {
             option.Update(false, null, visible: false);
@@ -306,37 +301,14 @@ public sealed partial class QueueItemViewModel
 
     // The codec list holds AV1 only while the service offers it. A row on AV1 whose AV1 went away returns to HEVC.
     // The list is replaced, not edited, so the binding of the codec choice sees the new list.
-    private void SyncCodecOptions()
-    {
-        bool offered = _host.Av1Available;
-        if (offered == _codecOptions.Contains(_codecAv1))
-        {
-            return;
-        }
-        _codecOptions = offered
-            ? new List<OptionViewModel<CodecChoice>> { _codecHevc, _codecH264, _codecAv1 }
-            : new List<OptionViewModel<CodecChoice>> { _codecHevc, _codecH264 };
-        if (!offered && ReferenceEquals(_selectedCodec, _codecAv1))
-        {
-            _selectedCodec = _codecHevc;
-        }
-        OnPropertyChanged(nameof(CodecOptions));
-    }
+    private void SyncCodecOptions() => Export.SetAv1Offered(_host.Av1Available);
 
+    // The H.264 limit and the kind of the file reach the codec choices of the export (see VideoExportOptions.SetSource).
     private void RefreshCodecOptions()
     {
-        bool video = IsVideo;
         // An unknown size is 0 x 0: it never passes the size limit, and HDR still blocks H.264.
         (int Width, int Height) size = _size ?? (0, 0);
-        string? block = CodecRules.H264Block(size.Width, size.Height, HdrApplies, L);
-        _codecH264.Update(block is null, block, visible: video);
-        _codecHevc.Update(true, null, visible: video);
-        // AV1 has no size limit below the one of HEVC: it is always enabled where it is offered.
-        _codecAv1.Update(true, null, visible: video);
-        if (!_codecH264.IsEnabled && ReferenceEquals(_selectedCodec, _codecH264))
-        {
-            _selectedCodec = _codecHevc;
-        }
+        Export.SetSource(IsVideo, _media?.AudioCodec is not null, size.Width, size.Height, HdrApplies);
     }
 
     private void RefreshFormatOptions()
@@ -415,9 +387,9 @@ public sealed partial class QueueItemViewModel
         {
             return _selectedFps.DisabledReason ?? L["Msg_NoUpscaleNeedsFps"];
         }
-        if (!_selectedCodec.IsEnabled)
+        if (!Export.SelectedCodec.IsEnabled)
         {
-            return _selectedCodec.DisabledReason ?? L["Msg_H264TooBig"];
+            return Export.SelectedCodec.DisabledReason ?? L["Msg_H264TooBig"];
         }
         return null;
     }
@@ -563,15 +535,15 @@ public sealed partial class QueueItemViewModel
             _selectedQuality.Value,
             _selectedFormat.Value,
             _imageQuality,
-            _selectedCodec.Value,
+            Export.SelectedCodec.Value,
             IsVideo ? _selectedFps.Value : null,
             Overwrite: false,
             Method: EffectiveMethod(),
-            EncodeQuality: IsVideo ? _encodeQuality : DefaultEncodeQuality,
+            EncodeQuality: IsVideo ? Export.EncodeQuality : VideoExportOptions.DefaultEncodeQuality,
             MixIntensity: EffectiveMethod() == MethodChoice.Mixed ? _mixIntensity : DefaultMixIntensity,
             Lossless: IsLosslessVisible && _lossless,
-            Audio: IsVideo ? _selectedAudio.Value : AudioChoice.Original,
-            AudioBitrateKbps: IsVideo ? _selectedAudioBitrate.Value : DefaultAudioBitrateKbps,
+            Audio: IsVideo ? Export.SelectedAudio.Value : AudioChoice.Original,
+            AudioBitrateKbps: IsVideo ? Export.SelectedAudioBitrate.Value : VideoExportOptions.DefaultAudioBitrateKbps,
             Hdr: HdrApplies ? new HdrChoice(_hdrContrast, _hdrSaturation, _hdrMiddleGray, _hdrMaxNits) : null);
 
     private ImageFormatChoice EffectiveImageFormat()
