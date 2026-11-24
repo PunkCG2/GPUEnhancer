@@ -84,8 +84,9 @@ public static class ImageIo
     /// JPG never keeps alpha: the caller composites it over white first.
     /// fastPng writes a PNG with light compression (the pixels are the same; the file is larger).
     /// lossless writes WebP without loss (the compression is not used); PNG and JPG ignore it.
+    /// iccProfile, when given, is written into the file (see IccProfile). The pixels are not converted.
     public static void Encode(string path, RgbaImage image, ImageFormat format, int compression, bool keepAlpha,
-        CancellationToken cancel = default, bool fastPng = false, bool lossless = false)
+        CancellationToken cancel = default, bool fastPng = false, bool lossless = false, byte[]? iccProfile = null)
     {
         ArgumentNullException.ThrowIfNull(image);
         if (compression < 1 || compression > 100)
@@ -109,6 +110,9 @@ public static class ImageIo
 
             if (!File.Exists(temp) || new FileInfo(temp).Length == 0)
                 throw new EngineException(EngineText.Get("Err_FfmpegNoOutput"));
+
+            if (iccProfile is not null)
+                IccProfile.Embed(temp, format, iccProfile, image.Width, image.Height);
 
             File.Move(temp, fullPath, overwrite: true);
         }
