@@ -5,6 +5,9 @@
 #include "rtxenh.h"
 
 #include <windows.h>
+#include <dxgi.h>
+
+#pragma comment(lib, "dxgi.lib")
 
 #include <chrono>
 #include <cmath>
@@ -93,6 +96,28 @@ static rtxenh_session* open_session()
 static void test_abi_version()
 {
     CHECK(rtxenh_abi_version() == 1);
+}
+
+// The index is the first NVIDIA adapter in EnumAdapters1 order, the same adapter the session uses.
+static void test_nvidia_adapter_index()
+{
+    const int32_t index = rtxenh_nvidia_adapter_index();
+    CHECK(index >= 0);
+
+    IDXGIFactory1* factory = nullptr;
+    CHECK(SUCCEEDED(CreateDXGIFactory1(__uuidof(IDXGIFactory1), reinterpret_cast<void**>(&factory))));
+    if (!factory) return;
+    int32_t expected = -1;
+    for (UINT i = 0;; ++i) {
+        IDXGIAdapter1* adapter = nullptr;
+        if (FAILED(factory->EnumAdapters1(i, &adapter))) break;
+        DXGI_ADAPTER_DESC1 desc = {};
+        adapter->GetDesc1(&desc);
+        if (expected < 0 && desc.VendorId == 0x10DE) expected = (int32_t)i;
+        adapter->Release();
+    }
+    factory->Release();
+    CHECK(index == expected);
 }
 
 static void test_null_args()
@@ -1255,16 +1280,16 @@ static void test_fruc_size_mismatch()
     if (f) {
         std::vector<uint8_t> p0 = make_pattern_rgba(0.0);
         std::vector<uint8_t> p40 = make_pattern_rgba(40.0);
-        std::vector<uint8_t> small(size_t(320) * 240 * 4, 128);
+        std::vector<uint8_t> lowres(size_t(320) * 240 * 4, 128);
         rtxenh_frame f0 = pat_frame(p0, 0.0);
         CHECK(rtxenh_fruc_process(f, &f0, 0.0, nullptr, nullptr) == RTXENH_OK);
 
-        rtxenh_frame fsmall = make_frame(320, 240, 320 * 4, small.data());
+        rtxenh_frame fsmall = make_frame(320, 240, 320 * 4, lowres.data());
         fsmall.timestamp_ms = 40.0;
         CHECK(rtxenh_fruc_process(f, &fsmall, 0.0, nullptr, nullptr) == RTXENH_ERR_INVALID_ARG);
 
         rtxenh_frame f40 = pat_frame(p40, 40.0);
-        rtxenh_frame fo_small = make_frame(320, 240, 320 * 4, small.data());
+        rtxenh_frame fo_small = make_frame(320, 240, 320 * 4, lowres.data());
         int32_t rep = -1;
         CHECK(rtxenh_fruc_process(f, &f40, 20.0, &fo_small, &rep) == RTXENH_ERR_INVALID_ARG);
     }
@@ -1867,6 +1892,7 @@ struct TestCase {
 
 static const TestCase kTests[] = {
     { "abi_version",        test_abi_version },
+    { "nvidia_adapter_index", test_nvidia_adapter_index },
     { "null_args",          test_null_args },
     { "session_and_caps",   test_session_and_caps },
     { "missing_dll",        test_missing_dll },

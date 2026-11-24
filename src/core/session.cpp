@@ -51,13 +51,18 @@ std::wstring module_dir()
     return fs::path(buf.data()).parent_path().wstring();
 }
 
-// First adapter whose vendor is NVIDIA, or nullptr. The caller owns the returned reference.
-IDXGIAdapter1* find_nvidia_adapter()
+// Index in EnumAdapters1 order of the first adapter whose vendor is NVIDIA, or -1. When out_adapter is not null it
+// receives that adapter (nullptr when there is none); the caller owns the reference.
+int32_t find_nvidia_adapter(IDXGIAdapter1** out_adapter)
 {
+    if (out_adapter) {
+        *out_adapter = nullptr;
+    }
     IDXGIFactory1* factory = nullptr;
     if (FAILED(CreateDXGIFactory1(__uuidof(IDXGIFactory1), reinterpret_cast<void**>(&factory)))) {
-        return nullptr;
+        return -1;
     }
+    int32_t chosen_index = -1;
     IDXGIAdapter1* chosen = nullptr;
     for (UINT i = 0;; ++i) {
         IDXGIAdapter1* adapter = nullptr;
@@ -68,12 +73,18 @@ IDXGIAdapter1* find_nvidia_adapter()
         adapter->GetDesc1(&desc);
         if (!chosen && desc.VendorId == kNvidiaVendorId) {
             chosen = adapter;
+            chosen_index = static_cast<int32_t>(i);
         } else {
             adapter->Release();
         }
     }
     factory->Release();
-    return chosen;
+    if (out_adapter) {
+        *out_adapter = chosen;
+    } else if (chosen) {
+        chosen->Release();
+    }
+    return chosen_index;
 }
 
 // Driver version from the user-mode driver, as NVIDIA reports it: a.b.c.d with
@@ -155,6 +166,11 @@ RTXENH_API const char* rtxenh_last_error_message(void)
     return last_error();
 }
 
+RTXENH_API int32_t rtxenh_nvidia_adapter_index(void)
+{
+    return find_nvidia_adapter(nullptr);
+}
+
 namespace {
 
 // Path of the NGX log file, read once from the environment (empty: no log).
@@ -229,7 +245,7 @@ RTXENH_API rtxenh_status rtxenh_session_create_ex(const wchar_t* nvidia_dll_dir,
         s->vsr_disabled = no_vsr;
         s->fruc_dlls_present = rtxenh_core::missing_fruc_dll(dir) == nullptr;
 
-        s->adapter = find_nvidia_adapter();
+        find_nvidia_adapter(&s->adapter);
         if (!s->adapter) {
             set_error(RTXENH_ERR_NO_NVIDIA_GPU, "No se encontró ninguna GPU NVIDIA en este equipo.");
             return RTXENH_ERR_NO_NVIDIA_GPU;

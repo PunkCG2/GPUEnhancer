@@ -28,6 +28,10 @@ internal static unsafe partial class NativeMethods
     [LibraryImport(LibraryName)]
     public static partial int rtxenh_query_capabilities(nint session, RtxenhCapabilities* outCaps);
 
+    // DXGI index of the NVIDIA adapter the native session uses, or -1 when there is none.
+    [LibraryImport(LibraryName)]
+    public static partial int rtxenh_nvidia_adapter_index();
+
     [LibraryImport(LibraryName)]
     public static partial int rtxenh_vsr_create(nint session,
         uint inWidth, uint inHeight, uint outWidth, uint outHeight, uint quality, out nint outVsr);

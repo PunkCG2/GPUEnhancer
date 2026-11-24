@@ -85,6 +85,30 @@ public static class GenerativeUpscaler
     internal static int ModelFactor(int inWidth, int inHeight, int outWidth, int outHeight) =>
         outWidth <= 2 * inWidth && outHeight <= 2 * inHeight ? 2 : Factor;
 
+    private static readonly Lazy<int> DmlDevice = new(QueryDmlDeviceId);
+
+    /// DirectML device_id of the NVIDIA GPU. DirectML numbers the adapters in DXGI EnumAdapters1 order, the order the
+    /// native core uses to pick its adapter. Adapter 0 can be an integrated GPU on a laptop, so it is not used when the
+    /// NVIDIA index is known. 0 when the native core cannot tell (no NVIDIA adapter or no native library).
+    internal static int DmlDeviceId() => DmlDevice.Value;
+
+    private static int QueryDmlDeviceId()
+    {
+        try
+        {
+            int index = NativeMethods.rtxenh_nvidia_adapter_index();
+            return index >= 0 ? index : 0;
+        }
+        catch (DllNotFoundException)
+        {
+            return 0;
+        }
+        catch (EntryPointNotFoundException)
+        {
+            return 0;
+        }
+    }
+
     private static LoadedModel LoadModel(string modelDirectory, string fileName)
     {
         string path = Path.GetFullPath(Path.Combine(modelDirectory, fileName));
@@ -101,7 +125,7 @@ public static class GenerativeUpscaler
                     EnableMemoryPattern = false,
                     ExecutionMode = ExecutionMode.ORT_SEQUENTIAL,
                 };
-                options.AppendExecutionProvider_DML(0);
+                options.AppendExecutionProvider_DML(DmlDeviceId());
 
                 var session = new InferenceSession(path, options);
                 var loaded = new LoadedModel(session);

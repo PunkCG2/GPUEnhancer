@@ -71,6 +71,10 @@ RTXENH_API rtxenh_status rtxenh_session_create(const wchar_t* nvidia_dll_dir, rt
 RTXENH_API void          rtxenh_session_destroy(rtxenh_session* session);
 RTXENH_API rtxenh_status rtxenh_query_capabilities(rtxenh_session* session, rtxenh_capabilities* out_caps);
 
+/* Index of the first NVIDIA adapter in IDXGIFactory1::EnumAdapters1 order, the adapter a session uses; -1 when there
+   is none or DXGI cannot be initialised. The DirectML device_id of ONNX Runtime uses the same order. */
+RTXENH_API int32_t       rtxenh_nvidia_adapter_index(void);
+
 RTXENH_API rtxenh_status rtxenh_vsr_create(rtxenh_session* session,
                                            uint32_t in_width, uint32_t in_height,
                                            uint32_t out_width, uint32_t out_height,

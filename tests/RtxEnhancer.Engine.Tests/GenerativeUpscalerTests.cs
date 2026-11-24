@@ -336,4 +336,27 @@ public sealed class GenerativeUpscalerTests : IDisposable
         Assert.Equal(before, a);
         Assert.True(RedSpread(b) > 50, $"red spread {RedSpread(b)}");
     }
+
+    [Fact]
+    public void DmlDeviceId_is_a_valid_adapter_index()
+    {
+        Assert.True(GenerativeUpscaler.DmlDeviceId() >= 0);
+    }
+
+    [Fact]
+    public void DmlDeviceId_is_the_NVIDIA_adapter_of_the_native_core()
+    {
+        int native;
+        try
+        {
+            native = NativeMethods.rtxenh_nvidia_adapter_index();
+        }
+        catch (DllNotFoundException)
+        {
+            return; // The native core is not in the test folder: nothing to compare with.
+        }
+
+        // -1 (no NVIDIA adapter) falls back to adapter 0, as the upscaler does.
+        Assert.Equal(Math.Max(0, native), GenerativeUpscaler.DmlDeviceId());
+    }
 }
