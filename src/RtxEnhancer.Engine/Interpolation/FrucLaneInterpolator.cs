@@ -7,8 +7,9 @@ namespace RtxEnhancer.Engine;
 public sealed record WorkerCommand(string ExePath, IReadOnlyList<string> Arguments);
 
 /// FRUC interpolation with one worker process per lane. A FRUC instance interpolates one frame per pair, and two
-/// instances in the same process do not work, so each lane is its own process. Every lane receives every source
-/// frame, so each keeps the same history; only the lanes with a requested phase produce a frame.
+/// instances in the same process do not work, so each lane is its own process. Every lane receives every pushed
+/// source frame, so each keeps the same history; only the lanes with a requested phase produce a frame. Frames
+/// passed over with Skip are sent to no lane.
 public sealed class FrucLaneInterpolator : IFrameInterpolator
 {
     // Timestamps are only relative: one source interval is IntervalMs. FRUC uses the fraction of the output
@@ -19,18 +20,16 @@ public sealed class FrucLaneInterpolator : IFrameInterpolator
     private const int DisposeGraceMs = 5_000;
     private const int StderrLines = 20;
 
-    private sealed class Lane(Process process, FfmpegRunner.StderrTail stderr, byte[] output)
+    private sealed class Lane(Process process, FfmpegRunner.StderrTail stderr)
     {
         public Process Process { get; } = process;
         public FfmpegRunner.StderrTail Stderr { get; } = stderr;
-        public byte[] Output { get; } = output;
         public bool Repeated { get; set; }
     }
 
     private readonly object _lock = new();
     private readonly List<Lane> _lanes = new();
     private readonly List<int> _processIds = new();
-    private readonly byte[] _frame;
     private readonly int _frameBytes;
     private long _index;
     private bool _disposed;    // no more pushes
@@ -42,7 +41,6 @@ public sealed class FrucLaneInterpolator : IFrameInterpolator
     private FrucLaneInterpolator(int width, int height, PixelFormat format)
     {
         _frameBytes = FrameLayout.ByteCount(format, width, height);
-        _frame = new byte[_frameBytes];
     }
 
     public FrucLaneInterpolator(WorkerCommand worker, int lanes, int width, int height,
@@ -217,15 +215,19 @@ public sealed class FrucLaneInterpolator : IFrameInterpolator
         }
     }
 
-    public IReadOnlyList<InterpolatedFrame> Push(ReadOnlySpan<byte> frame, IReadOnlyList<double> phases)
+    public IReadOnlyList<InterpolatedFrame> Push(ReadOnlyMemory<byte> frame, IReadOnlyList<double> phases,
+        IReadOnlyList<byte[]> destinations)
     {
         ArgumentNullException.ThrowIfNull(phases);
+        ArgumentNullException.ThrowIfNull(destinations);
         ThrowIfUnusable();
         if (frame.Length != _frameBytes)
             throw new ArgumentException(EngineText.Get("Err_FrameSizeLanes"), nameof(frame));
         if (phases.Count > _lanes.Count)
             throw new ArgumentException(
                 EngineText.Format("Err_TooManyPhasesLanes", phases.Count, _lanes.Count), nameof(phases));
+        if (destinations.Count != phases.Count)
+            throw new ArgumentException("One destination buffer is needed for each phase.", nameof(destinations));
         if (_index == 0 && phases.Count > 0)
             throw new ArgumentException(EngineText.Get("Err_FirstFrameNoPhases"), nameof(phases));
         foreach (double phase in phases)
@@ -233,22 +235,29 @@ public sealed class FrucLaneInterpolator : IFrameInterpolator
             if (!(phase > 0 && phase < 1))
                 throw new ArgumentOutOfRangeException(nameof(phases), phase, EngineText.Get("Err_PhaseRange"));
         }
+        foreach (byte[] destination in destinations)
+        {
+            if (destination.Length != _frameBytes)
+                throw new ArgumentException("A destination buffer does not have the frame size.",
+                    nameof(destinations));
+        }
 
-        frame.CopyTo(_frame);
         double timestampMs = _index * IntervalMs;
 
-        // Every lane gets the frame in its own task: write the request, then read the reply.
+        // Every lane gets the frame in its own task: write the request, then read the reply. The tasks finish
+        // before Push returns, so the lanes read the caller's frame and write the caller's buffers in place.
         var tasks = new Task[_lanes.Count];
         for (int i = 0; i < _lanes.Count; i++)
         {
             Lane lane = _lanes[i];
             bool wanted = i < phases.Count;
             double outTimestampMs = wanted ? (_index - 1 + phases[i]) * IntervalMs : double.NaN;
+            byte[]? destination = wanted ? destinations[i] : null;
             tasks[i] = Task.Run(() =>
             {
                 try
                 {
-                    Exchange(lane, timestampMs, outTimestampMs, wanted);
+                    Exchange(lane, frame, timestampMs, outTimestampMs, destination);
                 }
                 catch (Exception ex)
                 {
@@ -268,9 +277,16 @@ public sealed class FrucLaneInterpolator : IFrameInterpolator
 
         var result = new InterpolatedFrame[phases.Count];
         for (int i = 0; i < phases.Count; i++)
-            result[i] = new InterpolatedFrame(phases[i], _lanes[i].Output, _lanes[i].Repeated);
+            result[i] = new InterpolatedFrame(phases[i], destinations[i], _lanes[i].Repeated);
         _index++;
         return result;
+    }
+
+    /// Advances the timestamp index by one frame; no lane is sent anything.
+    public void Skip()
+    {
+        ThrowIfUnusable();
+        _index++;
     }
 
     /// Kills every lane at once. Used to cancel: a Push that is waiting for a lane then fails.
@@ -318,15 +334,17 @@ public sealed class FrucLaneInterpolator : IFrameInterpolator
         Abort();
     }
 
-    // Writes the request to one lane and reads its reply. The lane's own output buffer receives the frame.
-    private void Exchange(Lane lane, double timestampMs, double outTimestampMs, bool wanted)
+    // Writes the request to one lane and reads its reply. The reply is read into destination, or nothing is read
+    // when the lane has no phase (destination is null).
+    private void Exchange(Lane lane, ReadOnlyMemory<byte> frame, double timestampMs, double outTimestampMs,
+        byte[]? destination)
     {
         try
         {
             FrucWorkerProtocol.WriteFrameRequest(lane.Process.StandardInput.BaseStream, timestampMs,
-                outTimestampMs, _frame);
+                outTimestampMs, frame.Span);
 
-            Span<byte> pixels = wanted ? lane.Output.AsSpan() : Span<byte>.Empty;
+            Span<byte> pixels = destination is null ? Span<byte>.Empty : destination.AsSpan();
             int status = FrucWorkerProtocol.ReadFrameResponse(lane.Process.StandardOutput.BaseStream, pixels,
                 out bool repeated, out string? message);
             if (status != 0)
@@ -368,7 +386,7 @@ public sealed class FrucLaneInterpolator : IFrameInterpolator
         }
         process.BeginErrorReadLine();
 
-        var lane = new Lane(process, stderr, new byte[_frameBytes]);
+        var lane = new Lane(process, stderr);
         lock (_lock)
         {
             _lanes.Add(lane);

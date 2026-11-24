@@ -21,6 +21,18 @@ public sealed class InProcessFrameInterpolatorTests
         new(core, 4, 4, PixelFormat.Rgba8, Bt709);
 
     [Fact]
+    public void Result_is_written_into_the_caller_buffer()
+    {
+        using var interp = Create(new FakeCore());
+        interp.Push(Solid(0), []);
+        byte[] destination = new byte[64];
+        IReadOnlyList<InterpolatedFrame> result = interp.Push(Solid(200), [0.5], [destination]);
+
+        Assert.Same(destination, result[0].Pixels);
+        Assert.True(destination.Any(b => b != 0), "The caller buffer was not written.");
+    }
+
+    [Fact]
     public void Midpoint()
     {
         using var interp = Create(new FakeCore());

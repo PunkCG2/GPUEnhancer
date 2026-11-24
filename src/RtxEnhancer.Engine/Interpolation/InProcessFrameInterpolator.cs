@@ -9,7 +9,6 @@ public sealed class InProcessFrameInterpolator : IFrameInterpolator
 
     private readonly IFruc _fruc;
     private readonly int _frameBytes;
-    private readonly byte[] _output;
     private long _index;
     private bool _disposed;
 
@@ -19,7 +18,6 @@ public sealed class InProcessFrameInterpolator : IFrameInterpolator
         ArgumentNullException.ThrowIfNull(core);
 
         _frameBytes = FrameLayout.ByteCount(format, width, height);
-        _output = new byte[_frameBytes];
         try
         {
             _fruc = core.CreateFruc(width, height, format, colorSpace);
@@ -30,22 +28,32 @@ public sealed class InProcessFrameInterpolator : IFrameInterpolator
         }
     }
 
-    /// At most one phase per frame. The returned pixels belong to this interpolator and are valid until the next Push.
-    public IReadOnlyList<InterpolatedFrame> Push(ReadOnlySpan<byte> frame, IReadOnlyList<double> phases)
+    /// At most one phase per frame. The frame for the phase is written into destinations[0].
+    public IReadOnlyList<InterpolatedFrame> Push(ReadOnlyMemory<byte> frame, IReadOnlyList<double> phases,
+        IReadOnlyList<byte[]> destinations)
     {
         ArgumentNullException.ThrowIfNull(phases);
+        ArgumentNullException.ThrowIfNull(destinations);
         ObjectDisposedException.ThrowIf(_disposed, this);
         if (frame.Length != _frameBytes)
             throw new ArgumentException(EngineText.Get("Err_FrameSizeInterpolator"), nameof(frame));
         if (phases.Count > 1)
             throw new ArgumentException(
                 EngineText.Format("Err_TooManyPhasesInProcess", phases.Count), nameof(phases));
+        if (destinations.Count != phases.Count)
+            throw new ArgumentException("One destination buffer is needed for each phase.", nameof(destinations));
         if (_index == 0 && phases.Count > 0)
             throw new ArgumentException(EngineText.Get("Err_FirstFrameNoPhases"), nameof(phases));
         foreach (double phase in phases)
         {
             if (!(phase > 0 && phase < 1))
                 throw new ArgumentOutOfRangeException(nameof(phases), phase, EngineText.Get("Err_PhaseRange"));
+        }
+        foreach (byte[] destination in destinations)
+        {
+            if (destination.Length != _frameBytes)
+                throw new ArgumentException("A destination buffer does not have the frame size.",
+                    nameof(destinations));
         }
 
         bool skip = phases.Count == 0;
@@ -55,8 +63,8 @@ public sealed class InProcessFrameInterpolator : IFrameInterpolator
         bool repeated;
         try
         {
-            Span<byte> output = skip ? Span<byte>.Empty : _output.AsSpan();
-            repeated = _fruc.Process(frame, timestampMs, outTimestampMs, output, skip);
+            Span<byte> output = skip ? Span<byte>.Empty : destinations[0].AsSpan();
+            repeated = _fruc.Process(frame.Span, timestampMs, outTimestampMs, output, skip);
         }
         catch (Exception ex)
         {
@@ -65,7 +73,14 @@ public sealed class InProcessFrameInterpolator : IFrameInterpolator
 
         _index++;
         if (skip) return Array.Empty<InterpolatedFrame>();
-        return [new InterpolatedFrame(phases[0], _output, repeated)];
+        return [new InterpolatedFrame(phases[0], destinations[0], repeated)];
+    }
+
+    /// Advances the timestamp index by one frame; FRUC is not called.
+    public void Skip()
+    {
+        ObjectDisposedException.ThrowIf(_disposed, this);
+        _index++;
     }
 
     /// Releases the FRUC instance. The core stays usable.
