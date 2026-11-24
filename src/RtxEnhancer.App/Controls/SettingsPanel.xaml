@@ -19,7 +19,8 @@
                 <!-- Two columns in the portrait and ultrawide layouts, one in the landscape layout. -->
                 <!-- Two columns in the portrait and ultrawide layouts, one in the landscape layout. Each block keeps
                      its own height: no equal-height cells. -->
-                <Grid IsEnabled="{Binding Selected.IsEditable, FallbackValue=False}" Margin="0,4,0,0">
+                <Grid IsEnabled="{Binding Selected.IsEditable, FallbackValue=False}" Margin="0,4,0,0"
+                      Visibility="{Binding Selected, Converter={StaticResource NotNullToVisibility}}">
                     <Grid.ColumnDefinitions>
                         <ColumnDefinition Width="*"/>
                         <ColumnDefinition Width="*"/>

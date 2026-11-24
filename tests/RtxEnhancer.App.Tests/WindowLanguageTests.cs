@@ -143,6 +143,11 @@ public sealed class WindowLanguageTests
                 .Single(b => b.Content as string == Localizer.GetFor(AppLanguage.Es, "Settings_Requeue"));
             Assert.False(generate.IsVisible);
             Assert.False(requeue.IsVisible);
+
+            // The settings of a row are hidden too: only the hint is shown.
+            TextBlock method = Descendants(window).OfType<TextBlock>()
+                .First(t => t.Text == Localizer.GetFor(AppLanguage.Es, "Settings_Method"));
+            Assert.False(method.IsVisible);
         });
     }
 
