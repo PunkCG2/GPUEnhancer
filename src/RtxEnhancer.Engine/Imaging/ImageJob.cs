@@ -8,6 +8,7 @@ public sealed record ImageJob(string InputPath, string OutputPath, ScaleRequest 
     UpscaleMethod Method = UpscaleMethod.Vsr,
     string? ModelDirectory = null,      // Generative only: folder of the model; null = the default folder
     bool Lossless = false,              // WebP only: lossless encoding, Compression is not used
-    int MixIntensity = 50);             // Mixed only: 10, 20, ..., 90, the share of the generative result
+    int MixIntensity = 50,              // Mixed only: 10, 20, ..., 90, the share of the generative result
+    ImageInfo? Info = null);            // the properties of InputPath, as ImageIo.Probe gives them; null = probe here
 
 public sealed record ImageResult(string OutputPath, int Width, int Height, TimeSpan Elapsed);

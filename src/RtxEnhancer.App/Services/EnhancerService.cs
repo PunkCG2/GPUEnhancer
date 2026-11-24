@@ -1,4 +1,4 @@
-using System.Diagnostics;
+﻿using System.Diagnostics;
 using System.IO;
 using System.Globalization;
 using RtxEnhancer.App.Logic;
@@ -514,7 +514,10 @@ public sealed class EnhancerService : IEnhancerService
         var job = new Engine.ImageJob(request.Media.Path, Path.GetFullPath(request.OutputPath),
             ToEngineScale(request.Scale), request.Quality, ToEngineImageFormat(request.ImageFormat),
             request.Compression, request.Overwrite, Method: ToEngineMethod(request.Method), ModelDirectory: ModelDirectory,
-            Lossless: request.Lossless, MixIntensity: request.MixIntensity);
+            Lossless: request.Lossless, MixIntensity: request.MixIntensity,
+            // The properties the probe gave when the file was added, so the picture is not probed again.
+            Info: new Engine.ImageInfo(request.Media.Width, request.Media.Height, request.Media.HasAlpha,
+                FormatOf(request.Media.FormatName)));
         Engine.ImageResult result = new Engine.ImageProcessor(core).Process(job, token);
         return new ProcessResult(result.OutputPath, result.Width, result.Height, result.Elapsed, 0, 0, []);
     }
