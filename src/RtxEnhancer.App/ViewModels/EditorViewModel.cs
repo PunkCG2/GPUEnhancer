@@ -279,7 +279,7 @@ public sealed class EditorViewModel : ObservableObject
         _media = media;
         _timeline = timeline;
         _cursorSeconds = 0;
-        _framePath = null;
+        ClearFrame();
         _cropPreset = CropPreset.Original;
         _cropRect = CropFrame.Largest(CropPreset.Original, media.Width, media.Height);
         _volume = DefaultVolume;
@@ -404,7 +404,12 @@ public sealed class EditorViewModel : ObservableObject
 
             _cropPreset = value;
             _cropRect = CropFrame.Largest(value, media.Width, media.Height);
-            RefreshAll();
+            // The export size may change the codec choices: PushExportInputs tells them only when they changed.
+            OnPropertyChanged(nameof(CropPreset));
+            OnPropertyChanged(nameof(CropRect));
+            OnPropertyChanged(nameof(HasChanges));
+            PushExportInputs();
+            RaiseCommands();
         }
     }
 
@@ -454,7 +459,12 @@ public sealed class EditorViewModel : ObservableObject
             }
 
             _volume = snapped;
-            RefreshAll();
+            OnPropertyChanged(nameof(Volume));
+            OnPropertyChanged(nameof(VolumeText));
+            OnPropertyChanged(nameof(HasChanges));
+            OnPropertyChanged(nameof(AudioNotice));
+            PushExportInputs();
+            RaiseCommands();
         }
     }
 
@@ -470,7 +480,9 @@ public sealed class EditorViewModel : ObservableObject
             }
 
             _slowAudio = value;
-            RefreshAll();
+            OnPropertyChanged(nameof(SlowAudio));
+            PushExportInputs();
+            RaiseCommands();
         }
     }
 
@@ -751,7 +763,7 @@ public sealed class EditorViewModel : ObservableObject
         var media = _media;
         if (media is null)
         {
-            FramePath = null;
+            ClearFrame();
             return;
         }
 
@@ -788,8 +800,19 @@ public sealed class EditorViewModel : ObservableObject
         catch (Exception ex)
         {
             // No frame for this position: the picture is cleared and the error says why.
-            FramePath = null;
+            ClearFrame();
             ErrorText = ex.Message;
+        }
+    }
+
+    // Caller: the UI thread. Drops the picture first, so the binding no longer reads the file, then deletes the file.
+    private void ClearFrame()
+    {
+        string? previous = FramePath;
+        FramePath = null;
+        if (previous is not null)
+        {
+            DeleteFrameFile(previous);
         }
     }
 
@@ -892,14 +915,26 @@ public sealed class EditorViewModel : ObservableObject
         RaiseCommands();
     }
 
-    // Caller: the UI thread. A change of the export choices: the codec, the audio... are all read again, except the
-    // quality, which only changes its own value.
+    // Caller: the UI thread. A change of the export choices. The quality only changes its own value. The audio choice
+    // also shows or hides the bitrate and the volume, so the export options and the audio notice are told. The codec
+    // and the bitrate only change their own choice: the bindings already show it.
     private void OnExportChanged(VideoExportChange change)
     {
-        if (change != VideoExportChange.Quality)
+        if (change == VideoExportChange.Quality)
         {
-            RefreshAll();
+            return;
         }
+
+        if (change == VideoExportChange.Audio)
+        {
+            Export.Refresh();
+            OnPropertyChanged(nameof(IsVolumeEnabled));
+            OnPropertyChanged(nameof(AudioNotice));
+            OnPropertyChanged(nameof(HasChanges));
+        }
+
+        PushExportInputs();
+        RaiseCommands();
     }
 
     // Caller: the UI thread. Remembers the trim and the slow sections the lists were built from.
