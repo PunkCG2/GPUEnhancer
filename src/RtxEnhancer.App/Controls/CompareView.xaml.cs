@@ -297,7 +297,7 @@ public partial class CompareView : UserControl
                 return;
             }
             ForgetImages();
-            BitmapImage? frame = Load(png);
+            BitmapSource? frame = Load(png);
             ProcessedImage.Source = frame;
             OriginalImage.Source = frame;
             Layout();
@@ -326,8 +326,8 @@ public partial class CompareView : UserControl
 
     private async Task ShowImagesAsync(int version, string originalPath, string processedPath)
     {
-        BitmapImage? original;
-        BitmapImage? processed;
+        BitmapSource? original;
+        BitmapSource? processed;
         if (originalPath == processedPath)
         {
             original = await Task.Run(() => Load(originalPath)).ConfigureAwait(true);
@@ -335,8 +335,8 @@ public partial class CompareView : UserControl
         }
         else
         {
-            Task<BitmapImage?> originalTask = Task.Run(() => Load(originalPath));
-            Task<BitmapImage?> processedTask = Task.Run(() => Load(processedPath));
+            Task<BitmapSource?> originalTask = Task.Run(() => Load(originalPath));
+            Task<BitmapSource?> processedTask = Task.Run(() => Load(processedPath));
             original = await originalTask.ConfigureAwait(true);
             processed = await processedTask.ConfigureAwait(true);
         }
@@ -359,27 +359,11 @@ public partial class CompareView : UserControl
         _imageVersion = unchecked(_imageVersion + 1);
     }
 
-    // The picture of a file, or null when Windows cannot read it (a missing file, or a format without a decoder
-    // installed). A picture that cannot be shown must not close the program. Each call is one decode.
-    private BitmapImage? Load(string path)
+    // The picture of a file, or null when it cannot be read (see ImageLoader). Each call is one decode.
+    private BitmapSource? Load(string path)
     {
         Interlocked.Increment(ref _decodeCount);
-        try
-        {
-            var image = new BitmapImage();
-            image.BeginInit();
-            image.CacheOption = BitmapCacheOption.OnLoad;
-            image.UriSource = new Uri(path);
-            image.EndInit();
-            image.Freeze();
-            return image;
-        }
-        catch (Exception ex) when (ex is NotSupportedException or System.IO.IOException or UnauthorizedAccessException
-                                       or ArgumentException or UriFormatException
-                                       or System.Runtime.InteropServices.COMException or InvalidOperationException)
-        {
-            return null;
-        }
+        return ImageLoader.Load(path);
     }
 
     // ---------- Layout ----------

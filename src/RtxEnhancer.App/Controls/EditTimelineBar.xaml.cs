@@ -40,9 +40,9 @@ public partial class EditTimelineBar : UserControl
 
     private enum Handle { None, Cursor, MarkIn, MarkOut }
 
-    private static readonly SolidColorBrush TrackBrush = Solid(Color.FromRgb(0x26, 0x26, 0x26));
-    private static readonly SolidColorBrush MarkBrush = Solid(Color.FromRgb(0xFF, 0xC8, 0x57));
-    private static readonly SolidColorBrush CursorBrush = Solid(Colors.White);
+    private static readonly SolidColorBrush TrackBrush = CanvasShapes.Solid(Color.FromRgb(0x26, 0x26, 0x26));
+    private static readonly SolidColorBrush MarkBrush = CanvasShapes.Solid(Color.FromRgb(0xFF, 0xC8, 0x57));
+    private static readonly SolidColorBrush CursorBrush = CanvasShapes.Solid(Colors.White);
 
     private Handle _dragging = Handle.None;
 
@@ -318,13 +318,11 @@ public partial class EditTimelineBar : UserControl
         band.Rect.Width = Math.Max(1, right - left);
         band.Rect.Height = height;
         band.Rect.Opacity = mark.CpuFrames ? 0.8 : 0.45;
-        Canvas.SetLeft(band.Rect, left);
-        Canvas.SetTop(band.Rect, 0);
+        CanvasShapes.Place(band.Rect, left, 0);
         band.Rect.Visibility = Visibility.Visible;
 
         band.Label.Text = $"{mark.Factor}x";
-        Canvas.SetLeft(band.Label, left + 4);
-        Canvas.SetTop(band.Label, 2);
+        CanvasShapes.Place(band.Label, left + 4, 2);
         band.Label.Visibility = Visibility.Visible;
     }
 
@@ -338,15 +336,7 @@ public partial class EditTimelineBar : UserControl
         }
         line.Width = thickness;
         line.Height = height;
-        Canvas.SetLeft(line, position - thickness / 2);
-        Canvas.SetTop(line, 0);
+        CanvasShapes.Place(line, position - thickness / 2, 0);
         line.Visibility = Visibility.Visible;
-    }
-
-    private static SolidColorBrush Solid(Color color)
-    {
-        var brush = new SolidColorBrush(color);
-        brush.Freeze();
-        return brush;
     }
 }

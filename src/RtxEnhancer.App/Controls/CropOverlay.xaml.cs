@@ -34,10 +34,10 @@ public partial class CropOverlay : UserControl
     private const double HandleGrab = 10;
     private const double HandleSize = 10;
 
-    private static readonly SolidColorBrush ShadeBrush = Solid(Color.FromArgb(0x88, 0, 0, 0));
-    private static readonly SolidColorBrush FrameBrush = Solid(Colors.White);
-    private static readonly SolidColorBrush HandleFillBrush = Solid(Colors.White);
-    private static readonly SolidColorBrush HandleStrokeBrush = Solid(Colors.Black);
+    private static readonly SolidColorBrush ShadeBrush = CanvasShapes.Solid(Color.FromArgb(0x88, 0, 0, 0));
+    private static readonly SolidColorBrush FrameBrush = CanvasShapes.Solid(Colors.White);
+    private static readonly SolidColorBrush HandleFillBrush = CanvasShapes.Solid(Colors.White);
+    private static readonly SolidColorBrush HandleStrokeBrush = CanvasShapes.Solid(Colors.Black);
 
     internal enum DragMode { None, Move, Resize }
 
@@ -71,8 +71,7 @@ public partial class CropOverlay : UserControl
         {
             Surface.Children.Add(handle);
         }
-        Canvas.SetLeft(_shade, 0);
-        Canvas.SetTop(_shade, 0);
+        CanvasShapes.Place(_shade, 0, 0);
         SizeChanged += (_, _) => Redraw();
     }
 
@@ -341,21 +340,12 @@ public partial class CropOverlay : UserControl
 
         _frameShape.Width = w;
         _frameShape.Height = h;
-        Canvas.SetLeft(_frameShape, x);
-        Canvas.SetTop(_frameShape, y);
+        CanvasShapes.Place(_frameShape, x, y);
 
         for (int i = 0; i < _handles.Length; i++)
         {
             Point corner = CornerOnScreen(i, x, y, w, h);
-            Canvas.SetLeft(_handles[i], corner.X - HandleSize / 2);
-            Canvas.SetTop(_handles[i], corner.Y - HandleSize / 2);
+            CanvasShapes.Place(_handles[i], corner.X - HandleSize / 2, corner.Y - HandleSize / 2);
         }
-    }
-
-    private static SolidColorBrush Solid(Color color)
-    {
-        var brush = new SolidColorBrush(color);
-        brush.Freeze();
-        return brush;
     }
 }

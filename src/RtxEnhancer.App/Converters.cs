@@ -3,6 +3,7 @@ using System.IO;
 using System.Windows;
 using System.Windows.Data;
 using System.Windows.Media.Imaging;
+using RtxEnhancer.App.Controls;
 
 namespace RtxEnhancer.App;
 
@@ -90,7 +91,7 @@ public sealed class ImageFileConverter : IValueConverter
 {
     private string? _lastPath;
     private DateTime _lastWriteUtc;
-    private BitmapImage? _lastImage;
+    private BitmapSource? _lastImage;
 
     public object? Convert(object? value, Type targetType, object? parameter, CultureInfo culture)
     {
@@ -99,32 +100,33 @@ public sealed class ImageFileConverter : IValueConverter
             return null;
         }
 
+        DateTime writeUtc;
         try
         {
-            DateTime writeUtc = File.GetLastWriteTimeUtc(path);
-            if (_lastImage is not null && string.Equals(path, _lastPath, StringComparison.OrdinalIgnoreCase)
-                && writeUtc == _lastWriteUtc)
-            {
-                return _lastImage;
-            }
-
-            using var stream = File.OpenRead(path);
-            var image = new BitmapImage();
-            image.BeginInit();
-            image.CacheOption = BitmapCacheOption.OnLoad;
-            image.StreamSource = stream;
-            image.EndInit();
-            image.Freeze();
-            _lastPath = path;
-            _lastWriteUtc = writeUtc;
-            _lastImage = image;
-            return image;
+            writeUtc = File.GetLastWriteTimeUtc(path);
         }
         catch (IOException)
         {
             // Being written or removed: no picture for now.
             return null;
         }
+
+        if (_lastImage is not null && string.Equals(path, _lastPath, StringComparison.OrdinalIgnoreCase)
+            && writeUtc == _lastWriteUtc)
+        {
+            return _lastImage;
+        }
+
+        // Null for a damaged or empty file too: the same as a missing one, and nothing is kept for it.
+        BitmapSource? image = ImageLoader.Load(path);
+        if (image is null)
+        {
+            return null;
+        }
+        _lastPath = path;
+        _lastWriteUtc = writeUtc;
+        _lastImage = image;
+        return image;
     }
 
     public object ConvertBack(object? value, Type targetType, object? parameter, CultureInfo culture) =>
