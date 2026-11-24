@@ -40,7 +40,8 @@ public static class VideoProbe
         return json ?? "";
     }
 
-    private static bool AverageRateMissing(string json)
+    /// True when the JSON has no usable average frame rate: the packets must then be counted (see Probe).
+    internal static bool AverageRateMissing(string json)
     {
         JsonElement video = FirstVideoStream(ParseRoot(json, "")) ?? default;
         if (video.ValueKind != JsonValueKind.Object) return false;

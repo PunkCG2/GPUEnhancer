@@ -24,8 +24,8 @@ public sealed class ImageProcessor(ICore core)
         // 1. Validate before touching any file.
         Validate(job, caps, inputFull, outputFull);
 
-        // 2. Probe and decode.
-        ImageInfo info = ImageIo.Probe(inputFull, cancel);
+        // 2. Probe and decode. The caller's properties are used when given: the file is not probed again.
+        ImageInfo info = job.Info ?? ImageIo.Probe(inputFull, cancel);
         // The generative model has an input limit; it is checked before the picture is decoded.
         if (job.Method is UpscaleMethod.Generative or UpscaleMethod.Mixed)
             GenerativeUpscaler.CheckInputSize(info.Width, info.Height);
@@ -51,9 +51,11 @@ public sealed class ImageProcessor(ICore core)
             vsr.Process(source.Pixels, pixels);
         }
 
-        // 5. Alpha: scaled apart by ffmpeg when the input has alpha; opaque otherwise.
+        // 5. Alpha: scaled apart by ffmpeg when the input has real transparency; opaque otherwise.
+        //    An RGBA input whose alpha bytes are all 255 is opaque too: no alpha plane is scaled or kept.
         //    The alpha written by the core is undefined and always replaced here.
-        if (info.HasAlpha)
+        bool hasAlpha = info.HasAlpha && !AllOpaque(source.Pixels);
+        if (hasAlpha)
         {
             byte[] alphaIn = ExtractAlpha(source.Pixels);
             byte[] alphaOut = ScaleAlpha(alphaIn, info.Width, info.Height, outWidth, outHeight, cancel);
@@ -67,14 +69,14 @@ public sealed class ImageProcessor(ICore core)
         }
 
         // 6. JPG has no alpha: composite over white first so transparent areas do not turn black.
-        if (format == ImageFormat.Jpg && info.HasAlpha)
+        if (format == ImageFormat.Jpg && hasAlpha)
             FlattenOverWhite(pixels);
 
         // 7. Encode. Nothing is written until the encoder finishes successfully.
         cancel.ThrowIfCancellationRequested();
         var result = new RgbaImage(outWidth, outHeight, pixels);
         ImageIo.Encode(outputFull, result, format, job.Compression,
-            keepAlpha: info.HasAlpha && format != ImageFormat.Jpg, cancel, job.FastPng, job.Lossless);
+            keepAlpha: hasAlpha && format != ImageFormat.Jpg, cancel, job.FastPng, job.Lossless);
 
         clock.Stop();
         return new ImageResult(outputFull, outWidth, outHeight, clock.Elapsed);
@@ -116,6 +118,16 @@ public sealed class ImageProcessor(ICore core)
 
         if (job.Compression < 1 || job.Compression > 100)
             throw new EngineException(EngineText.Get("Err_CompressionRange"));
+    }
+
+    // True when every alpha byte of the RGBA pixels is 255: such a picture has no transparency to keep.
+    private static bool AllOpaque(byte[] rgba)
+    {
+        for (int i = 3; i < rgba.Length; i += 4)
+        {
+            if (rgba[i] != Opaque) return false;
+        }
+        return true;
     }
 
     private static byte[] ExtractAlpha(byte[] rgba)
