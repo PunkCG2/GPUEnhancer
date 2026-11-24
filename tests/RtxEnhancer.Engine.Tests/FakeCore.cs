@@ -93,9 +93,6 @@ public sealed class FakeCore : ICore
         return FrucFailOnRequest is { } at ? new RtxEnhancer.FakeWorker.FaultyFruc(fruc, at, -1) : fruc;
     }
 
-    public IVsr CreateVsr(int inWidth, int inHeight, int outWidth, int outHeight, int quality)
-        => CreateVsr(inWidth, inHeight, outWidth, outHeight, quality, PixelFormat.Rgba8, default);
-
     public IVsr CreateVsr(int inWidth, int inHeight, int outWidth, int outHeight, int quality,
         PixelFormat format, ColorSpace colorSpace)
     {

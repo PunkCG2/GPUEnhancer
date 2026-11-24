@@ -53,11 +53,16 @@ public static partial class EngineText
         _ => throw new ArgumentOutOfRangeException(nameof(language)),
     };
 
-    private static CultureInfo CultureOf(EngineLanguage language) => language switch
+    // Cached, read-only cultures: no user overrides of the Windows number format, and no allocation per message.
+    private static readonly CultureInfo SpanishCulture = CultureInfo.GetCultureInfo("es-ES");
+    private static readonly CultureInfo EnglishCulture = CultureInfo.GetCultureInfo("en-US");
+    private static readonly CultureInfo PortugueseBrCulture = CultureInfo.GetCultureInfo("pt-BR");
+
+    internal static CultureInfo CultureOf(EngineLanguage language) => language switch
     {
-        EngineLanguage.Es => new CultureInfo("es-ES"),
-        EngineLanguage.En => new CultureInfo("en-US"),
-        EngineLanguage.PtBr => new CultureInfo("pt-BR"),
+        EngineLanguage.Es => SpanishCulture,
+        EngineLanguage.En => EnglishCulture,
+        EngineLanguage.PtBr => PortugueseBrCulture,
         _ => throw new ArgumentOutOfRangeException(nameof(language)),
     };
 }

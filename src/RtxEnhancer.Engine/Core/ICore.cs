@@ -46,9 +46,6 @@ public interface ICore : IDisposable
 {
     CoreCapabilities Capabilities { get; }
 
-    /// RGBA8 in and out, BT.709 limited range (the default of the native core).
-    IVsr CreateVsr(int inWidth, int inHeight, int outWidth, int outHeight, int quality);
-
     /// Frames in the given format on both sides; colorSpace applies to NV12 frames.
     IVsr CreateVsr(int inWidth, int inHeight, int outWidth, int outHeight, int quality,
         PixelFormat format, ColorSpace colorSpace);
