@@ -6,9 +6,10 @@
          (the queue row's Export or the editor's Export), so the bindings have no prefix. The host sets IsEnabled. -->
     <StackPanel>
         <TextBlock Text="{Binding Path=[Settings_Codec], Mode=OneWay, Source={x:Static loc:Loc.Source}}" Style="{StaticResource SectionTitle}"/>
-        <ComboBox ItemsSource="{Binding CodecOptions}" SelectedItem="{Binding SelectedCodec, Mode=TwoWay}"
+        <ComboBox x:Name="CodecCombo" ItemsSource="{Binding CodecOptions}" SelectedItem="{Binding SelectedCodec, Mode=TwoWay}"
                   DisplayMemberPath="Label" ItemContainerStyle="{StaticResource ComboItem}"
-                  ToolTip="{Binding CodecTip}"/>
+                  ToolTip="{Binding CodecTip}"
+                  AutomationProperties.Name="{Binding Path=[Settings_Codec], Mode=OneWay, Source={x:Static loc:Loc.Source}}"/>
 
         <TextBlock Text="{Binding Path=[Settings_ExportQuality], Mode=OneWay, Source={x:Static loc:Loc.Source}}" Style="{StaticResource SectionTitle}"/>
         <Grid>

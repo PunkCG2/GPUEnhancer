@@ -39,6 +39,22 @@ public sealed class EditPanelTests
         return panel;
     }
 
+    // While the original plays, the play button says it pauses the video (not the preview), for the tooltip and the name.
+    [Fact]
+    public void Play_button_while_playing_says_pause_the_video_in_tooltip_and_name()
+    {
+        StaHost.Run(() =>
+        {
+            EditPanel panel = PlayingPanel();
+            string expected = Loc.Localizer["Edit_PauseTip"];
+
+            Assert.True(panel.IsPlayingForTest);
+            Assert.Equal(expected, panel.PlayButton.ToolTip);
+            Assert.Equal(expected, System.Windows.Automation.AutomationProperties.GetName(panel.PlayButton));
+            Assert.NotEqual(Loc.Localizer["Preview_PauseTip"], expected);
+        });
+    }
+
     // Leaving the Edit tab collapses the panel: the original must stop with it, as the Enhance tab has no control for it.
     // The panel is shown in a window: a visibility change is only seen by an element that is in a visual tree. The
     // window is not closed: closing the last window would shut down the application the other tests share.

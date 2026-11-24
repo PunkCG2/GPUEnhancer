@@ -41,9 +41,10 @@
                     <ColumnDefinition Width="*"/>
                     <ColumnDefinition Width="Auto"/>
                 </Grid.ColumnDefinitions>
-                <Slider Grid.Column="0" Minimum="0" Maximum="{Binding Selected.DurationSeconds}"
+                <Slider x:Name="TimelineSlider" Grid.Column="0" Minimum="0" Maximum="{Binding Selected.DurationSeconds}"
                         Value="{Binding Selected.CursorSeconds, Mode=TwoWay}" IsMoveToPointEnabled="True"
-                        VerticalAlignment="Center"/>
+                        VerticalAlignment="Center"
+                        AutomationProperties.Name="{Binding Path=[Preview_TimelineName], Mode=OneWay, Source={x:Static loc:Loc.Source}}"/>
                 <TextBlock Grid.Column="1" Text="{Binding Selected.CursorText}" Margin="10,0,0,0" VerticalAlignment="Center"/>
             </Grid>
             <Grid Margin="0,8,0,0">

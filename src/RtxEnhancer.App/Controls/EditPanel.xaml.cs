@@ -333,7 +333,7 @@ public partial class EditPanel : UserControl
         PlayGlyph.Text = _playing ? Glyphs.Pause : Glyphs.Play;
         string tip = _playFailed
             ? Loc.Localizer["Edit_PlayUnavailable"]
-            : _playing ? Loc.Localizer["Preview_PauseTip"] : Loc.Localizer["Edit_Play"];
+            : _playing ? Loc.Localizer["Edit_PauseTip"] : Loc.Localizer["Edit_Play"];
         PlayButton.ToolTip = tip;
         AutomationProperties.SetName(PlayButton, tip);
     }

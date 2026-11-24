@@ -4,6 +4,7 @@ using System.Windows.Controls;
 using System.Windows.Data;
 using System.Windows.Media;
 using RtxEnhancer.App.Controls;
+using RtxEnhancer.App.Localization;
 using RtxEnhancer.App.Logic;
 using RtxEnhancer.App.Services;
 using RtxEnhancer.App.ViewModels;
@@ -193,6 +194,32 @@ public sealed class ExportControlsTests
                 .Select(text => text.Text)
                 .ToArray();
             Assert.True(literal.Length == 0, "Texto literal: " + string.Join(" | ", literal));
+        });
+    }
+
+    // Icon-only or unlabeled controls read their accessible name aloud: each one of these has a name that is the text
+    // of its tooltip or its title, not an ellipsis or an empty string.
+    [Fact]
+    public void Controls_without_visible_text_have_an_accessible_name()
+    {
+        StaHost.Run(() =>
+        {
+            QueueViewModel queue = NewQueue(Samples.Clip);
+            queue.Selected = queue.Items[0];
+            MainWindow window = LayoutPlacementTests.Open(queue, Width, Height, LayoutMode.Landscape);
+            SettingsPanel settings = Settings(window);
+
+            Assert.Equal(Loc.Localizer["Preview_TimelineName"],
+                System.Windows.Automation.AutomationProperties.GetName(LayoutPlacementTests.Panel<PreviewPanel>(window).TimelineSlider));
+            Assert.Equal(Loc.Localizer["Footer_BrowseTip"],
+                System.Windows.Automation.AutomationProperties.GetName(LayoutPlacementTests.Panel<FooterBar>(window).BrowseButton));
+            Assert.Equal(Loc.Localizer["Settings_WidthTip"],
+                System.Windows.Automation.AutomationProperties.GetName(Find<TextBox>(settings, "WidthBox")));
+            Assert.Equal(Loc.Localizer["Settings_HeightTip"],
+                System.Windows.Automation.AutomationProperties.GetName(Find<TextBox>(settings, "HeightBox")));
+            Assert.Equal(Loc.Localizer["Settings_Codec"],
+                System.Windows.Automation.AutomationProperties.GetName(
+                    (ComboBox)Descendants(settings).OfType<VideoExportControls>().Single().FindName("CodecCombo")));
         });
     }
 

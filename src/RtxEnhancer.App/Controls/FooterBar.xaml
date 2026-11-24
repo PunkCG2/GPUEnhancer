@@ -66,7 +66,8 @@
                       SelectionChanged="RecentFolder_SelectionChanged" VerticalContentAlignment="Center"
                       ToolTip="{Binding BatchFolderError}"
                       AutomationProperties.Name="{Binding Path=[Footer_BatchFolder], Mode=OneWay, Source={x:Static loc:Loc.Source}}"/>
-            <Button Grid.Column="2" Content="{Binding Path=[Footer_BrowseLabel], Mode=OneWay, Source={x:Static loc:Loc.Source}}" Width="32" Margin="6,0,0,0" ToolTip="{Binding Path=[Footer_BrowseTip], Mode=OneWay, Source={x:Static loc:Loc.Source}}"
+            <Button x:Name="BrowseButton" Grid.Column="2" Content="{Binding Path=[Footer_BrowseLabel], Mode=OneWay, Source={x:Static loc:Loc.Source}}" Width="32" Margin="6,0,0,0" ToolTip="{Binding Path=[Footer_BrowseTip], Mode=OneWay, Source={x:Static loc:Loc.Source}}"
+                    AutomationProperties.Name="{Binding Path=[Footer_BrowseTip], Mode=OneWay, Source={x:Static loc:Loc.Source}}"
                     Click="Browse_Click"/>
         </Grid>
         <CheckBox Grid.Row="2" Content="{Binding Path=[Footer_OpenWhenDone], Mode=OneWay, Source={x:Static loc:Loc.Source}}" Margin="0,6,0,0"

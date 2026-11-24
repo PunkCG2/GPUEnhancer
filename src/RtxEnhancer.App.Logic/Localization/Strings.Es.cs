@@ -17,6 +17,7 @@ internal static partial class Strings
         ["Edit_VideoFileFilter"] = "Videos|*.mp4;*.mkv;*.mov;*.avi;*.webm;*.m4v;*.wmv;*.flv",
         ["Edit_EmptyHint"] = "Abre o arrastra un video para editarlo.",
         ["Edit_Play"] = "Reproducir el original",
+        ["Edit_PauseTip"] = "Pausar o reanudar el video",
         ["Edit_PlayUnavailable"] = "Windows no puede reproducir este archivo; la imagen por cursor sigue funcionando.",
         ["Edit_MarkIn"] = "Marcar inicio",
         ["Edit_MarkOut"] = "Marcar fin",
@@ -74,6 +75,7 @@ internal static partial class Strings
         // Preview
         ["Preview_Generate"] = "Generar vista previa",
         ["Preview_PauseTip"] = "Pausar o reanudar la vista previa",
+        ["Preview_TimelineName"] = "Posición de la vista previa",
         ["Preview_Limit"] = "Vista previa: {0:0.0} s (máx. {1} % del video)",
         ["Preview_Original"] = "Original",
         ["Preview_Improved"] = "Mejorado",
