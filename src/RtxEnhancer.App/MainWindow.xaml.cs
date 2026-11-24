@@ -51,6 +51,7 @@ public partial class MainWindow : Window
         _queue = queue;
         _editor = editor;
         DataContext = queue;
+        Activated += MainWindow_Activated;
         EditPanel.DataContext = editor;
         PreviewPanel.FrameProvider = frameProvider;
         _placed = _layout.Current;
@@ -79,6 +80,9 @@ public partial class MainWindow : Window
 
     // The download panel that covers the window while ffmpeg is downloaded. Read-only.
     public DownloadPanel Overlay => DownloadOverlay;
+
+    // The batch folder is checked again each time the window comes to the front: a drive may have been connected.
+    private void MainWindow_Activated(object? sender, EventArgs e) => _queue.RevalidateBatchFolder();
 
     // ---------- Layout ----------
 
