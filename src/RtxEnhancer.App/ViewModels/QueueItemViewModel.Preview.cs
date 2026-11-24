@@ -31,7 +31,10 @@ public sealed partial class QueueItemViewModel
                 {
                     InvalidatePreview();
                 }
-                Refresh();
+                // No option, size, name or state depends on the cursor: only what the cursor shows is raised.
+                OnPropertyChanged(nameof(CursorSeconds));
+                OnPropertyChanged(nameof(CursorText));
+                Dispatch(() => _previewCommand.RaiseCanExecuteChanged());
             }
         }
     }
@@ -178,13 +181,20 @@ public sealed partial class QueueItemViewModel
         try
         {
             var result = await _host.Service.PreviewAsync(request, cursor, token).ConfigureAwait(false);
+            bool publish;
             lock (_host.Gate)
             {
                 // Only the newest request of this row may publish, and only while the row is still in its state.
-                if (generation == _previewGeneration && !token.IsCancellationRequested && !_stopped)
+                publish = generation == _previewGeneration && !token.IsCancellationRequested && !_stopped;
+                if (publish)
                 {
                     SetPreview(result);
                 }
+            }
+            if (!publish)
+            {
+                // Nothing shows this result, so its files go now.
+                DeletePreviewFiles(result);
             }
         }
         catch (OperationCanceledException)
@@ -215,8 +225,46 @@ public sealed partial class QueueItemViewModel
         }
     }
 
+    // Publishes a preview, or clears it. The files of the preview it replaces are deleted afterwards.
     private void SetPreview(PreviewResult? value)
     {
-        SetProperty(ref _preview, value, nameof(Preview));
+        PreviewResult? replaced = _preview;
+        if (SetProperty(ref _preview, value, nameof(Preview)) && replaced is not null)
+        {
+            RetirePreview(replaced);
+        }
+    }
+
+    // The view is told about the change through the context first; the files go on that context, after it, so the
+    // view has stopped using them. A file that is still open elsewhere is kept (see DeletePreviewFiles).
+    private void RetirePreview(PreviewResult preview) => Dispatch(() => DeletePreviewFiles(preview));
+
+    // Deletes the files of a preview. A picture preview has one file: its OriginalPath is the user's own photo and is
+    // never deleted. A video preview has up to three clips, all made for the preview. A file still in use (the player
+    // holds it) is skipped: the preview folder is removed when the program closes.
+    private static void DeletePreviewFiles(PreviewResult preview)
+    {
+        string?[] files = preview.IsVideo
+            ? new[] { preview.OriginalPath, preview.ProcessedPath, preview.SideBySidePath }
+            : new[] { preview.ProcessedPath };
+        foreach (string? file in files)
+        {
+            if (file is null)
+            {
+                continue;
+            }
+            try
+            {
+                File.Delete(file);
+            }
+            catch (IOException)
+            {
+                // Still in use: left for the removal of the preview folder.
+            }
+            catch (UnauthorizedAccessException)
+            {
+                // Still in use or read-only: left for the removal of the preview folder.
+            }
+        }
     }
 }

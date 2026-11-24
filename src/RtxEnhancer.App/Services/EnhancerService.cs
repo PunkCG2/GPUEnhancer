@@ -728,11 +728,19 @@ public sealed class EnhancerService : IEnhancerService
         {
             await Task.Run(() => Engine.VideoFrameExtractor.ExtractPng(videoPath, time, output, ThumbnailMaxSide, cancel), cancel)
                 .ConfigureAwait(false);
+            // A cancel that came after the frame was written: the caller never gets the path, so the frame goes too.
+            cancel.ThrowIfCancellationRequested();
             return output;
         }
-        catch (Engine.EngineException ex)
+        catch (Exception ex)
         {
-            throw Failure(ex);
+            // Cancelled or failed: no frame is left behind.
+            DeleteQuietly(output);
+            if (ex is Engine.EngineException engine)
+            {
+                throw Failure(engine);
+            }
+            throw;
         }
     }
 
