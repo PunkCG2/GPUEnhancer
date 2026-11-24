@@ -45,6 +45,16 @@ public partial class CompareView : UserControl
     private bool _draggingDivider;
     private int _frameVersion;
 
+    // The two image paths on screen, so that a refresh with the same paths does not decode them again. The version
+    // drops a load that a newer one or a video has overtaken.
+    private string? _loadedOriginal;
+    private string? _loadedProcessed;
+    private int _imageVersion;
+
+    // Test hooks: the decodes started so far, and the last image load.
+    private int _decodeCount;
+    private Task _imageLoad = Task.CompletedTask;
+
     // Where the left button went down on the picture, to tell a click from a drag.
     private bool _pressed;
     private Point _pressedAt;
@@ -147,6 +157,7 @@ public partial class CompareView : UserControl
         ZoomBar.Visibility = media?.Kind == MediaKind.Image ? Visibility.Visible : Visibility.Collapsed;
         if (media is null)
         {
+            ForgetImages();
             ProcessedImage.Source = null;
             OriginalImage.Source = null;
             StopVideos();
@@ -170,17 +181,18 @@ public partial class CompareView : UserControl
         {
             ShowVideos(false);
             StopVideos();
-            ProcessedImage.Source = Load(preview?.ProcessedPath ?? media.Path);
-            OriginalImage.Source = Load(preview?.OriginalPath ?? media.Path);
+            LoadImages(preview?.OriginalPath ?? media.Path, preview?.ProcessedPath ?? media.Path);
         }
         else if (preview is not null)
         {
+            ForgetImages();
             ShowVideos(true);
             LoadVideo(preview);
         }
         else
         {
             // No preview yet: one frame at the cursor, on both sides.
+            ForgetImages();
             ShowVideos(false);
             StopVideos();
             RequestFrame();
@@ -284,6 +296,7 @@ public partial class CompareView : UserControl
             {
                 return;
             }
+            ForgetImages();
             BitmapImage? frame = Load(png);
             ProcessedImage.Source = frame;
             OriginalImage.Source = frame;
@@ -295,10 +308,62 @@ public partial class CompareView : UserControl
         }
     }
 
-    // The picture of a file, or null when Windows cannot read it (a missing file, or a format without a decoder
-    // installed). A picture that cannot be shown must not close the program.
-    private static BitmapImage? Load(string path)
+    // Shows the two image paths. The sides are cleared at once, so the previous row's picture never stays on screen,
+    // and the pictures are decoded off the UI thread. A path shared by both sides is decoded once.
+    private void LoadImages(string originalPath, string processedPath)
     {
+        if (originalPath == _loadedOriginal && processedPath == _loadedProcessed)
+        {
+            return;
+        }
+        _loadedOriginal = originalPath;
+        _loadedProcessed = processedPath;
+        int version = unchecked(++_imageVersion);
+        OriginalImage.Source = null;
+        ProcessedImage.Source = null;
+        _imageLoad = ShowImagesAsync(version, originalPath, processedPath);
+    }
+
+    private async Task ShowImagesAsync(int version, string originalPath, string processedPath)
+    {
+        BitmapImage? original;
+        BitmapImage? processed;
+        if (originalPath == processedPath)
+        {
+            original = await Task.Run(() => Load(originalPath)).ConfigureAwait(true);
+            processed = original;
+        }
+        else
+        {
+            Task<BitmapImage?> originalTask = Task.Run(() => Load(originalPath));
+            Task<BitmapImage?> processedTask = Task.Run(() => Load(processedPath));
+            original = await originalTask.ConfigureAwait(true);
+            processed = await processedTask.ConfigureAwait(true);
+        }
+
+        // A newer load, or a video, has taken over the sides meanwhile: this picture is no longer wanted.
+        if (version != _imageVersion)
+        {
+            return;
+        }
+        OriginalImage.Source = original;
+        ProcessedImage.Source = processed;
+        Layout();
+    }
+
+    // The images on screen are no longer the ones of an image row: the next image row loads its pictures again.
+    private void ForgetImages()
+    {
+        _loadedOriginal = null;
+        _loadedProcessed = null;
+        _imageVersion = unchecked(_imageVersion + 1);
+    }
+
+    // The picture of a file, or null when Windows cannot read it (a missing file, or a format without a decoder
+    // installed). A picture that cannot be shown must not close the program. Each call is one decode.
+    private BitmapImage? Load(string path)
+    {
+        Interlocked.Increment(ref _decodeCount);
         try
         {
             var image = new BitmapImage();
@@ -449,6 +514,11 @@ public partial class CompareView : UserControl
 
     // Test hooks: whether a divider drag is under way.
     internal bool DraggingDivider => _draggingDivider;
+
+    // Test hooks: the number of picture decodes so far, and the task of the last image load.
+    internal int DecodeCount => Volatile.Read(ref _decodeCount);
+
+    internal Task ImageLoad => _imageLoad;
 
     // ---------- Zoom ----------
 

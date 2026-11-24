@@ -1,5 +1,8 @@
+using System.IO;
 using System.Windows;
 using System.Windows.Input;
+using System.Windows.Media;
+using System.Windows.Media.Imaging;
 using RtxEnhancer.App.Controls;
 using RtxEnhancer.App.Localization;
 using RtxEnhancer.App.Logic;
@@ -199,6 +202,67 @@ public sealed class CompareViewTests
             });
 
             Assert.False(view.DraggingDivider);
+        });
+    }
+
+    // A real 4 by 4 PNG, so that both sides decode to a bitmap.
+    private static string WritePng()
+    {
+        string path = Path.Combine(Path.GetTempPath(), $"compare-{Guid.NewGuid():N}.png");
+        var bitmap = BitmapSource.Create(4, 4, 96, 96, PixelFormats.Bgra32, null, new byte[4 * 4 * 4], 16);
+        var encoder = new PngBitmapEncoder();
+        encoder.Frames.Add(BitmapFrame.Create(bitmap));
+        using (FileStream stream = File.Create(path))
+        {
+            encoder.Save(stream);
+        }
+        return path;
+    }
+
+    // An image row without a preview: both sides show the same file, so it is decoded once and both get that bitmap.
+    [Fact]
+    public void Image_row_without_preview_decodes_the_file_once_for_both_sides()
+    {
+        StaHost.Run(() =>
+        {
+            string path = WritePng();
+            try
+            {
+                CompareView view = NewView();
+                view.Media = new MediaInfo(MediaKind.Image, path, 4, 4, 1000, "PNG", false, 0, false, TimeSpan.Zero, 0, null);
+
+                LayoutPlacementTests.PumpUntil(() => view.ImageLoad.IsCompleted, "la imagen");
+
+                Assert.Equal(1, view.DecodeCount);
+                Assert.NotNull(view.OriginalImage.Source);
+                Assert.Same(view.OriginalImage.Source, view.ProcessedImage.Source);
+            }
+            finally
+            {
+                File.Delete(path);
+            }
+        });
+    }
+
+    // Refreshing with the same paths (another MediaInfo object, another preview object) does not decode again.
+    [Fact]
+    public void Refresh_with_the_same_image_paths_does_not_decode_again()
+    {
+        StaHost.Run(() =>
+        {
+            CompareView view = NewView();
+            // The preview first: with Media still empty nothing loads, then the row loads its two different files.
+            view.Preview = ImagePreview;
+            view.Media = Image;
+            LayoutPlacementTests.PumpUntil(() => view.ImageLoad.IsCompleted, "la imagen");
+            Assert.Equal(2, view.DecodeCount);
+            Task loaded = view.ImageLoad;
+
+            view.Media = new MediaInfo(MediaKind.Image, Image.Path, 800, 600, 2000, "PNG", false, 0, false, TimeSpan.Zero, 0, null);
+            view.Preview = new PreviewResult(ImagePreview.OriginalPath, ImagePreview.ProcessedPath, false, TimeSpan.Zero, TimeSpan.Zero);
+
+            Assert.Same(loaded, view.ImageLoad);
+            Assert.Equal(2, view.DecodeCount);
         });
     }
 }
