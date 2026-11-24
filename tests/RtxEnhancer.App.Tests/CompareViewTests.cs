@@ -265,4 +265,37 @@ public sealed class CompareViewTests
             Assert.Equal(2, view.DecodeCount);
         });
     }
+
+    // The processed preview of the same picture arrives: the original side keeps its picture meanwhile (no blank
+    // frame), and the processed side shows the new result once it is decoded.
+    [Fact]
+    public void Processed_preview_of_the_same_picture_does_not_blank_the_original_side()
+    {
+        StaHost.Run(() =>
+        {
+            string path = WritePng();
+            string processedPath = WritePng();
+            try
+            {
+                CompareView view = NewView();
+                view.Media = new MediaInfo(MediaKind.Image, path, 4, 4, 1000, "PNG", false, 0, false, TimeSpan.Zero, 0, null);
+                LayoutPlacementTests.PumpUntil(() => view.ImageLoad.IsCompleted, "la imagen");
+                ImageSource before = view.ProcessedImage.Source;
+                Assert.NotNull(before);
+
+                view.Preview = new PreviewResult(path, processedPath, false, TimeSpan.Zero, TimeSpan.Zero);
+
+                Assert.NotNull(view.OriginalImage.Source);
+                LayoutPlacementTests.PumpUntil(() => view.ImageLoad.IsCompleted, "la vista previa");
+                Assert.NotNull(view.OriginalImage.Source);
+                Assert.NotSame(before, view.ProcessedImage.Source);
+                Assert.NotNull(view.ProcessedImage.Source);
+            }
+            finally
+            {
+                File.Delete(path);
+                File.Delete(processedPath);
+            }
+        });
+    }
 }

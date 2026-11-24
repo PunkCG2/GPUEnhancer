@@ -239,32 +239,49 @@ public sealed partial class QueueItemViewModel
     // view has stopped using them. A file that is still open elsewhere is kept (see DeletePreviewFiles).
     private void RetirePreview(PreviewResult preview) => Dispatch(() => DeletePreviewFiles(preview));
 
+    // Files that could not be deleted yet because a reader (the media player) still held them. Every later deletion
+    // retries them first, so they go as soon as the handle is released.
+    private static readonly HashSet<string> PendingDeletes = new(StringComparer.OrdinalIgnoreCase);
+    private static readonly object PendingDeletesLock = new();
+
     // Deletes the files of a preview. A picture preview has one file: its OriginalPath is the user's own photo and is
     // never deleted. A video preview has up to three clips, all made for the preview. A file still in use (the player
-    // holds it) is skipped: the preview folder is removed when the program closes.
-    private static void DeletePreviewFiles(PreviewResult preview)
+    // holds it) is kept in PendingDeletes and retried by the next call.
+    internal static void DeletePreviewFiles(PreviewResult preview)
     {
         string?[] files = preview.IsVideo
             ? new[] { preview.OriginalPath, preview.ProcessedPath, preview.SideBySidePath }
             : new[] { preview.ProcessedPath };
-        foreach (string? file in files)
+        lock (PendingDeletesLock)
         {
-            if (file is null)
+            PendingDeletes.RemoveWhere(TryDeleteFile);
+            foreach (string? file in files)
             {
-                continue;
+                if (file is not null && !TryDeleteFile(file))
+                {
+                    PendingDeletes.Add(file);
+                }
             }
-            try
-            {
-                File.Delete(file);
-            }
-            catch (IOException)
-            {
-                // Still in use: left for the removal of the preview folder.
-            }
-            catch (UnauthorizedAccessException)
-            {
-                // Still in use or read-only: left for the removal of the preview folder.
-            }
+        }
+    }
+
+    // True when the file is gone: deleted now or already missing. False when it is still in use or read-only.
+    private static bool TryDeleteFile(string file)
+    {
+        try
+        {
+            File.Delete(file);
+            return true;
+        }
+        catch (IOException)
+        {
+            // Still in use: retried by the next deletion.
+            return false;
+        }
+        catch (UnauthorizedAccessException)
+        {
+            // Still in use or read-only: retried by the next deletion.
+            return false;
         }
     }
 }
