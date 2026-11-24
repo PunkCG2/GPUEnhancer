@@ -143,13 +143,8 @@ internal static class FrucWorkerProtocol
 
     public static void ReadExactly(Stream stream, Span<byte> buffer)
     {
-        int total = 0;
-        while (total < buffer.Length)
-        {
-            int n = stream.Read(buffer[total..]);
-            if (n == 0) throw new EndOfStreamException(EngineText.Get("Err_FrucConnectionClosed"));
-            total += n;
-        }
+        if (stream.ReadAtLeast(buffer, buffer.Length, throwOnEndOfStream: false) < buffer.Length)
+            throw new EndOfStreamException(EngineText.Get("Err_FrucConnectionClosed"));
     }
 
     private static string ReadMessage(Stream stream)

@@ -93,8 +93,7 @@ public sealed class FfmpegPipePipeline(ICore core) : IVideoPipeline
         bool upscale = job.Scale is not null;
         bool interpolating = driver is not null;
         // The audio goes through the edit graph (re-encoded) when a section is slowed or the volume changes.
-        bool audioEdited = job.IncludeAudio && job.Audio != AudioMode.None && info.HasAudio && info.AudioCodec is not null
-            && (slowRanges is { Count: > 0 } || job.Volume != 100);
+        bool audioEdited = FfmpegArguments.AudioIsEdited(info, job.IncludeAudio, job.Audio, slowRanges, job.Volume);
         // The upscaler runs on the source frames first only when asked to, and only if there is an interpolation.
         bool upscaleFirst = upscale && interpolating && job.Order == FrameOrder.UpscaleFirst;
         int interpWidth = upscaleFirst ? outWidth : inWidth;
@@ -211,17 +210,8 @@ public sealed class FfmpegPipePipeline(ICore core) : IVideoPipeline
             }
 
             // Upscales one frame with the core. Errors name the frame.
-            void Upscale(byte[] source, byte[] destination, long index)
-            {
-                try
-                {
-                    vsr!.Process(source, destination);
-                }
-                catch (Exception ex) when (ex is not OperationCanceledException)
-                {
-                    throw EngineException.WithDetail("Err_CoreFrame", ex.Message, " ", index);
-                }
-            }
+            void Upscale(byte[] source, byte[] destination, long index) =>
+                RunFrame(() => vsr!.Process(source, destination), index);
 
             // Sends a frame of the interpolation size to the writer, upscaling it first when the order asks for it.
             void Emit(byte[] buffer)
@@ -649,14 +639,7 @@ public sealed class FfmpegPipePipeline(ICore core) : IVideoPipeline
             foreach (byte[] raw in decoded.GetConsumingEnumerable(session.Token))
             {
                 byte[] up = pools.Take(frameOut, session.Token);
-                try
-                {
-                    vsr.Process(raw, up);
-                }
-                catch (Exception ex) when (ex is not OperationCanceledException)
-                {
-                    throw EngineException.WithDetail("Err_CoreFrame", ex.Message, " ", index);
-                }
+                RunFrame(() => vsr.Process(raw, up), index);
                 pools.Give(raw);
                 upscaled.Add(up, session.Token);
                 index++;
@@ -695,14 +678,7 @@ public sealed class FfmpegPipePipeline(ICore core) : IVideoPipeline
                 }
                 else
                 {
-                    try
-                    {
-                        hdr.Process(buffer, p010);
-                    }
-                    catch (Exception ex) when (ex is not OperationCanceledException)
-                    {
-                        throw EngineException.WithDetail("Err_CoreFrame", ex.Message, " ", index);
-                    }
+                    RunFrame(() => hdr.Process(buffer, p010), index);
                     stream.Write(p010, 0, p010.Length);
                 }
                 pools.Give(buffer);
@@ -731,17 +707,22 @@ public sealed class FfmpegPipePipeline(ICore core) : IVideoPipeline
         }
     }
 
-    private static int ReadUpTo(Stream stream, byte[] buffer, int count)
+    // Runs one core call for the frame at index. A failure is reported with the frame; a cancellation passes through.
+    private static void RunFrame(Action action, long index)
     {
-        int total = 0;
-        while (total < count)
+        try
         {
-            int n = stream.Read(buffer, total, count - total);
-            if (n == 0) break;
-            total += n;
+            action();
         }
-        return total;
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            throw EngineException.WithDetail("Err_CoreFrame", ex.Message, " ", index);
+        }
     }
+
+    // Reads up to count bytes; a short count means the stream ended.
+    private static int ReadUpTo(Stream stream, byte[] buffer, int count) =>
+        stream.ReadAtLeast(buffer.AsSpan(0, count), count, throwOnEndOfStream: false);
 
     private static void TryDelete(string path)
     {

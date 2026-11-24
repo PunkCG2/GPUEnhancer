@@ -19,6 +19,30 @@ public sealed class FfmpegArgumentsTests
         int width = 640, int height = 480, TimeSpan? start = null, TimeSpan? duration = null) =>
         FfmpegArguments.Encoder("in.mp4", info, width, height, codec, "out.tmp.mp4", start, duration);
 
+    // The predicate that the pipeline result uses must agree with the encoder: the edit graph is in the arguments
+    // exactly when AudioIsEdited says so.
+    [Theory]
+    [InlineData(true, true, AudioMode.Original, 100, false, false)]   // copy: nothing to edit
+    [InlineData(true, true, AudioMode.Original, 50, false, true)]     // volume change
+    [InlineData(true, true, AudioMode.Original, 100, true, true)]     // slow section
+    [InlineData(true, true, AudioMode.Aac, 100, false, false)]        // re-encode only, no edit graph
+    [InlineData(false, true, AudioMode.Original, 50, true, false)]    // source without audio
+    [InlineData(true, false, AudioMode.Original, 50, true, false)]    // audio left out
+    [InlineData(true, true, AudioMode.None, 50, true, false)]         // audio mode None
+    public void Audio_is_edited_agrees_with_the_encoder(bool hasAudio, bool includeAudio, AudioMode audio,
+        int volume, bool slow, bool expected)
+    {
+        VideoInfo info = Info(audioCodec: hasAudio ? "aac" : null);
+        IReadOnlyList<SlowRange>? ranges = slow ? new[] { new SlowRange(30, 60, 2) } : null;
+
+        bool predicate = FfmpegArguments.AudioIsEdited(info, includeAudio, audio, ranges, volume);
+        var args = FfmpegArguments.Encoder("in.mp4", info, 640, 480, VideoCodec.Hevc, "out.tmp.mp4", null, null,
+            includeAudio: includeAudio, audio: audio, volume: volume, slow: ranges);
+
+        Assert.Equal(expected, predicate);
+        Assert.Equal(predicate, args.Contains("-filter_complex"));
+    }
+
     // Asserts that the arguments contain the given values one after another.
     private static void AssertSequence(IReadOnlyList<string> args, params string[] sequence)
     {

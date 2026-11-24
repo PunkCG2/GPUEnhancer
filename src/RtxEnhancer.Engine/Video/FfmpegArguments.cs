@@ -165,8 +165,7 @@ internal static class FfmpegArguments
     {
         bool withAudio = includeAudio && audio != AudioMode.None;
         // The edit graph replaces the plain audio copy or re-encode when there is something to edit in the audio.
-        bool editAudio = withAudio && info.HasAudio && info.AudioCodec is not null
-            && ((slow is { Count: > 0 }) || volume != 100);
+        bool editAudio = AudioIsEdited(info, includeAudio, audio, slow, volume);
         IReadOnlyList<string>? editAudioArguments = null;
         (int rateNum, int rateDen) = outRate ?? (info.FpsNum, info.FpsDen);
         bool bt601 = info.ColorSpace.Matrix == ColorMatrix.Bt601;
@@ -251,6 +250,14 @@ internal static class FfmpegArguments
     public static bool AudioIsCopied(VideoInfo info, AudioMode audio = AudioMode.Original) =>
         audio == AudioMode.Original && info.HasAudio && info.AudioCodec is not null
         && CopyableAudio.Contains(info.AudioCodec);
+
+    /// True when the audio of the output goes through the edit graph and is re-encoded to AAC: audio is written, the
+    /// source has audio, and a slow section or a volume other than 100 changes it. The encoder and the pipeline result
+    /// both use this, so they cannot disagree.
+    internal static bool AudioIsEdited(VideoInfo info, bool includeAudio, AudioMode audio,
+        IReadOnlyList<SlowRange>? slow, int volume) =>
+        includeAudio && audio != AudioMode.None && info.HasAudio && info.AudioCodec is not null
+        && (slow is { Count: > 0 } || volume != 100);
 
     private static IReadOnlyList<string> AudioArguments(VideoInfo info, AudioMode audio, int audioBitrateKbps)
     {

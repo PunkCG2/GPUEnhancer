@@ -81,14 +81,9 @@ internal static class FfmpegRunner
     /// Reads exactly buffer.Length bytes or throws EngineException.
     public static void ReadExactly(Stream stream, byte[] buffer)
     {
-        int got = 0;
-        while (got < buffer.Length)
-        {
-            int n = stream.Read(buffer, got, buffer.Length - got);
-            if (n == 0)
-                throw new EngineException(EngineText.Format("Err_FfmpegShortRead", got, buffer.Length));
-            got += n;
-        }
+        int got = stream.ReadAtLeast(buffer, buffer.Length, throwOnEndOfStream: false);
+        if (got < buffer.Length)
+            throw new EngineException(EngineText.Format("Err_FfmpegShortRead", got, buffer.Length));
     }
 
     /// Kills the process and its children. Safe to call on a process that already exited.
