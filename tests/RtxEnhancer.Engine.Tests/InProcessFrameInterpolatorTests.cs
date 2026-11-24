@@ -136,7 +136,8 @@ public sealed class InProcessFrameInterpolatorTests
     {
         // The in-process path and a one-lane worker give the same pixels for the same requests.
         using var inProcess = Create(new FakeCore());
-        using var lane = new FrucLaneInterpolator(FakeWorkerTools.Command(), 1, 4, 4, PixelFormat.Rgba8, Bt709);
+        using var lane = FrucLaneInterpolator.Start(FakeWorkerTools.Command(), 1, 4, 4, PixelFormat.Rgba8, Bt709,
+            CancellationToken.None, null);
         byte[][] sources = [Solid(0), Solid(200), Solid(100), Solid(40)];
         double[] phases = [0.0, 0.3, 0.7, 0.5];
 

@@ -21,7 +21,8 @@ public sealed class FrucLaneInterpolatorTests
     private static byte[] Solid(byte value) => Enumerable.Repeat(value, 64).ToArray();
 
     private static FrucLaneInterpolator Create(int lanes, params string[] workerArgs) =>
-        new(FakeWorkerTools.Command(workerArgs), lanes, 4, 4, PixelFormat.Rgba8, Bt709);
+        FrucLaneInterpolator.Start(FakeWorkerTools.Command(workerArgs), lanes, 4, 4, PixelFormat.Rgba8, Bt709,
+            CancellationToken.None, null);
 
     private static double Mean(ReadOnlySpan<byte> pixels)
     {

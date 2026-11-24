@@ -43,25 +43,6 @@ public sealed class FrucLaneInterpolator : IFrameInterpolator
         _frameBytes = FrameLayout.ByteCount(format, width, height);
     }
 
-    public FrucLaneInterpolator(WorkerCommand worker, int lanes, int width, int height,
-        PixelFormat format, ColorSpace colorSpace)
-        : this(width, height, format)
-    {
-        ArgumentNullException.ThrowIfNull(worker);
-        if (lanes < 0) throw new ArgumentOutOfRangeException(nameof(lanes));
-
-        try
-        {
-            StartLanes(worker, lanes, width, height, format, colorSpace, onProcessStarted: null);
-        }
-        catch
-        {
-            Abort();
-            WaitAndDispose();
-            throw;
-        }
-    }
-
     /// Starts the lanes of a run. Every process is reported through onProcessStarted as soon as it exists, and a
     /// cancellation of cancel kills the lanes even while they are still starting. The lanes answer their startup
     /// in parallel. Any failure throws an EngineException after every process has exited.
