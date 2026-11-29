@@ -31,7 +31,7 @@
 
 ---
 
-### Tarea 1: Medir el coste de los carriles (modelo principal, sin código que se quede)
+### Task 1: Medir el coste de los carriles (modelo principal, sin código que se quede)
 
 Decide `MaxCopies`.
 
@@ -39,7 +39,7 @@ Decide `MaxCopies`.
 - [ ] **Paso 2:** anotar: tiempo de arranque de 3 frente a 11 carriles, memoria de GPU máxima (`nvidia-smi --query-gpu=memory.used --format=csv -lms 200`), memoria de los procesos, ms por par.
 - [ ] **Paso 3:** decidir. `MaxCopies = 2` si el peor caso termina sin quedarse sin memoria y el arranque añade como mucho 2 s; si no, `MaxCopies = 1`. Medir también el arranque de una vista previa (1080p, 60 fps) con carriles frente al interpolador interno de hoy. Los números van al informe de cierre (tarea 7).
 
-### Tarea 2: Las fases cuentan desde el último fotograma enviado
+### Task 2: Las fases cuentan desde el último fotograma enviado
 
 Hoy el instante pedido es `(_index - 1 + fase)`: relativo al fotograma anterior aunque se haya saltado. Con huecos, la fase tiene que ser relativa al último fotograma enviado con `Push`.
 
@@ -68,7 +68,7 @@ Hoy el instante pedido es `(_index - 1 + fase)`: relativo al fotograma anterior 
     - el envío y la preparación descritos arriba.
 - [ ] **Paso 4:** suite del motor completa en Release; todo pasa.
 
-### Tarea 3: `CopyDetector`
+### Task 3: `CopyDetector`
 
 **Archivos:**
 - Crear: `src\RtxEnhancer.Engine\Interpolation\CopyDetector.cs`
@@ -105,7 +105,7 @@ devolver true
 - [ ] **Paso 3:** implementar `IsCopy`, vectorizado con `Vector128`/`Vector256` donde se pueda. Si alguna comparación con ffmpeg no coincide, la referencia es ffmpeg.
 - [ ] **Paso 4:** pruebas en verde. Anotar el tiempo de `IsCopy` a 1920×1080 y a 3840×2160 (media de 200 llamadas) para el informe.
 
-### Tarea 4: `CopyGaps`, el planificador de huecos
+### Task 4: `CopyGaps`, el planificador de huecos
 
 **Archivos:**
 - Crear: `src\RtxEnhancer.Engine\Interpolation\CopyGaps.cs`
@@ -134,7 +134,7 @@ devolver true
 - [ ] **Paso 3:** implementar. `Outputs` itera `ForSource(k)` para `k` en `[a, b)`; aritmética en `double` solo al dar la fase.
 - [ ] **Paso 4:** pruebas en verde; suite del motor completa.
 
-### Tarea 5: Huecos en la tubería FRUC
+### Task 5: Huecos en la tubería FRUC
 
 **Archivos:**
 - Modificar: `src\RtxEnhancer.Engine\Video\FfmpegPipePipeline.cs` (`ReadFrames`, bucle principal 285-325, `EmitSource`, `perPool`, elección del interpolador 156-180, `VideoResult`)
@@ -167,7 +167,7 @@ Comportamiento:
 - [ ] **Paso 3:** implementar como se describe arriba. `EmitSource` pasa a tomar la lista de `gaps.Outputs(a, d)` en vez de `ForSource(k)`.
 - [ ] **Paso 4:** suites del motor, consola y app en Release; todo pasa.
 
-### Tarea 6: `mpdecimate` en los tramos por CPU
+### Task 6: `mpdecimate` en los tramos por CPU
 
 **Archivos:**
 - Modificar: `src\RtxEnhancer.Engine\Video\FfmpegArguments.cs:89-113` (`CpuPiece`)
@@ -188,7 +188,7 @@ Comportamiento:
 - [ ] **Paso 3:** implementar.
 - [ ] **Paso 4:** suite del motor completa en Release.
 
-### Tarea 7: Comprobación real y cierre (modelo principal)
+### Task 7: Comprobación real y cierre (modelo principal)
 
 - [ ] **Paso 1:** GPU real, por consola:
   - `CopiesClip` y `ivaaaaaa.mp4` a 60 y 120 fps, y con tramos 2x y 4x por FRUC y por CPU.
