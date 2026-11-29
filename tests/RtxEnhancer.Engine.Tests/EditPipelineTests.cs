@@ -116,7 +116,8 @@ public sealed class EditPipelineTests : IDisposable
     {
         string output = Out("slow_2x_2s.mp4");
 
-        var result = Run(new VideoJob(_media.Long10s, output, null, 4, Slow: [Sec(2, 4, 2)]));
+        var result = Run(new VideoJob(_media.Long10s, output, null, 4,
+            Worker: FakeWorkerTools.Command(), Slow: [Sec(2, 4, 2)]));
 
         var video = VideoProbe.Probe(output);
         double videoSeconds = video.Duration.TotalSeconds;
@@ -149,7 +150,8 @@ public sealed class EditPipelineTests : IDisposable
         // The section covers source frames 297 to 299; the last one has no successor, so its extra frames are copies.
         string output = Out("slow_last.mp4");
 
-        var result = Run(new VideoJob(_media.Long10s, output, null, 4, Slow: [Sec(9.9, 10, 2)]));
+        var result = Run(new VideoJob(_media.Long10s, output, null, 4,
+            Worker: FakeWorkerTools.Command(), Slow: [Sec(9.9, 10, 2)]));
 
         Assert.Equal(303, result.Frames);
         double seconds = VideoProbe.Probe(output).Duration.TotalSeconds;

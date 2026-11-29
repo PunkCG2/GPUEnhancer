@@ -49,7 +49,7 @@ public sealed class InterpolationPipelineTests : IDisposable
         var info = VideoProbe.Probe(output);
         Assert.Equal((120, 1), (info.FpsNum, info.FpsDen));
         Assert.True(Math.Abs(info.EstimatedFrames - 240) <= 2, $"fotogramas {info.EstimatedFrames}");
-        Assert.Equal(5, pipeline.LastRunProcessIds.Count);   // three lanes plus decoder and encoder
+        Assert.Equal(Lanes(120) + 2, pipeline.LastRunProcessIds.Count);   // the lanes plus decoder and encoder
         AssertWorkersExited(pipeline, output);
     }
 
@@ -171,8 +171,7 @@ public sealed class InterpolationPipelineTests : IDisposable
         Assert.False(string.IsNullOrEmpty(ex.Message));
     }
 
-    // Adapted: a single-lane job (60 fps from 30 fps) no longer needs a worker, so the missing-worker case is
-    // a job with more than one lane (120 fps from 30 fps).
+    // Every job that interpolates needs the worker: its copy-gap lanes are at least three.
     [Fact]
     public void Missing_worker()
     {
@@ -196,7 +195,7 @@ public sealed class InterpolationPipelineTests : IDisposable
         AssertWorkersExited(pipeline, output);
     }
 
-    // Adapted: a single-lane job is interpolated in process, so the repeat counter is checked with three lanes.
+    // The repeat counter is checked with the worker's lanes (every interpolating job has them now).
     [Fact]
     public void Repeats_counted()
     {
@@ -206,12 +205,14 @@ public sealed class InterpolationPipelineTests : IDisposable
         Assert.True(result.RepeatedFrames > 0, "ningún fotograma repetido contado");
     }
 
+    // Rewritten: a 60 fps job used to run in process with one lane. With copies planned its lanes are at least three
+    // (CopyGaps.Lanes), so the job runs them in workers, and the in-process interpolator is no longer used for video.
     [Fact]
-    public void Single_lane_in_process()
+    public void Single_lane_runs_in_workers()
     {
         string output = Out("inprocess60.mp4");
         var pipeline = new FfmpegPipePipeline(_core);
-        var job = new VideoJob(_media.Basic, output, null, 4, TargetFps: 60);
+        var job = Job(_media.Basic, output, fps: 60);
 
         var result = pipeline.Run(job);
 
@@ -219,23 +220,24 @@ public sealed class InterpolationPipelineTests : IDisposable
         Assert.Equal((60, 1), (info.FpsNum, info.FpsDen));
         Assert.True(Math.Abs(info.EstimatedFrames - 120) <= 1, $"fotogramas {info.EstimatedFrames}");
         Assert.Equal(result.Frames, info.EstimatedFrames);
-        Assert.Equal(2, pipeline.LastRunProcessIds.Count);   // decoder and encoder only
-        Assert.Equal(1, _core.FrucCreateCount);
+        Assert.Equal(Lanes(60) + 2, pipeline.LastRunProcessIds.Count);   // the lanes plus decoder and encoder
+        Assert.Equal(0, _core.FrucCreateCount);   // no in-process FRUC instance
         AssertWorkersExited(pipeline, output);
     }
 
+    // Rewritten: the worker is now required for a 60 fps job, because its lanes are at least three. Before, a single
+    // lane ran in process and the worker was ignored.
     [Fact]
-    public void Single_lane_ignores_worker()
+    public void Single_lane_needs_worker()
     {
-        // The worker would fail on its first request if it were started.
-        string output = Out("ignoreworker.mp4");
+        string output = Out("noworker60.mp4");
         var pipeline = new FfmpegPipePipeline(_core);
-        var job = Job(_media.Basic, output, worker: FakeWorkerTools.Command("--fail-at", "0"));
+        var job = new VideoJob(_media.Basic, output, null, 4, TargetFps: 60);
 
-        pipeline.Run(job);
+        Assert.Throws<EngineException>(() => pipeline.Run(job));
 
-        Assert.Equal(2, pipeline.LastRunProcessIds.Count);
-        Assert.True(File.Exists(output));
+        Assert.Empty(pipeline.LastRunProcessIds);
+        Assert.False(File.Exists(output));
     }
 
     [Fact]
@@ -255,7 +257,7 @@ public sealed class InterpolationPipelineTests : IDisposable
     public void No_probe_per_job()
     {
         // The worker answers --probe with an error, but its lanes work: a 120 fps job must succeed with
-        // exactly three lanes and the two ffmpeg processes.
+        // exactly its lanes and the two ffmpeg processes.
         string output = Out("noprobe.mp4");
         var pipeline = new FfmpegPipePipeline(_core);
         var job = Job(_media.Basic, output, fps: 120, worker: FakeWorkerTools.Command("--probe-fail"));
@@ -263,21 +265,7 @@ public sealed class InterpolationPipelineTests : IDisposable
         pipeline.Run(job);
 
         Assert.True(File.Exists(output));
-        Assert.Equal(5, pipeline.LastRunProcessIds.Count);
-    }
-
-    [Fact]
-    public void In_process_fruc_failure()
-    {
-        string output = Out("inprocessfail.mp4");
-        _core.FrucCreateError = "FRUC no disponible";
-        var pipeline = new FfmpegPipePipeline(_core);
-
-        var ex = Assert.Throws<EngineException>(() => pipeline.Run(Job(_media.Basic, output)));
-
-        Assert.Contains("FRUC no disponible", ex.Message);
-        Assert.False(File.Exists(output));
-        AssertWorkersExited(pipeline, output);
+        Assert.Equal(Lanes(120) + 2, pipeline.LastRunProcessIds.Count);
     }
 
     [Fact]
@@ -367,7 +355,7 @@ public sealed class InterpolationPipelineTests : IDisposable
     [Fact]
     public void Worker_failure()
     {
-        // Adapted to 120 fps: a single-lane job no longer uses the worker. Every lane fails at its request 10.
+        // Every lane fails at its request 10.
         string output = Out("workerfail.mp4");
         var pipeline = new FfmpegPipePipeline(_core);
         var job = Job(_media.Basic, output, fps: 120, worker: FakeWorkerTools.Command("--fail-at", "10"));
@@ -377,6 +365,127 @@ public sealed class InterpolationPipelineTests : IDisposable
         Assert.Contains("fallo programado", ex.Message);
         AssertWorkersExited(pipeline, output);
     }
+
+    // Copies are skipped, not interpolated. The Push that closes a hole of g intervals asks for 2g - 1 phases at
+    // 30 to 60 fps: each source frame has two output frames, and the first of the hole is the kept frame.
+    [Fact]
+    public void Copies_are_skipped_and_the_gap_is_interpolated()
+    {
+        string clip = _media.CopiesClip("copies_gap.mp4");
+        var fake = new RecordingInterpolator();
+        var pipeline = new FfmpegPipePipeline(_core) { InterpolatorFactory = _ => fake };
+
+        VideoResult result = pipeline.Run(Job(clip, Out("copies60.mp4"), fps: 60));
+
+        VideoInfo info = VideoProbe.Probe(clip);
+        Assert.Equal(FrameSchedule.Create(info.FpsNum, info.FpsDen, 60).OutputCount(info.EstimatedFrames), result.Frames);
+        Assert.True(fake.Skips > 0, "ninguna copia saltada");
+        Assert.Equal(fake.Skips, result.CopiesReplaced);
+
+        int run = 0;   // copies skipped since the last push
+        for (int i = 0; i < fake.Calls.Count; i++)
+        {
+            (string kind, int phases) = fake.Calls[i];
+            if (kind == "skip")
+            {
+                run++;
+                continue;
+            }
+            if (i > 0)
+                Assert.Equal(2 * (run + 1) - 1, phases);
+            run = 0;
+        }
+    }
+
+    // A clip without copies goes through the same calls as the schedule says: one Push per source frame, asking for
+    // the nonzero phases of the interval before it, and no Skip.
+    [Fact]
+    public void Clean_clip_pushes_as_before()
+    {
+        var fake = new RecordingInterpolator();
+        var pipeline = new FfmpegPipePipeline(_core) { InterpolatorFactory = _ => fake };
+
+        pipeline.Run(Job(_media.Basic, Out("clean60.mp4")));
+
+        VideoInfo info = VideoProbe.Probe(_media.Basic);
+        FrameSchedule schedule = FrameSchedule.Create(info.FpsNum, info.FpsDen, 60);
+        Assert.Equal(info.EstimatedFrames, fake.Calls.Count);
+        for (long k = 0; k < fake.Calls.Count; k++)
+        {
+            int expected = k == 0 ? 0 : NonzeroCount(schedule.ForSource(k - 1));
+            Assert.Equal(("push", expected), fake.Calls[(int)k]);
+        }
+    }
+
+    // Still frames followed by motion: no hole asks for more phases than the lanes, and the first Push after the cut
+    // (frame 90) asks for no more than a hole of MaxCopies + 1 intervals needs.
+    [Fact]
+    public void Still_then_cut_has_no_long_gap()
+    {
+        string clip = _media.StillThenCutClip("still_then_cut60.mp4");
+        var fake = new RecordingInterpolator();
+        var pipeline = new FfmpegPipePipeline(_core) { InterpolatorFactory = _ => fake };
+
+        pipeline.Run(Job(clip, Out("still60.mp4"), fps: 60));
+
+        VideoInfo info = VideoProbe.Probe(clip);
+        int lanes = new CopyGaps(FrameSchedule.Create(info.FpsNum, info.FpsDen, 60)).Lanes;
+        foreach ((string kind, int phases) in fake.Calls)
+        {
+            if (kind == "push")
+                Assert.True(phases <= lanes, $"{phases} fases, hay {lanes} carriles");
+        }
+        Assert.Equal("push", fake.Calls[90].Kind);
+        Assert.True(fake.Calls[90].Phases <= 2 * (CopyGaps.MaxCopies + 1) - 1, $"{fake.Calls[90].Phases} fases tras el corte");
+    }
+
+    // The copy marks come from the decoded frames, before the upscaling: the calls are the same with and without it.
+    [Fact]
+    public void Upscale_first_marks_decoded_frames()
+    {
+        string clip = _media.CopiesClip("copies_upscale.mp4");
+        var plain = new RecordingInterpolator();
+        var upscaled = new RecordingInterpolator();
+
+        new FfmpegPipePipeline(_core) { InterpolatorFactory = _ => plain }
+            .Run(Job(clip, Out("marks_plain.mp4"), fps: 60));
+        new FfmpegPipePipeline(_core) { InterpolatorFactory = _ => upscaled }
+            .Run(Job(clip, Out("marks_upscaled.mp4"), fps: 60, scale: new ScaleRequest.Factor(2),
+                order: FrameOrder.UpscaleFirst));
+
+        Assert.True(plain.Skips > 0, "ninguna copia saltada");
+        Assert.Equal(plain.Calls, upscaled.Calls);
+    }
+
+    // A clip whose last two frames repeat the frame before them: the copies at the end are not interpolated, they
+    // repeat the last real frame, and the output count is the one the schedule gives.
+    [Fact]
+    public void Open_gap_at_the_end_repeats_the_last_real_frame()
+    {
+        string clip = Out("ends_in_copies.mp4");
+        FfTools.Run(["-f", "lavfi", "-i", "testsrc2=size=320x240:rate=30:duration=1", "-vf", "tpad=stop=2:stop_mode=clone",
+            "-c:v", "libx264", "-pix_fmt", "yuv420p", "-an", clip]);
+        var fake = new RecordingInterpolator();
+        var pipeline = new FfmpegPipePipeline(_core) { InterpolatorFactory = _ => fake };
+
+        VideoResult result = pipeline.Run(Job(clip, Out("ends60.mp4"), fps: 60));
+
+        VideoInfo info = VideoProbe.Probe(clip);
+        Assert.Equal(FrameSchedule.Create(info.FpsNum, info.FpsDen, 60).OutputCount(info.EstimatedFrames), result.Frames);
+        Assert.Equal(2, fake.Skips);
+        Assert.Equal("push", fake.Calls[29].Kind);
+        Assert.Equal(0, result.CopiesReplaced);   // the open hole never closes with a real frame, so it is not counted
+    }
+
+    private static int NonzeroCount(IReadOnlyList<OutputFrame> frames)
+    {
+        int n = 0;
+        foreach (OutputFrame f in frames)
+            if (f.Phase != 0) n++;
+        return n;
+    }
+
+    private static int Lanes(int fps) => new CopyGaps(FrameSchedule.Create(30, 1, fps)).Lanes;
 
     // After a failed or cancelled run: no output, no temporary file, and no process of this run alive.
     private static void AssertWorkersExited(FfmpegPipePipeline pipeline, string output)

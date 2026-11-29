@@ -42,6 +42,9 @@ public readonly record struct VideoProgress(long FramesDone, long FramesTotal, d
 
 /// Frames counts output frames. InterpolatedFrames are those produced by the interpolator (the copies of the last
 /// source frame are not counted); RepeatedFrames counts the interpolations the library reported as repeated.
+/// CopiesReplaced counts the repeated source frames (copies) that were skipped and whose output frame is now an
+/// interpolated one: the hole they sit in is closed by the next real frame.
 public sealed record VideoResult(string OutputPath, int Width, int Height, long Frames, TimeSpan Elapsed,
     bool AudioReencoded, bool FrameRateNormalized,
-    long InterpolatedFrames = 0, long RepeatedFrames = 0, int OutFpsNum = 0, int OutFpsDen = 0);
+    long InterpolatedFrames = 0, long RepeatedFrames = 0, int OutFpsNum = 0, int OutFpsDen = 0,
+    long CopiesReplaced = 0);
