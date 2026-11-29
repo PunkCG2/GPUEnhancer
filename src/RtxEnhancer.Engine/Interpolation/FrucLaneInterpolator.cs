@@ -7,9 +7,9 @@ namespace RtxEnhancer.Engine;
 public sealed record WorkerCommand(string ExePath, IReadOnlyList<string> Arguments);
 
 /// FRUC interpolation with one worker process per lane. A FRUC instance interpolates one frame per pair, and two
-/// instances in the same process do not work, so each lane is its own process. Every lane receives every pushed
-/// source frame, so each keeps the same history; only the lanes with a requested phase produce a frame. Frames
-/// passed over with Skip are sent to no lane.
+/// instances in the same process do not work, so each lane is its own process. Only the lanes with a requested
+/// phase receive a pushed source frame and produce a frame. A lane that was idle is first sent the last pushed
+/// frame, so it has the history it needs. Frames passed over with Skip are sent to no lane.
 public sealed class FrucLaneInterpolator : IFrameInterpolator
 {
     // Timestamps are only relative: one source interval is IntervalMs. FRUC uses the fraction of the output
@@ -25,13 +25,19 @@ public sealed class FrucLaneInterpolator : IFrameInterpolator
         public Process Process { get; } = process;
         public FfmpegRunner.StderrTail Stderr { get; } = stderr;
         public bool Repeated { get; set; }
+        public int Requests { get; set; }
+
+        // Index of the last pushed frame this lane received; -1 when it has received none.
+        public long ReceivedIndex { get; set; } = -1;
     }
 
     private readonly object _lock = new();
     private readonly List<Lane> _lanes = new();
     private readonly List<int> _processIds = new();
     private readonly int _frameBytes;
+    private readonly byte[] _lastFrame;    // copy of the last pushed frame, kept to prime idle lanes
     private long _index;
+    private long _lastPushedIndex = -1;    // index of the last Push; Skip does not change it
     private bool _disposed;    // no more pushes
     private bool _released;    // processes killed and disposed
     private bool _aborted;     // Abort was called: lanes started later are killed at once
@@ -41,6 +47,7 @@ public sealed class FrucLaneInterpolator : IFrameInterpolator
     private FrucLaneInterpolator(int width, int height, PixelFormat format)
     {
         _frameBytes = FrameLayout.ByteCount(format, width, height);
+        _lastFrame = new byte[_frameBytes];
     }
 
     /// Starts the lanes of a run. Every process is reported through onProcessStarted as soon as it exists, and a
@@ -141,6 +148,9 @@ public sealed class FrucLaneInterpolator : IFrameInterpolator
     /// Process ids of every lane started by this interpolator, in lane order. Kept after Dispose.
     internal IReadOnlyList<int> ProcessIds => _processIds;
 
+    /// Frame requests written to each lane, in lane order (priming requests included).
+    internal IReadOnlyList<int> RequestCounts => _lanes.Select(lane => lane.Requests).ToArray();
+
     /// Checks that the worker starts and answers "--probe" with exit code 0. reason explains a failure.
     public static bool IsAvailable(WorkerCommand worker, out string reason)
     {
@@ -209,7 +219,7 @@ public sealed class FrucLaneInterpolator : IFrameInterpolator
                 EngineText.Format("Err_TooManyPhasesLanes", phases.Count, _lanes.Count), nameof(phases));
         if (destinations.Count != phases.Count)
             throw new ArgumentException("One destination buffer is needed for each phase.", nameof(destinations));
-        if (_index == 0 && phases.Count > 0)
+        if (_lastPushedIndex < 0 && phases.Count > 0)
             throw new ArgumentException(EngineText.Get("Err_FirstFrameNoPhases"), nameof(phases));
         foreach (double phase in phases)
         {
@@ -223,22 +233,27 @@ public sealed class FrucLaneInterpolator : IFrameInterpolator
                     nameof(destinations));
         }
 
+        // Phases count from the last pushed frame, which is further back when frames were skipped.
+        long last = _lastPushedIndex;
         double timestampMs = _index * IntervalMs;
 
-        // Every lane gets the frame in its own task: write the request, then read the reply. The tasks finish
-        // before Push returns, so the lanes read the caller's frame and write the caller's buffers in place.
-        var tasks = new Task[_lanes.Count];
-        for (int i = 0; i < _lanes.Count; i++)
+        // Only the lanes with a phase get the frame, each in its own task. A lane that did not receive the last
+        // pushed frame is primed with a copy of it first. The tasks finish before Push returns, so the lanes read
+        // the caller's frame and write the caller's buffers in place.
+        var tasks = new Task[phases.Count];
+        for (int i = 0; i < phases.Count; i++)
         {
             Lane lane = _lanes[i];
-            bool wanted = i < phases.Count;
-            double outTimestampMs = wanted ? (_index - 1 + phases[i]) * IntervalMs : double.NaN;
-            byte[]? destination = wanted ? destinations[i] : null;
+            double outTimestampMs = (last + phases[i] * (_index - last)) * IntervalMs;
+            byte[] destination = destinations[i];
             tasks[i] = Task.Run(() =>
             {
                 try
                 {
+                    if (lane.ReceivedIndex != last)
+                        Exchange(lane, _lastFrame, last * IntervalMs, double.NaN, null);
                     Exchange(lane, frame, timestampMs, outTimestampMs, destination);
+                    lane.ReceivedIndex = _index;
                 }
                 catch (Exception ex)
                 {
@@ -259,6 +274,8 @@ public sealed class FrucLaneInterpolator : IFrameInterpolator
         var result = new InterpolatedFrame[phases.Count];
         for (int i = 0; i < phases.Count; i++)
             result[i] = new InterpolatedFrame(phases[i], destinations[i], _lanes[i].Repeated);
+        frame.Span.CopyTo(_lastFrame);
+        _lastPushedIndex = _index;
         _index++;
         return result;
     }
@@ -320,6 +337,7 @@ public sealed class FrucLaneInterpolator : IFrameInterpolator
     private void Exchange(Lane lane, ReadOnlyMemory<byte> frame, double timestampMs, double outTimestampMs,
         byte[]? destination)
     {
+        lane.Requests++;
         try
         {
             FrucWorkerProtocol.WriteFrameRequest(lane.Process.StandardInput.BaseStream, timestampMs,
