@@ -52,9 +52,20 @@ Hoy el instante pedido es `(_index - 1 + fase)`: relativo al fotograma anterior 
 **Interfaces:**
 - Produce: `Push(frame, phases, destinations)`: cada fase en (0, 1) es la fracción del intervalo entre el último fotograma enviado y este. El instante de salida es `last + fase × (index − last)`, con `last` el índice del último `Push`. Sin `Skip` entre medias, es lo de hoy.
 
-- [ ] **Paso 1: pruebas que fallan.** `Phase_spans_the_skipped_frames`: `Push(f0, [])`, `Skip()`, `Skip()`, `Push(f3, [0.5])` → el trabajador falso recibe `outTimestampMs == 1500` (hoy 2500). La misma idea en el interpolador interno, con `FakeCore` registrando el instante que recibe. `Phase_without_skips_is_unchanged`: `Push(f0)`, `Push(f1, [0.5])` → 500.
-- [ ] **Paso 2:** ejecutar; fallan con 2500.
-- [ ] **Paso 3:** guardar `_lastPushedIndex` en los dos interpoladores (se fija en cada `Push`, no en `Skip`) y calcular el instante de salida con él.
+- Produce (`FrucLaneInterpolator`, añadido tras la medición de la tarea 1): un `Push` solo envía el fotograma a los carriles que tienen fase: el carril `i` se usa si `i < phases.Count`. Los demás no reciben nada. Un carril que se va a usar y cuyo último fotograma recibido no es el último enviado con `Push` se prepara primero. Se le manda la copia guardada de ese fotograma, con su marca de tiempo y sin salida (`outTimestampMs = NaN`, como hoy en los carriles sin fase). El interpolador guarda una copia del último fotograma enviado. Motivo medido: hoy cada carril recibe todos los fotogramas, y 11 carriles con 3 fases pedidas tardan 51,8 ms por par, frente a 20,4 ms con 3 carriles.
+
+- [ ] **Paso 1: pruebas que fallan.**
+  - `Phase_spans_the_skipped_frames`: `Push(f0, [])`, `Skip()`, `Skip()`, `Push(f3, [0.5])` → el trabajador falso recibe `outTimestampMs == 1500` (hoy 2500). La misma idea en el interpolador interno, con `FakeCore` registrando el instante que recibe.
+  - `Phase_without_skips_is_unchanged`: `Push(f0)`, `Push(f1, [0.5])` → 500.
+  - `Only_lanes_with_a_phase_get_the_frame`: 5 carriles; `Push(f0, [])`, `Push(f1, [0.5])`, `Push(f2, [0.5])` → solo el carril 0 recibe fotogramas (f0, f1, f2). Los carriles 1 a 4 no reciben ninguno.
+  - `Idle_lane_is_primed_with_the_previous_frame`: lo mismo y después `Push(f3, [0.25, 0.5, 0.75])`. Los carriles 1 y 2 reciben primero f2 (marca de tiempo 2000, salida NaN) y luego f3 con su fase. El carril 0 recibe solo f3. Los bytes del fotograma de preparación son los de f2, aunque quien llama haya reutilizado ese buffer.
+- [ ] **Paso 2:** ejecutar; fallan.
+- [ ] **Paso 3:** implementar.
+  - Guardar `_lastPushedIndex` en los dos interpoladores (se fija en cada `Push`, no en `Skip`) y calcular con él el instante de salida.
+  - En `FrucLaneInterpolator`:
+    - una copia del último fotograma enviado;
+    - por carril, el índice de su último fotograma;
+    - el envío y la preparación descritos arriba.
 - [ ] **Paso 4:** suite del motor completa en Release; todo pasa.
 
 ### Tarea 3: `CopyDetector`
