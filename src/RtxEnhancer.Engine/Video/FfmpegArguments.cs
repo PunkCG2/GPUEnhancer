@@ -59,7 +59,8 @@ internal static class FfmpegArguments
     // The first filter gives the frames the constant rate from time 0, as the plain path's output does: a video that
     // starts late or has gaps gets its frames at the indexes that the audio cut and the ranges assume. The base filters
     // run next; the frames are split into plain pieces and CPU pieces, and the pieces are concatenated in order. A CPU piece of L
-    // frames at Factor F becomes exactly F x L frames at the source rate (see CpuPiece).
+    // frames at Factor F becomes exactly F x L frames at the source rate (see CpuPiece). Long pieces drop their copies
+    // before interpolation, so the interpolated frames come from distinct source frames.
     private static string CpuSlowGraph(VideoInfo info, List<string> filters, IReadOnlyList<SlowRange> cpuSlow)
     {
         var pieces = new List<string>();
@@ -94,6 +95,8 @@ internal static class FfmpegArguments
     // MinInterpolatedFrames or more are interpolated by minterpolate. Shorter ones cannot be (minterpolate makes
     // nothing from them), so their frames are repeated at the higher rate instead: the result is the same frame count.
     // Either way tpad + trim cut the piece to exactly Factor x length frames.
+    // Pieces of (MaxCopies + 1) x MinInterpolatedFrames frames or more first lose their copies: mpdecimate keeps at
+    // most MaxCopies in a row, and minterpolate fills the time the dropped frames leave.
     private static string CpuPiece(VideoInfo info, SlowRange r)
     {
         int factor = r.Factor;
@@ -109,8 +112,16 @@ internal static class FfmpegArguments
                 $"{trim},fps={expanded},tpad=stop_mode=clone:stop={count},trim=end_frame={count},setpts=PTS-STARTPTS," +
                 $"setpts={factor}*PTS,fps={rate}");
         }
+        string drop = length >= (CopyGaps.MaxCopies + 1) * MinInterpolatedFrames
+            ? $"mpdecimate=max={CopyGaps.MaxCopies},"
+            : "";
+        // The piece reads past its end: minterpolate needs two real frames after the last one to interpolate it, and
+        // mpdecimate keeps at least one frame in every MaxCopies + 1, so 2 x (MaxCopies + 1) extra frames always leave
+        // two. The extra frames are cut away again by the trim after tpad.
+        int lookahead = 2 * (CopyGaps.MaxCopies + 1);
+        string read = $"trim=start_frame={r.StartFrame}:end_frame={r.EndFrame + lookahead},setpts=PTS-STARTPTS";
         return string.Create(CultureInfo.InvariantCulture,
-            $"{trim},minterpolate=fps={expanded}:mi_mode=mci:mc_mode=aobmc:me_mode=bidir:vsbmc=1," +
+            $"{read},{drop}minterpolate=fps={expanded}:mi_mode=mci:mc_mode=aobmc:me_mode=bidir:vsbmc=1," +
             $"setpts={factor}*PTS,fps={rate}," +
             $"tpad=stop_mode=clone:stop={count},trim=end_frame={count},setpts=PTS-STARTPTS");
     }

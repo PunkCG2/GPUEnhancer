@@ -140,7 +140,7 @@ public sealed class EditArgumentsTests
         const string graph =
             "[0:v:0]fps=30/1:start_time=0,split=3[v0][v1][v2];" +
             "[v0]trim=start_frame=0:end_frame=240,setpts=PTS-STARTPTS[o0];" +
-            "[v1]trim=start_frame=240:end_frame=270,setpts=PTS-STARTPTS,minterpolate=fps=120/1:mi_mode=mci:mc_mode=aobmc:me_mode=bidir:vsbmc=1,setpts=4*PTS,fps=30/1,tpad=stop_mode=clone:stop=120,trim=end_frame=120,setpts=PTS-STARTPTS[o1];" +
+            "[v1]trim=start_frame=240:end_frame=276,setpts=PTS-STARTPTS,mpdecimate=max=2,minterpolate=fps=120/1:mi_mode=mci:mc_mode=aobmc:me_mode=bidir:vsbmc=1,setpts=4*PTS,fps=30/1,tpad=stop_mode=clone:stop=120,trim=end_frame=120,setpts=PTS-STARTPTS[o1];" +
             "[v2]trim=start_frame=270,setpts=PTS-STARTPTS[o2];" +
             "[o0][o1][o2]concat=n=3:v=1:a=0,format=nv12[vout]";
         AssertSequence(args, "-i", "in.mp4", "-filter_complex", graph, "-map", "[vout]",
@@ -164,6 +164,24 @@ public sealed class EditArgumentsTests
         Assert.DoesNotContain("minterpolate", graph, StringComparison.Ordinal);
         Assert.Contains($"tpad=stop_mode=clone:stop={length * factor},trim=end_frame={length * factor}", graph,
             StringComparison.Ordinal);
+    }
+
+    [Theory]
+    [InlineData(4, false)]
+    [InlineData(8, false)]
+    [InlineData(9, true)]
+    [InlineData(30, true)]
+    public void Decoder_cpu_piece_drops_copies_from_nine_frames(int length, bool dropsCopies)
+    {
+        // (MaxCopies + 1) x 3 = 9 frames: from there on the copies are dropped (mpdecimate) before minterpolate.
+        var cpu = new[] { new SlowRange(10, 10 + length, 2, SlowFrames.Ffmpeg) };
+        var args = FfmpegArguments.Decoder("in.mp4", Info(), null, null, cpuSlow: cpu);
+
+        string graph = args[args.ToList().IndexOf("-filter_complex") + 1];
+        if (dropsCopies)
+            Assert.Contains($"mpdecimate=max={CopyGaps.MaxCopies},minterpolate=", graph, StringComparison.Ordinal);
+        else
+            Assert.DoesNotContain("mpdecimate", graph, StringComparison.Ordinal);
     }
 
     [Fact]
