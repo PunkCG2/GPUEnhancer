@@ -69,6 +69,20 @@ public sealed class VideoTestMedia : IDisposable
         "-f", "lavfi", "-i", "testsrc2=size=720x480:rate=30", "-t", "2", "-vf", "setsar=32/27",
         "-c:v", "libx264", "-pix_fmt", "yuv420p", "-an");
 
+    /// 4 s (or `seconds`) of testsrc2 at 150/7 fps, repeated to 30 fps by fps=30, so many frames are copies of the
+    /// previous one, as in ivaaaaaa.mp4. H.264 (crf 18) + sine audio.
+    public string CopiesClip(string name, int seconds = 4) => Make(name,
+        "-f", "lavfi", "-i", "testsrc2=size=320x240:rate=150/7", "-f", "lavfi", "-i", Tone,
+        "-t", seconds.ToString(CultureInfo.InvariantCulture), "-vf", "fps=30",
+        "-c:v", "libx264", "-crf", "18", "-pix_fmt", "yuv420p", "-c:a", "aac");
+
+    /// 3 s of one fixed colour frame, then 2 s of moving testsrc2, at 30 fps, H.264, no audio.
+    public string StillThenCutClip(string name) => Make(name,
+        "-f", "lavfi", "-i", "color=c=0x408040:s=320x240:r=30:d=3",
+        "-f", "lavfi", "-i", "testsrc2=size=320x240:rate=30:duration=2",
+        "-filter_complex", "[0:v][1:v]concat=n=2:v=1:a=0[v]", "-map", "[v]",
+        "-c:v", "libx264", "-pix_fmt", "yuv420p", "-an");
+
     /// 2 s, H.264, no audio.
     public string Silent =>Make("silent.mp4",
         "-f", "lavfi", "-i", Testsrc, "-t", "2", "-c:v", "libx264", "-pix_fmt", "yuv420p", "-an");
