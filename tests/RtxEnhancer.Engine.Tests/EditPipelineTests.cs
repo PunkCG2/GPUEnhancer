@@ -1,4 +1,5 @@
 using System.Globalization;
+using System.Text.RegularExpressions;
 using RtxEnhancer.Engine;
 using Xunit;
 
@@ -36,6 +37,28 @@ public sealed class EditPipelineTests : IDisposable
         double audioSeconds = AudioSeconds(output);
         Assert.True(Math.Abs(audioSeconds - videoSeconds) <= FrameSeconds,
             $"audio {audioSeconds:0.###} s, video {videoSeconds:0.###} s");
+    }
+
+    [Fact]
+    public void Cpu_2x_section_on_copies_clip_gives_factor_times_length_and_no_copies()
+    {
+        // 4 s with copies: the 2x section at 1 to 2 s adds 30 frames (120 -> 150, 5 s). No frame of output 30 to 89 is
+        // a copy. Video and audio last the same.
+        string output = Out("copies_cpu_2x.mp4");
+
+        var result = Run(new VideoJob(_media.CopiesClip("copies_pipeline.mp4"), output, null, 4, Slow: [CpuSec(1, 2, 2)]));
+
+        Assert.Equal(150, result.Frames);
+        var video = VideoProbe.Probe(output);
+        double videoSeconds = video.Duration.TotalSeconds;
+        Assert.True(Math.Abs(videoSeconds - 5) <= FrameSeconds, $"video {videoSeconds:0.###} s");
+        double audioSeconds = AudioSeconds(output);
+        Assert.True(Math.Abs(audioSeconds - videoSeconds) <= FrameSeconds,
+            $"audio {audioSeconds:0.###} s, video {videoSeconds:0.###} s");
+
+        string stderr = FfTools.Stderr(["-i", output, "-vf", "trim=start_frame=30:end_frame=90,mpdecimate,showinfo",
+            "-f", "null", "-"]);
+        Assert.Equal(60, Regex.Matches(stderr, "pts_time:").Count);
     }
 
     [Fact]
@@ -93,7 +116,8 @@ public sealed class EditPipelineTests : IDisposable
     {
         string output = Out("slow_2x_2s.mp4");
 
-        var result = Run(new VideoJob(_media.Long10s, output, null, 4, Slow: [Sec(2, 4, 2)]));
+        var result = Run(new VideoJob(_media.Long10s, output, null, 4,
+            Worker: FakeWorkerTools.Command(), Slow: [Sec(2, 4, 2)]));
 
         var video = VideoProbe.Probe(output);
         double videoSeconds = video.Duration.TotalSeconds;
@@ -126,7 +150,8 @@ public sealed class EditPipelineTests : IDisposable
         // The section covers source frames 297 to 299; the last one has no successor, so its extra frames are copies.
         string output = Out("slow_last.mp4");
 
-        var result = Run(new VideoJob(_media.Long10s, output, null, 4, Slow: [Sec(9.9, 10, 2)]));
+        var result = Run(new VideoJob(_media.Long10s, output, null, 4,
+            Worker: FakeWorkerTools.Command(), Slow: [Sec(9.9, 10, 2)]));
 
         Assert.Equal(303, result.Frames);
         double seconds = VideoProbe.Probe(output).Duration.TotalSeconds;

@@ -17,6 +17,8 @@ public class FpsEndToEndTests(ITestOutputHelper output)
     private static readonly TimeSpan RunTimeout = TimeSpan.FromMinutes(5);
     private static readonly Regex InterpolatedLine = new(
         @"Fotogramas interpolados: (\d+) \((\d+) repetidos", RegexOptions.CultureInvariant);
+    private static readonly Regex ReplacedCopiesLine = new(
+        @"Fotogramas interpolados: \d+ \(\d+ repetidos[^,]*, (\d+) copias del original sustituidas\)", RegexOptions.CultureInvariant);
 
     // Measured values go to the test log, so they can be reported even when the test passes.
     private readonly ITestOutputHelper _output = output;
@@ -62,7 +64,7 @@ public class FpsEndToEndTests(ITestOutputHelper output)
         Assert.True(Math.Abs(info.Duration.TotalSeconds - VideoProbe.Probe(clips.Smooth30).Duration.TotalSeconds) <= 0.05,
             $"Duración de salida: {info.Duration.TotalSeconds.ToString(CultureInfo.InvariantCulture)} s.");
         Assert.True(info.HasAudio);
-        Assert.True(Math.Abs(Interpolated(r).Interpolated - 60) <= 1, "Interpolados distintos de 60.");
+        AssertCopiesCounted(clips.Smooth30, r, fps: 60);
     }
 
     [Fact]
@@ -80,6 +82,7 @@ public class FpsEndToEndTests(ITestOutputHelper output)
         Assert.Equal(1, info.FpsDen);
         Assert.True(Math.Abs(CliVideoTestMedia.CountFrames(output) - 240) <= 2,
             $"Fotogramas de salida: {CliVideoTestMedia.CountFrames(output)}.");
+        AssertCopiesCounted(clips.Smooth30, r, fps: 120);
     }
 
     [Fact]
@@ -262,7 +265,73 @@ public class FpsEndToEndTests(ITestOutputHelper output)
         Assert.Equal(128, ImageIo.Probe(Path.Combine(images.Dir, "opaque_2x.png")).Width);
     }
 
+    [Fact]
+    public void Interpolated_line_counts_the_copies_replaced()
+    {
+        using var clips = new FpsClips();
+
+        CliResult r = Run("video", clips.Smooth30, "--fps", "60", "--no-upscale");
+
+        AssertOk(r);
+        Assert.Contains("copias del original sustituidas)", r.Stdout);
+    }
+
     // ---- helpers ----
+
+    // Copies replaced, from the "Fotogramas interpolados" line.
+    private static long ReplacedCopies(CliResult r)
+    {
+        Match m = ReplacedCopiesLine.Match(r.Stdout);
+        Assert.True(m.Success, "Falta el recuento de copias en la línea 'Fotogramas interpolados'. stdout: " + r.Stdout);
+        return long.Parse(m.Groups[1].Value, CultureInfo.InvariantCulture);
+    }
+
+    // The clip's real frames are the ones mpdecimate keeps (its copy test is the engine's). Every output frame is one of
+    // three kinds: the phase-0 output of a real frame, an interpolated frame, or a copy of the last real frame at the
+    // end. Real frames have one phase-0 output each, and the open end span is the outputs from the last real frame on,
+    // minus its own phase-0 output. So interpolated = outputs before the last real frame + 1 - real frames.
+    private static void AssertCopiesCounted(string clip, CliResult r, int fps)
+    {
+        FrameSchedule schedule = FrameSchedule.Create(30, 1, fps);
+        long frames = VideoProbe.Probe(clip).EstimatedFrames;
+        List<long> kept = KeptFrames(clip);
+        long real = kept.Count;
+        long lastReal = kept[^1];
+
+        // Copies after the last real frame form an open hole, which replaces nothing: they are not counted.
+        Assert.Equal(lastReal + 1 - real, ReplacedCopies(r));
+        Assert.Equal(schedule.OutputCount(lastReal) + 1 - real, Interpolated(r).Interpolated);
+    }
+
+    // Indices (30 fps) of the frames mpdecimate=max=2 keeps: the real frames of the clip.
+    private static List<long> KeptFrames(string clip)
+    {
+        var psi = new ProcessStartInfo(FfmpegLocator.Find("ffmpeg.exe"))
+        {
+            UseShellExecute = false,
+            RedirectStandardOutput = true,
+            RedirectStandardError = true,
+            CreateNoWindow = true,
+        };
+        foreach (string a in new[] { "-hide_banner", "-i", clip, "-vf", "mpdecimate=max=2,showinfo", "-f", "null", "-" })
+            psi.ArgumentList.Add(a);
+
+        using Process p = Process.Start(psi) ?? throw new InvalidOperationException("No se pudo iniciar ffmpeg.");
+        // showinfo writes to stderr; it is drained while stdout is read, or the pipe fills and ffmpeg waits.
+        Task<string> err = p.StandardError.ReadToEndAsync();
+        p.StandardOutput.ReadToEnd();
+        string text = err.GetAwaiter().GetResult();
+        p.WaitForExit();
+
+        var kept = new List<long>();
+        foreach (Match m in Regex.Matches(text, @"pts_time:(\S+)"))
+        {
+            double t = double.Parse(m.Groups[1].Value, CultureInfo.InvariantCulture);
+            kept.Add((long)Math.Round(t * 30, MidpointRounding.AwayFromZero));
+        }
+        Assert.NotEmpty(kept);
+        return kept;
+    }
 
     private static (long Interpolated, long Repeated) Interpolated(CliResult r)
     {

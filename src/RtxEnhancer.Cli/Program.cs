@@ -211,10 +211,10 @@ internal static class Program
             Console.WriteLine($"Aviso: fotogramas por segundo variables; se normalizó a {info.FpsNum.ToString(CultureInfo.InvariantCulture)}/{info.FpsDen.ToString(CultureInfo.InvariantCulture)}.");
         if (result.AudioReencoded)
             Console.WriteLine("Aviso: el audio se recodificó a AAC.");
-        if (options.Fps is not null)
+        if (options.Fps is not null || options.Slow is { Count: > 0 })
         {
             Console.WriteLine(string.Create(CultureInfo.InvariantCulture,
-                $"Fotogramas interpolados: {result.InterpolatedFrames} ({result.RepeatedFrames} repetidos por baja confianza)"));
+                $"Fotogramas interpolados: {result.InterpolatedFrames} ({result.RepeatedFrames} repetidos por baja confianza, {result.CopiesReplaced} copias del original sustituidas)"));
             // More than 10 % of the interpolated frames repeated: the material is probably not suited to FRUC.
             if (result.InterpolatedFrames > 0 && result.RepeatedFrames * 10 > result.InterpolatedFrames)
                 Console.WriteLine("Aviso: FRUC repitió muchos fotogramas; el movimiento puede verse menos fluido en este material.");

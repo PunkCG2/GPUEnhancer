@@ -69,8 +69,10 @@ public sealed class HdrNativeTests : IDisposable
         if (!core.Capabilities.HdrAvailable) return;
 
         string output = Out("hdr_2x_60.mp4");
+        // A 60 fps job needs a FRUC worker (its lanes are at least three). The Engine test project has no real worker
+        // to start; the fake one gives frames of the right size, which is what this test checks.
         var result = new FfmpegPipePipeline(core).Run(new VideoJob(_media.Basic, output, new ScaleRequest.Factor(2), 4,
-            TargetFps: 60, Hdr: new HdrSettings()));
+            TargetFps: 60, Hdr: new HdrSettings(), Worker: FakeWorkerTools.Command()));
 
         Assert.True(Math.Abs(result.Frames - 120) <= 2, $"fotogramas {result.Frames}");
         var info = VideoProbe.Probe(output);

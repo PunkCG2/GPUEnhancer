@@ -53,8 +53,8 @@ public sealed class FfmpegPipePipeline(ICore core) : IVideoPipeline
         ValidateEdit(job, info);
 
         // 3. Frame schedule. A source that already reaches the target fails here, before any process starts. Slow-motion
-        //    sections give a speed schedule; a target rate gives the constant-rate one. Only a job with more than one lane
-        //    needs the worker; a single lane is interpolated in process.
+        //    sections give a speed schedule; a target rate gives the constant-rate one. Every interpolating job needs the
+        //    worker: with copies planned (gaps), its lanes are at least three.
         // schedule counts the source frames into output frames (source space). driver is the schedule that drives the
         // interpolation and the emission, in decoded-frame space: the decoder has already expanded the CPU sections, so
         // it is the speed schedule of the decoded frames, and null when no FRUC section is left (nothing to interpolate).
@@ -75,7 +75,9 @@ public sealed class FfmpegPipePipeline(ICore core) : IVideoPipeline
             IFrameSchedule decoded = speed.ForDecodedFrames();
             driver = decoded is SpeedSchedule { Ranges.Count: > 0 } ? decoded : null;
         }
-        if (driver is { Lanes: > 1 } && job.Worker is null)
+        // Copies are skipped before the interpolation, and their holes need more phases: gaps gives the lanes.
+        CopyGaps? gaps = driver is null ? null : new CopyGaps(driver);
+        if (gaps is { Lanes: > 1 } && job.Worker is null)
             throw new EngineException(EngineText.Get("Err_FrucHelperMissing"));
         // Source-space ranges for the audio graph; the CPU ones for the decoder.
         IReadOnlyList<SlowRange>? slowRanges = speed?.Ranges;
@@ -130,7 +132,7 @@ public sealed class FfmpegPipePipeline(ICore core) : IVideoPipeline
         int frameOut = FrameLayout.ByteCount(PixelFormat.Nv12, outWidth, outHeight);
         int interpBytes = FrameLayout.ByteCount(PixelFormat.Nv12, interpWidth, interpHeight);
         // The upscaling stage, when there is one, holds one more queue of output-size buffers.
-        int perPool = QueueCapacity + SpareBuffers + (driver?.Lanes ?? 0) + 2 + (upscaleFirst ? QueueCapacity : 0);
+        int perPool = QueueCapacity + SpareBuffers + (gaps?.Lanes ?? 0) + 2 + (upscaleFirst ? QueueCapacity : 0);
         var pools = new BufferPools(frameIn, frameOut, perPool);
         var inFull = new BlockingCollection<byte[]>(QueueCapacity);
         var outFull = new BlockingCollection<byte[]>(QueueCapacity);
@@ -149,33 +151,39 @@ public sealed class FfmpegPipePipeline(ICore core) : IVideoPipeline
         long frames = 0;
         long interpolated = 0;
         long repeated = 0;
+        long copiesReplaced = 0;
         try
         {
-            // 6. Interpolator, started before ffmpeg. One lane: in process. Several lanes: one worker process per lane,
-            //    started together; their processes are registered as they start, so a cancellation during startup
-            //    kills them.
+            // 6. Interpolator, started before ffmpeg. Lane 0 runs in this process; the other lanes are worker processes,
+            //    started together. Their processes are registered as they start, so a cancellation during startup kills
+            //    them. The factory, when there is one, builds the whole interpolator.
             IFrameInterpolator? interpolator = null;
-            if (driver is not null)
+            if (gaps is not null)
             {
                 if (InterpolatorFactory is { } factory)
                 {
-                    interpolator = factory(driver.Lanes);
-                }
-                else if (driver.Lanes <= 1)
-                {
-                    interpolator = new InProcessFrameInterpolator(core, interpWidth, interpHeight,
-                        PixelFormat.Nv12, info.ColorSpace);
+                    interpolator = factory(gaps.Lanes);
                 }
                 else
                 {
+                    var inProcess = new InProcessFrameInterpolator(core, interpWidth, interpHeight, PixelFormat.Nv12,
+                        info.ColorSpace);
                     try
                     {
-                        interpolator = FrucLaneInterpolator.Start(job.Worker!, driver.Lanes, interpWidth,
-                            interpHeight, PixelFormat.Nv12, info.ColorSpace, linked.Token, session.AddProcess);
+                        FrucLaneInterpolator lanes = FrucLaneInterpolator.Start(job.Worker!, gaps.Lanes - 1,
+                            interpWidth, interpHeight, PixelFormat.Nv12, info.ColorSpace, linked.Token,
+                            session.AddProcess);
+                        interpolator = new HybridFrameInterpolator(inProcess, lanes);
                     }
                     catch (Exception) when (cancel.IsCancellationRequested)
                     {
+                        inProcess.Dispose();
                         throw new OperationCanceledException(cancel);
+                    }
+                    catch
+                    {
+                        inProcess.Dispose();
+                        throw;
                     }
                 }
                 session.AttachInterpolator(interpolator);
@@ -188,7 +196,11 @@ public sealed class FfmpegPipePipeline(ICore core) : IVideoPipeline
             Process encoder = session.AttachEncoder(Launch(ffmpeg, encoderArgs, session.EncoderStderr, drainStdout: true));
 
             // 8. Stages: reader (decoder -> inFull), this thread (core and interpolation), writer (outFull -> encoder).
-            Task reader = Task.Run(() => ReadFrames(session, decoder.StandardOutput.BaseStream, frameIn, pools, inFull));
+            //    With a driver the reader marks each decoded frame as a copy or not, in order; the marks wait in a queue.
+            CopyMarker? marker = gaps is null ? null : new CopyMarker(gaps, inWidth, inHeight);
+            ConcurrentQueue<bool>? marks = gaps is null ? null : new ConcurrentQueue<bool>();
+            Task reader = Task.Run(() => ReadFrames(session, decoder.StandardOutput.BaseStream, frameIn, pools, inFull,
+                marker, marks));
             Task writer = Task.Run(() => WriteFrames(session, encoder.StandardInput, frameOut, outFull, pools,
                 hdr, outWidth, outHeight));
             Task upscaler = upFull is null
@@ -229,15 +241,16 @@ public sealed class FfmpegPipePipeline(ICore core) : IVideoPipeline
                 }
             }
 
-            // Emits the output frames whose SourceIndex is k, in index order. frame holds source frame k at the
-            // interpolation size. produced holds the interpolated frames for the phases of k, in the same order;
-            // null means k is the last source frame, which has no successor: its extra frames are copies of it.
-            void EmitSource(IFrameSchedule s, long k, byte[] frame, IReadOnlyList<InterpolatedFrame>? produced)
+            // Emits the output frames of a span, in index order. The span is the output of a hole from source frame a,
+            // remapped across the hole (Outputs): its phase-0 output is a itself, frame, whose ownership passes to the
+            // writer. produced holds the interpolated frames for the other outputs, in the same order; null means the
+            // span ends the stream, and those outputs are copies of frame.
+            void EmitSpan(IReadOnlyList<OutputFrame> span, byte[] frame, IReadOnlyList<InterpolatedFrame>? produced)
             {
                 bool last = produced is null;
                 bool keptFrame = false;
                 int next = 0;
-                foreach (OutputFrame f in s.ForSource(k))
+                foreach (OutputFrame f in span)
                 {
                     if (f.Phase == 0 && !last)
                     {
@@ -249,7 +262,7 @@ public sealed class FfmpegPipePipeline(ICore core) : IVideoPipeline
 
                     if (last)
                     {
-                        // The last source frame has no successor: its extra frames are copies of it.
+                        // The open hole at the end: its extra frames are copies of the last real frame.
                         byte[] copy = pools.Take(interpBytes, linked.Token);
                         Buffer.BlockCopy(frame, 0, copy, 0, interpBytes);
                         Emit(copy);
@@ -269,9 +282,10 @@ public sealed class FfmpegPipePipeline(ICore core) : IVideoPipeline
             try
             {
                 long decoded = 0;
-                byte[]? previous = null;   // interpolation-size frame of source frame decoded - 1
-                // Phases of the interval between decoded - 1 and decoded: those of source frame decoded - 1.
-                IReadOnlyList<double> wanted = Array.Empty<double>();
+                // The last real source frame, a (realIndex), and its interpolation-size frame. Copies after a are skipped;
+                // the hole they leave is planned when the next real frame arrives.
+                long realIndex = -1;
+                byte[]? previous = null;
                 // With an upscaling stage the frames arrive here already upscaled.
                 foreach (byte[] raw in (upFull ?? inFull).GetConsumingEnumerable(linked.Token))
                 {
@@ -291,35 +305,55 @@ public sealed class FfmpegPipePipeline(ICore core) : IVideoPipeline
                     }
                     else
                     {
-                        // With a speed schedule, a frame goes to the interpolator only when it ends an interval with
-                        // phases (it is the target) or starts one (it is the reference of the next): the frames of a
-                        // FRUC range, its first frame included. Other frames are only skipped, so they cost nothing.
-                        IReadOnlyList<double> next = PhasesOf(driver, decoded);
-                        bool push = driver is not SpeedSchedule || wanted.Count > 0 || next.Count > 0;
-                        IReadOnlyList<InterpolatedFrame> produced;
-                        if (push)
+                        if (!marks!.TryDequeue(out bool copy))
+                            throw new InvalidOperationException("No copy mark for frame " + decoded + ".");
+                        if (copy)
                         {
-                            // One buffer per phase, taken now: the interpolator writes the frames straight into them.
-                            var destinations = new byte[wanted.Count][];
-                            for (int i = 0; i < destinations.Length; i++)
-                                destinations[i] = pools.Take(interpBytes, linked.Token);
-                            produced = interpolator!.Push(current, wanted, destinations);
+                            // A copy is not interpolated: the hole it leaves is planned with the next real frame.
+                            interpolator!.Skip();
+                            pools.Give(current);
                         }
                         else
                         {
-                            interpolator!.Skip();
-                            produced = Array.Empty<InterpolatedFrame>();
+                            // The hole from a to this frame, remapped across it: its phases are measured from a.
+                            IReadOnlyList<OutputFrame> span = previous is null
+                                ? Array.Empty<OutputFrame>()
+                                : gaps!.Outputs(realIndex, decoded);
+                            IReadOnlyList<double> wanted = NonzeroPhases(span);
+                            // With a speed schedule, a frame goes to the interpolator only when it ends an interval with
+                            // phases (it is the target) or starts one (it is the reference of the next): the frames of a
+                            // FRUC range, its first frame included. Other frames are only skipped, so they cost nothing.
+                            IReadOnlyList<double> next = PhasesOf(driver, decoded);
+                            bool push = driver is not SpeedSchedule || wanted.Count > 0 || next.Count > 0;
+                            IReadOnlyList<InterpolatedFrame> produced;
+                            if (push)
+                            {
+                                // One buffer per phase, taken now: the interpolator writes the frames straight into them.
+                                var destinations = new byte[wanted.Count][];
+                                for (int i = 0; i < destinations.Length; i++)
+                                    destinations[i] = pools.Take(interpBytes, linked.Token);
+                                produced = interpolator!.Push(current, wanted, destinations);
+                            }
+                            else
+                            {
+                                interpolator!.Skip();
+                                produced = Array.Empty<InterpolatedFrame>();
+                            }
+                            if (previous is not null)
+                            {
+                                copiesReplaced += CopiesIn(driver, realIndex + 1, decoded);
+                                EmitSpan(span, previous, produced);
+                            }
+                            previous = current;
+                            realIndex = decoded;
                         }
-                        if (previous is not null)
-                            EmitSource(driver, decoded - 1, previous, produced);
-                        previous = current;
-                        wanted = next;
                     }
                     decoded++;
                 }
 
+                // The stream ends with an open hole: its frames repeat the last real frame.
                 if (driver is not null && previous is not null)
-                    EmitSource(driver, decoded - 1, previous, null);
+                    EmitSpan(gaps!.Outputs(realIndex, decoded), previous, null);
             }
             catch (OperationCanceledException) when (linked.IsCancellationRequested)
             {
@@ -378,7 +412,8 @@ public sealed class FfmpegPipePipeline(ICore core) : IVideoPipeline
                 InterpolatedFrames: interpolated,
                 RepeatedFrames: repeated,
                 OutFpsNum: outRateNum,
-                OutFpsDen: outRateDen);
+                OutFpsDen: outRateDen,
+                CopiesReplaced: copiesReplaced);
 
             progress?.Report(MakeProgress(frames, frames, clock.Elapsed));
             return result;
@@ -420,12 +455,27 @@ public sealed class FfmpegPipePipeline(ICore core) : IVideoPipeline
     }
 
     // Nonzero phases of source frame k: the instants that the next interpolation must produce.
-    private static IReadOnlyList<double> PhasesOf(IFrameSchedule schedule, long k)
+    private static IReadOnlyList<double> PhasesOf(IFrameSchedule schedule, long k) =>
+        NonzeroPhases(schedule.ForSource(k));
+
+    // Nonzero phases of a list of output frames, in order.
+    private static IReadOnlyList<double> NonzeroPhases(IReadOnlyList<OutputFrame> outputs)
     {
         var phases = new List<double>();
-        foreach (OutputFrame f in schedule.ForSource(k))
+        foreach (OutputFrame f in outputs)
             if (f.Phase != 0) phases.Add(f.Phase);
         return phases;
+    }
+
+    // Copies among source frames [from, to): the phase-0 outputs of those frames. Before the hole was remapped, each
+    // one was the output of a skipped copy; now it is an interpolated frame.
+    private static long CopiesIn(IFrameSchedule schedule, long from, long to)
+    {
+        long n = 0;
+        for (long k = from; k < to; k++)
+            foreach (OutputFrame f in schedule.ForSource(k))
+                if (f.Phase == 0) n++;
+        return n;
     }
 
     private static VideoProgress MakeProgress(long done, long total, TimeSpan elapsed)
@@ -594,9 +644,10 @@ public sealed class FfmpegPipePipeline(ICore core) : IVideoPipeline
         return process;
     }
 
-    // Reads raw NV12 frames until the decoder ends. A partial frame at the end is an error.
+    // Reads raw NV12 frames until the decoder ends. A partial frame at the end is an error. With a marker, every whole
+    // frame is marked (copy or not) before it is queued, so the marks come in the order of the frames.
     private static void ReadFrames(Session session, Stream stdout, int frameBytes, BufferPools pools,
-        BlockingCollection<byte[]> full)
+        BlockingCollection<byte[]> full, CopyMarker? marker, ConcurrentQueue<bool>? marks)
     {
         try
         {
@@ -611,6 +662,7 @@ public sealed class FfmpegPipePipeline(ICore core) : IVideoPipeline
                 }
                 if (got < frameBytes)
                     throw new EngineException(EngineText.Get("Err_FfmpegMidFrame"));
+                if (marker is not null) marks!.Enqueue(marker.Next(buffer));
                 full.Add(buffer, session.Token);
             }
         }
@@ -870,7 +922,15 @@ public sealed class FfmpegPipePipeline(ICore core) : IVideoPipeline
                     _encoderKilled = true;
                     FfmpegRunner.Kill(_encoder);
                 }
-                (_interpolator as FrucLaneInterpolator)?.Abort();
+                switch (_interpolator)
+                {
+                    case FrucLaneInterpolator lanes:
+                        lanes.Abort();
+                        break;
+                    case HybridFrameInterpolator hybrid:
+                        hybrid.Abort();
+                        break;
+                }
             }
         }
 
