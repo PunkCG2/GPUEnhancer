@@ -154,8 +154,9 @@ public sealed class FfmpegPipePipeline(ICore core) : IVideoPipeline
         long copiesReplaced = 0;
         try
         {
-            // 6. Interpolator, started before ffmpeg. One worker process per lane, started together; their processes are
-            //    registered as they start, so a cancellation during startup kills them.
+            // 6. Interpolator, started before ffmpeg. Lane 0 runs in this process; the other lanes are worker processes,
+            //    started together. Their processes are registered as they start, so a cancellation during startup kills
+            //    them. The factory, when there is one, builds the whole interpolator.
             IFrameInterpolator? interpolator = null;
             if (gaps is not null)
             {
@@ -165,14 +166,24 @@ public sealed class FfmpegPipePipeline(ICore core) : IVideoPipeline
                 }
                 else
                 {
+                    var inProcess = new InProcessFrameInterpolator(core, interpWidth, interpHeight, PixelFormat.Nv12,
+                        info.ColorSpace);
                     try
                     {
-                        interpolator = FrucLaneInterpolator.Start(job.Worker!, gaps.Lanes, interpWidth,
-                            interpHeight, PixelFormat.Nv12, info.ColorSpace, linked.Token, session.AddProcess);
+                        FrucLaneInterpolator lanes = FrucLaneInterpolator.Start(job.Worker!, gaps.Lanes - 1,
+                            interpWidth, interpHeight, PixelFormat.Nv12, info.ColorSpace, linked.Token,
+                            session.AddProcess);
+                        interpolator = new HybridFrameInterpolator(inProcess, lanes);
                     }
                     catch (Exception) when (cancel.IsCancellationRequested)
                     {
+                        inProcess.Dispose();
                         throw new OperationCanceledException(cancel);
+                    }
+                    catch
+                    {
+                        inProcess.Dispose();
+                        throw;
                     }
                 }
                 session.AttachInterpolator(interpolator);
@@ -911,7 +922,15 @@ public sealed class FfmpegPipePipeline(ICore core) : IVideoPipeline
                     _encoderKilled = true;
                     FfmpegRunner.Kill(_encoder);
                 }
-                (_interpolator as FrucLaneInterpolator)?.Abort();
+                switch (_interpolator)
+                {
+                    case FrucLaneInterpolator lanes:
+                        lanes.Abort();
+                        break;
+                    case HybridFrameInterpolator hybrid:
+                        hybrid.Abort();
+                        break;
+                }
             }
         }
 

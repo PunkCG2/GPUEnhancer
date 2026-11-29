@@ -49,7 +49,7 @@ public sealed class InterpolationPipelineTests : IDisposable
         var info = VideoProbe.Probe(output);
         Assert.Equal((120, 1), (info.FpsNum, info.FpsDen));
         Assert.True(Math.Abs(info.EstimatedFrames - 240) <= 2, $"fotogramas {info.EstimatedFrames}");
-        Assert.Equal(Lanes(120) + 2, pipeline.LastRunProcessIds.Count);   // the lanes plus decoder and encoder
+        Assert.Equal(Lanes(120) - 1 + 2, pipeline.LastRunProcessIds.Count);   // worker lanes plus decoder and encoder
         AssertWorkersExited(pipeline, output);
     }
 
@@ -208,7 +208,7 @@ public sealed class InterpolationPipelineTests : IDisposable
     // Rewritten: a 60 fps job used to run in process with one lane. With copies planned its lanes are at least three
     // (CopyGaps.Lanes), so the job runs them in workers, and the in-process interpolator is no longer used for video.
     [Fact]
-    public void Single_lane_runs_in_workers()
+    public void Single_lane_runs_in_process_and_workers()
     {
         string output = Out("inprocess60.mp4");
         var pipeline = new FfmpegPipePipeline(_core);
@@ -220,8 +220,8 @@ public sealed class InterpolationPipelineTests : IDisposable
         Assert.Equal((60, 1), (info.FpsNum, info.FpsDen));
         Assert.True(Math.Abs(info.EstimatedFrames - 120) <= 1, $"fotogramas {info.EstimatedFrames}");
         Assert.Equal(result.Frames, info.EstimatedFrames);
-        Assert.Equal(Lanes(60) + 2, pipeline.LastRunProcessIds.Count);   // the lanes plus decoder and encoder
-        Assert.Equal(0, _core.FrucCreateCount);   // no in-process FRUC instance
+        Assert.Equal(Lanes(60) - 1 + 2, pipeline.LastRunProcessIds.Count);   // worker lanes plus decoder and encoder
+        Assert.Equal(1, _core.FrucCreateCount);   // lane 0: one in-process FRUC instance
         AssertWorkersExited(pipeline, output);
     }
 
@@ -265,7 +265,7 @@ public sealed class InterpolationPipelineTests : IDisposable
         pipeline.Run(job);
 
         Assert.True(File.Exists(output));
-        Assert.Equal(Lanes(120) + 2, pipeline.LastRunProcessIds.Count);
+        Assert.Equal(Lanes(120) - 1 + 2, pipeline.LastRunProcessIds.Count);
     }
 
     [Fact]
