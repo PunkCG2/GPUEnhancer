@@ -10,6 +10,7 @@ public sealed class InProcessFrameInterpolator : IFrameInterpolator
     private readonly IFruc _fruc;
     private readonly int _frameBytes;
     private long _index;
+    private long _lastPushedIndex = -1;    // index of the last Push; Skip does not change it
     private bool _disposed;
 
     /// Creates the FRUC instance of the core. The core is not owned: Dispose releases only the FRUC instance.
@@ -42,7 +43,7 @@ public sealed class InProcessFrameInterpolator : IFrameInterpolator
                 EngineText.Format("Err_TooManyPhasesInProcess", phases.Count), nameof(phases));
         if (destinations.Count != phases.Count)
             throw new ArgumentException("One destination buffer is needed for each phase.", nameof(destinations));
-        if (_index == 0 && phases.Count > 0)
+        if (_lastPushedIndex < 0 && phases.Count > 0)
             throw new ArgumentException(EngineText.Get("Err_FirstFrameNoPhases"), nameof(phases));
         foreach (double phase in phases)
         {
@@ -58,7 +59,10 @@ public sealed class InProcessFrameInterpolator : IFrameInterpolator
 
         bool skip = phases.Count == 0;
         double timestampMs = _index * IntervalMs;
-        double outTimestampMs = skip ? double.NaN : (_index - 1 + phases[0]) * IntervalMs;
+        // The phase counts from the last pushed frame, which is further back when frames were skipped.
+        double outTimestampMs = skip
+            ? double.NaN
+            : (_lastPushedIndex + phases[0] * (_index - _lastPushedIndex)) * IntervalMs;
 
         bool repeated;
         try
@@ -71,6 +75,7 @@ public sealed class InProcessFrameInterpolator : IFrameInterpolator
             throw EngineException.WithDetail("Err_FrucCoreInterpolate", ex.Message, " ", _index);
         }
 
+        _lastPushedIndex = _index;
         _index++;
         if (skip) return Array.Empty<InterpolatedFrame>();
         return [new InterpolatedFrame(phases[0], destinations[0], repeated)];

@@ -59,6 +59,21 @@ public sealed class InProcessFrameInterpolatorTests
     }
 
     [Fact]
+    public void Phase_spans_the_skipped_frames()
+    {
+        var core = new FakeCore();
+        using var interp = Create(core);
+        interp.Push(Solid(0), []);          // f0
+        interp.Skip();                      // f1
+        interp.Skip();                      // f2
+        interp.Push(Solid(200), [0.5]);     // f3
+
+        FakeCore.FrucCall call = core.FrucCalls[^1];
+        Assert.Equal(3000.0, call.TimestampMs);
+        Assert.Equal(1500.0, call.OutTimestampMs);
+    }
+
+    [Fact]
     public void Two_phases_rejected()
     {
         using var interp = Create(new FakeCore());

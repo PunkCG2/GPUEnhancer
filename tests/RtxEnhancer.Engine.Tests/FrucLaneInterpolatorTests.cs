@@ -87,6 +87,62 @@ public sealed class FrucLaneInterpolatorTests
     }
 
     [Fact]
+    public void Phase_spans_the_skipped_frames()
+    {
+        // The phase counts from the last pushed frame, f0. The fake worker blends f0 (0) and f3 (200) at 1500 ms,
+        // the midpoint: 100. At 2500 ms, as before, it would give about 167.
+        using var interp = Create(1);
+        interp.Push(Solid(0), []);          // f0
+        interp.Skip();                      // f1
+        interp.Skip();                      // f2
+        IReadOnlyList<InterpolatedFrame> result = interp.Push(Solid(200), [0.5]);   // f3
+
+        Assert.True(Math.Abs(Mean(result[0].Pixels) - 100) <= 1, $"media {Mean(result[0].Pixels)}");
+    }
+
+    [Fact]
+    public void Phase_without_skips_is_unchanged()
+    {
+        using var interp = Create(1);
+        interp.Push(Solid(0), []);
+        IReadOnlyList<InterpolatedFrame> result = interp.Push(Solid(200), [0.5]);
+
+        Assert.True(Math.Abs(Mean(result[0].Pixels) - 100) <= 1, $"media {Mean(result[0].Pixels)}");
+    }
+
+    [Fact]
+    public void Only_lanes_with_a_phase_get_the_frame()
+    {
+        using var interp = Create(5);
+        interp.Push(Solid(0), []);          // f0
+        interp.Push(Solid(50), [0.5]);      // f1
+        interp.Push(Solid(100), [0.5]);     // f2
+
+        Assert.Equal(new[] { 3, 0, 0, 0, 0 }, interp.RequestCounts);
+    }
+
+    [Fact]
+    public void Idle_lane_is_primed_with_the_previous_frame()
+    {
+        // f0 = 0, f1 = 50, f2 = 100, f3 = 200. Lanes 1 and 2 were idle for f1 and f2. Before f3 each gets f2 (no
+        // output, timestamp 2000 ms) and then f3. Their midpoint at 2500 ms is 150, blended from f2; from f0 it
+        // would be about 167.
+        using var interp = Create(5);
+        interp.Push(Solid(0), []);          // f0
+        interp.Push(Solid(50), [0.5]);      // f1
+        byte[] reused = Solid(100);
+        interp.Push(reused, [0.5]);         // f2: the caller reuses this buffer for f3
+        Array.Fill(reused, (byte)200);
+
+        IReadOnlyList<InterpolatedFrame> result = interp.Push(reused, [0.25, 0.5, 0.75]);   // f3
+
+        Assert.Equal(new[] { 4, 2, 2, 0, 0 }, interp.RequestCounts);
+        Assert.True(Math.Abs(Mean(result[0].Pixels) - 125) <= 1, $"media {Mean(result[0].Pixels)}");
+        Assert.True(Math.Abs(Mean(result[1].Pixels) - 150) <= 1, $"media {Mean(result[1].Pixels)}");
+        Assert.True(Math.Abs(Mean(result[2].Pixels) - 175) <= 1, $"media {Mean(result[2].Pixels)}");
+    }
+
+    [Fact]
     public void Too_many_phases()
     {
         using var interp = Create(2);

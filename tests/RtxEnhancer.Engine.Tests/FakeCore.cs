@@ -30,6 +30,12 @@ public sealed class FakeCore : ICore
     /// Every n-th FRUC interpolation is reported as repeated. 0 = never.
     public int FrucRepeatEvery { get; set; }
 
+    /// One FRUC call: the timestamps it received and whether it was a skip.
+    public record struct FrucCall(double TimestampMs, double OutTimestampMs, bool Skip);
+
+    /// Every FRUC call made through the instances of this core, in order.
+    public List<FrucCall> FrucCalls { get; } = new();
+
     /// Number of FRUC instances created.
     public int FrucCreateCount { get; private set; }
 
@@ -90,7 +96,21 @@ public sealed class FakeCore : ICore
         if (FrucCreateError is { } error) throw new EngineException(error);
         FrucCreateCount++;
         IFruc fruc = new RtxEnhancer.FakeWorker.FakeFruc(width, height, format, colorSpace, FrucRepeatEvery);
-        return FrucFailOnRequest is { } at ? new RtxEnhancer.FakeWorker.FaultyFruc(fruc, at, -1) : fruc;
+        IFruc wrapped = FrucFailOnRequest is { } at ? new RtxEnhancer.FakeWorker.FaultyFruc(fruc, at, -1) : fruc;
+        return new RecordingFruc(wrapped, FrucCalls);
+    }
+
+    // Records the timestamps of every call, then passes the call on.
+    private sealed class RecordingFruc(IFruc inner, List<FrucCall> calls) : IFruc
+    {
+        public bool Process(ReadOnlySpan<byte> frame, double timestampMs, double outTimestampMs, Span<byte> output,
+            bool skip)
+        {
+            calls.Add(new FrucCall(timestampMs, outTimestampMs, skip));
+            return inner.Process(frame, timestampMs, outTimestampMs, output, skip);
+        }
+
+        public void Dispose() => inner.Dispose();
     }
 
     public IVsr CreateVsr(int inWidth, int inHeight, int outWidth, int outHeight, int quality,
