@@ -412,16 +412,16 @@ public sealed class QueueItemViewModelTests
     // ---------- Quality presets ----------
 
     [Fact]
-    public async Task New_row_selects_no_preset_because_its_default_quality_is_3()
+    public async Task New_row_starts_on_the_fast_preset()
     {
         var fake = Samples.NewFake();
         await using var queue = await Harness.ReadyAsync(fake);
 
         var item = await Harness.AddAsync(queue, Samples.Photo);
 
-        // The default row is VSR at quality 3; the presets use quality 4, so none matches.
+        // The default row is VSR at quality 4: the Fast preset.
         Assert.Equal(3, item.PresetOptions.Count);
-        Assert.Null(item.SelectedPreset);
+        Assert.Same(item.PresetOptions[0], item.SelectedPreset);
     }
 
     [Fact]
@@ -486,9 +486,9 @@ public sealed class QueueItemViewModelTests
         item.SelectedPreset = item.PresetOptions[2];
 
         Assert.Equal(MethodChoice.Vsr, item.SelectedMethod.Value);
-        Assert.Equal(3, item.SelectedQuality.Value);
+        Assert.Equal(4, item.SelectedQuality.Value);
         Assert.Equal(50, item.MixIntensity);
-        Assert.Null(item.SelectedPreset);
+        Assert.Same(item.PresetOptions[0], item.SelectedPreset);
     }
 
     // ---------- Method: VSR or generative ----------

@@ -291,7 +291,7 @@ public sealed class QueueViewModelTests
         await using var queue = await Harness.ReadyAsync(fake);
         var clip = await Harness.AddAsync(queue, Samples.Clip);
         clip.SelectedScale = Pick.ScaleFactor(clip, 3);
-        clip.SelectedQuality = Pick.Quality(clip, 4);
+        clip.SelectedQuality = Pick.Quality(clip, 2);
         clip.SelectedFps = Pick.Fps(clip, 60);
         var full = await Harness.AddAsync(queue, Samples.Full);
         var photo = await Harness.AddAsync(queue, Samples.Photo);
@@ -299,7 +299,7 @@ public sealed class QueueViewModelTests
         queue.ApplyToAllCommand.Execute(null);
 
         Assert.Equal(3, full.SelectedScale.Value.Factor);
-        Assert.Equal(4, full.SelectedQuality.Value);
+        Assert.Equal(2, full.SelectedQuality.Value);
         Assert.Equal(60, full.SelectedFps.Value);
         Assert.False(full.AdjustedNotice);
         Assert.Equal(2, photo.SelectedScale.Value.Factor);
@@ -582,7 +582,7 @@ public sealed class QueueViewModelTests
         queue.BatchFolder = @"C:\x\salida";
         var item = await Harness.AddAsync(queue, Samples.Photo);
         item.SelectedScale = Pick.ScaleFactor(item, 3);
-        item.SelectedQuality = Pick.Quality(item, 4);
+        item.SelectedQuality = Pick.Quality(item, 2);
         item.SelectedFormat = Pick.Format(item, ImageFormatChoice.Jpg);
         item.ImageQuality = 80;
 
@@ -591,7 +591,7 @@ public sealed class QueueViewModelTests
 
         var request = fake.ProcessCalls[0].Request;
         Assert.Equal(3, request.Scale.Factor);
-        Assert.Equal(4, request.Quality);
+        Assert.Equal(2, request.Quality);
         Assert.Equal(ImageFormatChoice.Jpg, request.ImageFormat);
         Assert.Equal(80, request.Compression);
         Assert.Equal(@"C:\x\salida\Img\foto_3x.jpg", request.OutputPath);
