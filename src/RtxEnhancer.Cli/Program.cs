@@ -19,11 +19,12 @@ internal static class Program
           rtxenh info
           rtxenh image <entrada> [-o <salida>] [--scale 1|1.5|2|3|4 | --size <ancho>x<alto>]
                        [--quality 1-4] [--format same|png|jpg|webp] [--compression 1-100] [--lossless] [--overwrite]
-                       [--method vsr|generative|mixed] [--intensity 10-90]
+                       [--method vsr|generative|mixed] [--intensity 10-90] [--preset fast|balanced|quality]
           rtxenh video <entrada> [-o <salida.mp4>] [--scale 1|1.5|2|3|4 | --size <ancho>x<alto>]
                        [--quality 1-4] [--codec hevc|h264|av1] [--start <segundos>] [--duration <segundos>] [--overwrite]
                        [--fps 60|120] [--order interp-first|upscale-first] [--no-upscale]
-                       [--method vsr|generative|mixed] [--intensity 10-90] [--encode-quality 10-100] [--audio original|aac|none]
+                       [--method vsr|generative|mixed] [--intensity 10-90] [--preset fast|balanced|quality]
+                       [--encode-quality 10-100] [--audio original|aac|none]
                        [--audio-bitrate 96|128|160|192|256|320]
                        [--hdr [--hdr-contrast 0-200] [--hdr-saturation 0-200] [--hdr-middle-gray 10-100] [--hdr-max-nits 400-2000]]
                        [--crop <x,y,ancho,alto>] [--slow <inicio-fin>:2|4[:cpu] (hasta 3 veces, segundos con punto)]
@@ -39,6 +40,7 @@ internal static class Program
                            (solo con --hdr; HDR necesita --codec hevc o av1),
                            --slow-audio silence, --volume 100 (porcentaje, pasos de 10).
                            --slow ... :cpu hace los fotogramas extra con ffmpeg (minterpolate) en lugar de FRUC.
+                           --preset fast = --method vsr --quality 4; balanced = --method mixed --quality 4 --intensity 50; quality = --method generative (no se combina con --method, --quality, --intensity ni --no-upscale).
         """;
 
     private static int Main(string[] args)

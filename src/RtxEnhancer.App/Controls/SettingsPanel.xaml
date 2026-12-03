@@ -47,6 +47,21 @@
                                 </Style.Triggers>
                             </Style>
                         </StackPanel.Style>
+                        <!-- Preset: a shortcut that sets only the method, the VSR quality and the intensity. None is selected when those
+                             three match no preset. Each preset is disabled when its method cannot be used, with the reason on it. -->
+                        <TextBlock Text="{Binding Path=[Settings_Preset], Mode=OneWay, Source={x:Static loc:Loc.Source}}" Style="{StaticResource SectionTitle}"/>
+                        <ListBox ItemsSource="{Binding Selected.PresetOptions}" SelectedItem="{Binding Selected.SelectedPreset, Mode=TwoWay}"
+                                 IsEnabled="{Binding Selected.IsMethodEditable, FallbackValue=False}"
+                                 ItemContainerStyle="{StaticResource ChoiceItem}"
+                                 Background="Transparent" BorderThickness="0" Padding="0"
+                                 ScrollViewer.VerticalScrollBarVisibility="Disabled" ScrollViewer.HorizontalScrollBarVisibility="Disabled">
+                            <ListBox.ItemsPanel>
+                                <ItemsPanelTemplate>
+                                    <WrapPanel/>
+                                </ItemsPanelTemplate>
+                            </ListBox.ItemsPanel>
+                        </ListBox>
+
                         <!-- Method: VSR or the generative model. The warning beside the generative choice says that it is slower
                              and can change details. The choice is disabled when the row cannot use it, with the reason on it. -->
                         <TextBlock Text="{Binding Path=[Settings_Method], Mode=OneWay, Source={x:Static loc:Loc.Source}}" Style="{StaticResource SectionTitle}"/>

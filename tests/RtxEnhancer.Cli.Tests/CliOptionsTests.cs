@@ -770,4 +770,76 @@ public class CliOptionsTests
         Assert.Equal(@"C:\x\clip_2x.mp4",
             CliOptions.DefaultVideoOutputPath(@"C:\x\clip.mp4", 1280, 720, new ScaleRequest.Factor(2), edited: true));
     }
+
+    [Theory]
+    [InlineData("fast", UpscaleMethod.Vsr, 4, 50)]
+    [InlineData("balanced", UpscaleMethod.Mixed, 4, 50)]
+    [InlineData("quality", UpscaleMethod.Generative, 4, 50)]
+    public void Preset_sets_method_quality_and_intensity(string preset, UpscaleMethod method, int quality, int intensity)
+    {
+        CliOptions video = CliOptions.Parse(new[] { "video", "a.mp4", "--preset", preset });
+        CliOptions image = CliOptions.Parse(new[] { "image", "a.png", "--preset", preset });
+
+        Assert.Equal(method, video.Method);
+        Assert.Equal(quality, video.Quality);
+        Assert.Equal(intensity, video.MixIntensity);
+        Assert.Equal(method, image.Method);
+        Assert.Equal(quality, image.Quality);
+        Assert.Equal(intensity, image.MixIntensity);
+    }
+
+    [Fact]
+    public void Preset_name_ignores_case()
+    {
+        CliOptions o = CliOptions.Parse(new[] { "image", "a.png", "--preset", "FAST" });
+
+        Assert.Equal(UpscaleMethod.Vsr, o.Method);
+    }
+
+    [Theory]
+    [InlineData("turbo")]
+    [InlineData("")]
+    public void Preset_unknown_name_is_refused(string name)
+    {
+        UsageException ex = Assert.Throws<UsageException>(() =>
+            CliOptions.Parse(new[] { "video", "a.mp4", "--preset", name }));
+        Assert.Contains("'--preset'", ex.Message, StringComparison.Ordinal);
+    }
+
+    public static TheoryData<string[]> BadPresetCombinationArgs => new()
+    {
+        new[] { "video", "a.mp4", "--preset", "fast", "--method", "vsr" },
+        new[] { "image", "a.png", "--preset", "quality", "--method", "generative" },
+        new[] { "video", "a.mp4", "--method", "mixed", "--preset", "balanced" },
+        new[] { "video", "a.mp4", "--preset", "fast", "--quality", "3" },
+        new[] { "image", "a.png", "--quality", "2", "--preset", "balanced" },
+        new[] { "video", "a.mp4", "--preset", "balanced", "--intensity", "50" },
+        new[] { "image", "a.png", "--intensity", "30", "--preset", "quality" },
+        new[] { "video", "a.mp4", "--fps", "60", "--preset", "fast", "--no-upscale" },
+        new[] { "video", "a.mp4", "--preset", "fast", "--preset", "quality" },
+    };
+
+    [Theory]
+    [MemberData(nameof(BadPresetCombinationArgs))]
+    public void Preset_conflicts_are_usage_errors(string[] args)
+    {
+        UsageException ex = Assert.Throws<UsageException>(() => CliOptions.Parse(args));
+        Assert.Contains("'--preset'", ex.Message, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void Preset_quality_takes_upscale_first_order_with_fps()
+    {
+        CliOptions o = CliOptions.Parse(new[] { "video", "a.mp4", "--fps", "60", "--preset", "quality" });
+
+        Assert.Equal(FrameOrder.UpscaleFirst, o.Order);
+    }
+
+    [Fact]
+    public void Preset_fast_takes_interpolate_first_order_with_fps()
+    {
+        CliOptions o = CliOptions.Parse(new[] { "video", "a.mp4", "--fps", "60", "--preset", "fast" });
+
+        Assert.Equal(FrameOrder.InterpolateFirst, o.Order);
+    }
 }

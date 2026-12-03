@@ -3,6 +3,7 @@ using System.IO;
 using System.Windows.Input;
 using RtxEnhancer.App.Logic;
 using RtxEnhancer.App.Services;
+using QualityPreset = RtxEnhancer.Engine.QualityPreset;
 
 namespace RtxEnhancer.App.ViewModels;
 
@@ -47,6 +48,9 @@ public sealed partial class QueueItemViewModel : ObservableObject
     private readonly OptionViewModel<MethodChoice> _methodVsr;
     private readonly OptionViewModel<MethodChoice> _methodGenerative;
     private readonly OptionViewModel<MethodChoice> _methodMixed;
+    private readonly OptionViewModel<QualityPreset> _presetFast;
+    private readonly OptionViewModel<QualityPreset> _presetBalanced;
+    private readonly OptionViewModel<QualityPreset> _presetQuality;
 
     private readonly RelayCommand _previewCommand;
     private readonly RelayCommand _resetNameCommand;
@@ -154,6 +158,12 @@ public sealed partial class QueueItemViewModel : ObservableObject
         _methodGenerative = new OptionViewModel<MethodChoice>(MethodChoice.Generative, () => L["Option_MethodGenerative"], () => MethodTip);
         _methodMixed = new OptionViewModel<MethodChoice>(MethodChoice.Mixed, () => L["Option_MethodMixed"], () => MethodTip);
         MethodOptions = new List<OptionViewModel<MethodChoice>> { _methodVsr, _methodGenerative, _methodMixed };
+
+        // A preset is a shortcut for the method, the VSR quality and the mixed intensity. Each one's tip explains all three.
+        _presetFast = new OptionViewModel<QualityPreset>(QualityPreset.Fast, () => L["Option_PresetFast"], () => PresetTip);
+        _presetBalanced = new OptionViewModel<QualityPreset>(QualityPreset.Balanced, () => L["Option_PresetBalanced"], () => PresetTip);
+        _presetQuality = new OptionViewModel<QualityPreset>(QualityPreset.Quality, () => L["Option_PresetQuality"], () => PresetTip);
+        PresetOptions = new List<OptionViewModel<QualityPreset>> { _presetFast, _presetBalanced, _presetQuality };
 
         _selectedScale = _scale2x;
         _selectedQuality = _qualityDefault;

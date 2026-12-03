@@ -3,6 +3,8 @@ using System.IO;
 using System.Windows.Input;
 using RtxEnhancer.App.Logic;
 using RtxEnhancer.App.Services;
+using Engine = RtxEnhancer.Engine;
+using QualityPreset = RtxEnhancer.Engine.QualityPreset;
 
 namespace RtxEnhancer.App.ViewModels;
 
@@ -163,6 +165,45 @@ public sealed partial class QueueItemViewModel
                     return;
                 }
                 _selectedMethod = value;
+                OptionChanged(affectsPreview: true);
+            }
+        }
+    }
+
+    // ---------- Quality presets ----------
+
+    public IReadOnlyList<OptionViewModel<QualityPreset>> PresetOptions { get; }
+
+    // The tooltip of each preset explains all three, so the user can compare them without opening the list.
+    public string PresetTip =>
+        L["Option_PresetFastTip"] + VideoExportOptions.TipSeparator + L["Option_PresetBalancedTip"]
+        + VideoExportOptions.TipSeparator + L["Option_PresetQualityTip"];
+
+    // The preset that the method, the VSR quality and the mixed intensity match, or null when they match none.
+    // Derived on every read, never stored: changing one of the three by hand can leave no preset selected.
+    public OptionViewModel<QualityPreset>? SelectedPreset
+    {
+        get
+        {
+            lock (_host.Gate)
+            {
+                QualityPreset? preset = Engine.QualityPresets.Match(EngineMethod(_selectedMethod.Value), _selectedQuality.Value, _mixIntensity);
+                return preset is null ? null : PresetOptions.Single(o => o.Value == preset.Value);
+            }
+        }
+        set
+        {
+            lock (_host.Gate)
+            {
+                // A preset whose method cannot be used for this row is not taken: its reason is shown on it.
+                if (!IsEditable || value is null || !value.IsEnabled)
+                {
+                    return;
+                }
+                Engine.QualityPresetSettings settings = Engine.QualityPresets.Settings(value.Value);
+                _selectedMethod = MethodOptions.Single(o => EngineMethod(o.Value) == settings.Method);
+                _selectedQuality = QualityOptions.Single(o => o.Value == settings.Quality);
+                _mixIntensity = settings.MixIntensity;
                 OptionChanged(affectsPreview: true);
             }
         }
