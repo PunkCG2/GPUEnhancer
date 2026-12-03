@@ -409,6 +409,88 @@ public sealed class QueueItemViewModelTests
         Assert.Equal("120 fps", clip.SummaryText);
     }
 
+    // ---------- Quality presets ----------
+
+    [Fact]
+    public async Task New_row_starts_on_the_fast_preset()
+    {
+        var fake = Samples.NewFake();
+        await using var queue = await Harness.ReadyAsync(fake);
+
+        var item = await Harness.AddAsync(queue, Samples.Photo);
+
+        // The default row is VSR at quality 4: the Fast preset.
+        Assert.Equal(3, item.PresetOptions.Count);
+        Assert.Same(item.PresetOptions[0], item.SelectedPreset);
+    }
+
+    [Fact]
+    public async Task Each_preset_sets_method_quality_and_intensity()
+    {
+        var fake = Samples.NewFake();
+        await using var queue = await Harness.ReadyAsync(fake);
+        var item = await Harness.AddAsync(queue, Samples.Photo);
+
+        item.SelectedPreset = item.PresetOptions[0];   // Fast
+        Assert.Equal(MethodChoice.Vsr, item.SelectedMethod.Value);
+        Assert.Equal(4, item.SelectedQuality.Value);
+        Assert.Equal(50, item.MixIntensity);
+        Assert.Same(item.PresetOptions[0], item.SelectedPreset);
+
+        item.MixIntensity = 20;
+        item.SelectedPreset = item.PresetOptions[1];   // Balanced
+        Assert.Equal(MethodChoice.Mixed, item.SelectedMethod.Value);
+        Assert.Equal(4, item.SelectedQuality.Value);
+        Assert.Equal(50, item.MixIntensity);
+        Assert.Same(item.PresetOptions[1], item.SelectedPreset);
+
+        item.SelectedPreset = item.PresetOptions[2];   // Quality
+        Assert.Equal(MethodChoice.Generative, item.SelectedMethod.Value);
+        Assert.Equal(4, item.SelectedQuality.Value);
+        Assert.Equal(50, item.MixIntensity);
+        Assert.Same(item.PresetOptions[2], item.SelectedPreset);
+    }
+
+    [Fact]
+    public async Task Changing_the_intensity_by_hand_after_balanced_leaves_no_preset()
+    {
+        var fake = Samples.NewFake();
+        await using var queue = await Harness.ReadyAsync(fake);
+        var item = await Harness.AddAsync(queue, Samples.Photo);
+        item.SelectedPreset = item.PresetOptions[1];   // Balanced
+        Assert.Same(item.PresetOptions[1], item.SelectedPreset);
+
+        item.MixIntensity = 70;
+
+        Assert.Equal(MethodChoice.Mixed, item.SelectedMethod.Value);
+        Assert.Null(item.SelectedPreset);
+    }
+
+    [Fact]
+    public async Task Balanced_and_quality_are_disabled_with_the_method_reason_when_generative_is_missing()
+    {
+        var fake = Samples.NewFake();
+        fake.Startup = fake.Startup with { GenerativeAvailable = false, GenerativeReason = "Falta el modelo." };
+        await using var queue = await Harness.ReadyAsync(fake);
+        var item = await Harness.AddAsync(queue, Samples.Photo);
+
+        Assert.True(item.PresetOptions[0].IsEnabled);
+        Assert.Null(item.PresetOptions[0].DisabledReason);
+        Assert.False(item.PresetOptions[1].IsEnabled);
+        Assert.Equal(Pick.Method(item, MethodChoice.Mixed).DisabledReason, item.PresetOptions[1].DisabledReason);
+        Assert.Equal("El escalado generativo no está disponible: Falta el modelo.", item.PresetOptions[1].DisabledReason);
+        Assert.False(item.PresetOptions[2].IsEnabled);
+        Assert.Equal(Pick.Method(item, MethodChoice.Generative).DisabledReason, item.PresetOptions[2].DisabledReason);
+
+        item.SelectedPreset = item.PresetOptions[1];
+        item.SelectedPreset = item.PresetOptions[2];
+
+        Assert.Equal(MethodChoice.Vsr, item.SelectedMethod.Value);
+        Assert.Equal(4, item.SelectedQuality.Value);
+        Assert.Equal(50, item.MixIntensity);
+        Assert.Same(item.PresetOptions[0], item.SelectedPreset);
+    }
+
     // ---------- Method: VSR or generative ----------
 
     [Fact]

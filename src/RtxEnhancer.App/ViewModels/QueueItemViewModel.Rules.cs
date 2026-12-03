@@ -3,6 +3,8 @@ using System.IO;
 using System.Windows.Input;
 using RtxEnhancer.App.Logic;
 using RtxEnhancer.App.Services;
+using Engine = RtxEnhancer.Engine;
+using QualityPreset = RtxEnhancer.Engine.QualityPreset;
 
 namespace RtxEnhancer.App.ViewModels;
 
@@ -95,6 +97,10 @@ public sealed partial class QueueItemViewModel
         {
             option.Update(false, null, visible: false);
         }
+        foreach (var option in PresetOptions)
+        {
+            option.Update(false, null, visible: false);
+        }
         foreach (var option in FpsOptions)
         {
             option.Update(false, null, visible: false);
@@ -180,6 +186,14 @@ public sealed partial class QueueItemViewModel
     private MethodChoice EffectiveMethod() =>
         EffectiveScale().Kind == ScaleKind.None ? MethodChoice.Vsr : _selectedMethod.Value;
 
+    // The engine's method of a method choice. Same mapping as the service's request (EnhancerService.ToEngineMethod).
+    private static Engine.UpscaleMethod EngineMethod(MethodChoice method) => method switch
+    {
+        MethodChoice.Generative => Engine.UpscaleMethod.Generative,
+        MethodChoice.Mixed => Engine.UpscaleMethod.Mixed,
+        _ => Engine.UpscaleMethod.Vsr,
+    };
+
     // The scale choices need VSR, unless the generative method is the one in use: then only the startup must be done.
     private string? ScaleBlock() =>
         EffectiveMethod() == MethodChoice.Generative ? StartupBlock() : VsrBlock();
@@ -192,6 +206,12 @@ public sealed partial class QueueItemViewModel
         // Mixed runs the generative model and VSR: its reason is the generative one when that blocks it, else the VSR one.
         string? mixedBlock = generativeBlock ?? VsrBlock();
         _methodMixed.Update(mixedBlock is null, mixedBlock, visible: true);
+
+        // Each preset follows the method it sets: Fast the VSR one, Balanced the mixed one, Quality the generative one.
+        _presetFast.Update(_methodVsr.IsEnabled, _methodVsr.DisabledReason, visible: true);
+        _presetBalanced.Update(_methodMixed.IsEnabled, _methodMixed.DisabledReason, visible: true);
+        _presetQuality.Update(_methodGenerative.IsEnabled, _methodGenerative.DisabledReason, visible: true);
+
     }
 
     private void RefreshScaleOptions()

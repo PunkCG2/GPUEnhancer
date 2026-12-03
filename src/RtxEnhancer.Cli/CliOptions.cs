@@ -30,7 +30,7 @@ public sealed record CliOptions(string Command, string? Input, string? Output, S
         || Start is not null || Duration is not null;
 
     // Options shared by 'image' and 'video'.
-    private static readonly string[] SharedOptions = ["-o", "--scale", "--size", "--quality", "--overwrite", "--method", "--intensity"];
+    private static readonly string[] SharedOptions = ["-o", "--scale", "--size", "--quality", "--overwrite", "--method", "--intensity", "--preset"];
     private static readonly string[] ImageOnlyOptions = ["--format", "--compression", "--lossless"];
     private static readonly string[] VideoOnlyOptions =
         ["--codec", "--start", "--duration", "--fps", "--order", "--no-upscale", "--encode-quality", "--audio", "--audio-bitrate",
@@ -39,6 +39,8 @@ public sealed record CliOptions(string Command, string? Input, string? Output, S
     // The four HDR settings: each one needs '--hdr'.
     private static readonly string[] HdrSettingOptions =
         ["--hdr-contrast", "--hdr-saturation", "--hdr-middle-gray", "--hdr-max-nits"];
+    // Options that '--preset' sets itself: they are refused together with it.
+    private static readonly string[] PresetConflictOptions = ["--method", "--quality", "--intensity", "--no-upscale"];
 
     // Parses the arguments after the executable. Throws UsageException on any invalid or contradictory argument.
     public static CliOptions Parse(string[] args)
@@ -170,6 +172,7 @@ public sealed record CliOptions(string Command, string? Input, string? Output, S
         var slow = new List<SlowSection>();
         int volume = 100;
         SlowAudio slowAudio = SlowAudio.Silence;
+        QualityPreset? preset = null;
 
         var seen = new HashSet<string>(StringComparer.Ordinal);
 
@@ -243,6 +246,9 @@ public sealed record CliOptions(string Command, string? Input, string? Output, S
                 case "--method":
                     method = ParseMethod(NextValue(args, ref i, arg));
                     break;
+                case "--preset":
+                    preset = ParsePreset(NextValue(args, ref i, arg));
+                    break;
                 case "--encode-quality":
                     encodeQuality = ParseEncodeQuality(NextValue(args, ref i, arg));
                     break;
@@ -305,6 +311,20 @@ public sealed record CliOptions(string Command, string? Input, string? Output, S
         {
             if (seen.Contains(option) && !hdrOn)
                 throw new UsageException($"La opción '{option}' necesita '--hdr'.");
+        }
+
+        // A preset sets the method, quality and intensity itself, so it is refused with the options that set them.
+        if (preset is { } chosen)
+        {
+            foreach (string option in PresetConflictOptions)
+            {
+                if (seen.Contains(option))
+                    throw new UsageException($"La opción '--preset' no se combina con '{option}'.");
+            }
+            QualityPresetSettings settings = QualityPresets.Settings(chosen);
+            method = settings.Method;
+            quality = settings.Quality;
+            mixIntensity = settings.MixIntensity;
         }
 
         if (noUpscale)
@@ -439,6 +459,12 @@ public sealed record CliOptions(string Command, string? Input, string? Output, S
         "mixed" => UpscaleMethod.Mixed,
         _ => throw new UsageException("El método debe ser vsr, generative o mixed."),
     };
+
+    // fast, balanced or quality: see QualityPresets for what each one sets.
+    private static QualityPreset ParsePreset(string text) =>
+        QualityPresets.TryParse(text, out QualityPreset preset)
+            ? preset
+            : throw new UsageException("La opción '--preset' debe ser fast, balanced o quality.");
 
     private static int ParseFps(string text)
     {

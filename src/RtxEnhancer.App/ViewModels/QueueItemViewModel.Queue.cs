@@ -124,6 +124,10 @@ public sealed partial class QueueItemViewModel
         {
             option.RelabelAll();
         }
+        foreach (var option in PresetOptions)
+        {
+            option.RelabelAll();
+        }
         Export.Relabel();
         Refresh();
     }
