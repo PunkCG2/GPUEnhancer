@@ -34,3 +34,6 @@ END
 
 // Manifest: asInvoker, per-monitor DPI aware, common controls v6, long paths.
 1 24 "launcher.manifest"
+
+// Application icon (assets\RtxEnhancer.ico, drawn by tools\icono). Explorer shows the icon with the lowest id.
+101 ICON "../../assets/RtxEnhancer.ico"
