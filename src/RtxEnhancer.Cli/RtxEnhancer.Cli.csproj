@@ -6,6 +6,7 @@
     <RuntimeIdentifier>win-x64</RuntimeIdentifier>
     <SelfContained>false</SelfContained>
     <AssemblyName>rtxenh</AssemblyName>
+    <ApplicationIcon>$(MSBuildThisFileDirectory)..\..\assets\RtxEnhancer.ico</ApplicationIcon>
     <RootNamespace>RtxEnhancer.Cli</RootNamespace>
     <Nullable>enable</Nullable>
     <ImplicitUsings>enable</ImplicitUsings>
