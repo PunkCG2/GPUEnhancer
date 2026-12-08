@@ -1,6 +1,10 @@
 # GPUEnhancer
 
-[Español](README.es.md) · [Full project document](docs/PROJECT.md)
+[![CI](https://github.com/PunkCG2/GPUEnhancer/actions/workflows/dotnet-desktop.yml/badge.svg?branch=main)](https://github.com/PunkCG2/GPUEnhancer/actions/workflows/dotnet-desktop.yml)
+[![Latest release](https://img.shields.io/github/v/release/PunkCG2/GPUEnhancer)](https://github.com/PunkCG2/GPUEnhancer/releases/latest)
+[![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
+
+[Español](README.es.md) · [Full project document](docs/PROJECT.md) · [Changelog](CHANGELOG.md) · [Contributing](CONTRIBUTING.md)
 
 GPU Enhancer is a Windows desktop app that uses an NVIDIA RTX graphics card to upscale and improve images and videos, add frames to videos (60 and 120 fps), and convert SDR video to HDR10. It also ships a command-line tool, `gpuenh.exe`, with the same features.
 
@@ -90,7 +94,7 @@ The last command builds everything and writes a portable package to `dist\GpuEnh
 | `tests/` | Native and xUnit tests |
 | `tools/` | Packaging script, model tools, icon generator |
 | `spikes/` | Throwaway measurement prototypes |
-| `docs/` | Design, plans and milestone reports (Spanish), plus the English project document |
+| [`docs/`](docs/README.md) | Design, plans and milestone reports (Spanish), plus the English project document; see the [index](docs/README.md) |
 
 ## License
 

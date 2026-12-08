@@ -1,0 +1,88 @@
+name: Bug report
+description: Report a problem with GPU Enhancer.
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thank you for the report. Do not report security problems here. Use the security policy instead.
+  - type: textarea
+    id: what-happened
+    attributes:
+      label: What happened
+      description: Describe the problem.
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      description: List the steps, in order.
+      placeholder: |
+        1. Open the app
+        2. Add a file
+        3. Click Start
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: Expected behavior
+      description: What should have happened.
+    validations:
+      required: true
+  - type: input
+    id: gpu
+    attributes:
+      label: GPU model
+      placeholder: "RTX 5070 Ti"
+    validations:
+      required: true
+  - type: input
+    id: driver
+    attributes:
+      label: NVIDIA driver version
+      placeholder: "576.80"
+    validations:
+      required: true
+  - type: input
+    id: windows
+    attributes:
+      label: Windows version
+      placeholder: "Windows 11 24H2"
+  - type: input
+    id: app-version
+    attributes:
+      label: GPU Enhancer version
+      placeholder: "1.1.0"
+    validations:
+      required: true
+  - type: dropdown
+    id: file-type
+    attributes:
+      label: File type
+      description: What kind of file did you process?
+      options:
+        - Image
+        - Video
+        - Both
+    validations:
+      required: true
+  - type: dropdown
+    id: fruc
+    attributes:
+      label: Did you add the FRUC DLLs?
+      description: See "Enabling 60 and 120 fps" in the README.
+      options:
+        - "Yes"
+        - "No"
+        - Not relevant
+    validations:
+      required: true
+  - type: textarea
+    id: logs
+    attributes:
+      label: Logs
+      description: |
+        Crash logs are in %LOCALAPPDATA%\GpuEnhancer\logs. Paste the relevant lines here. Remove personal file names and paths if you do not want to share them.
+      render: text
