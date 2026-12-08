@@ -52,6 +52,7 @@
                 <ColumnDefinition Width="Auto"/>
                 <ColumnDefinition Width="*"/>
                 <ColumnDefinition Width="Auto"/>
+                <ColumnDefinition Width="Auto"/>
             </Grid.ColumnDefinitions>
             <Grid.RowDefinitions>
                 <RowDefinition Height="Auto"/>
@@ -107,11 +108,16 @@
                     </DataTemplate>
                 </ComboBox.ItemTemplate>
             </ComboBox>
-            <TextBlock Grid.Row="1" Grid.ColumnSpan="4" HorizontalAlignment="Left" Margin="0,4,0,0" TextWrapping="Wrap"
+            <!-- The About button: outside the queue buttons, so it stays in both tabs. -->
+            <Button Grid.Column="4" Width="36" Height="32" Padding="0" Margin="6,0,0,0" Click="About_Click"
+                    ToolTip="{Binding Path=[About_Button], Mode=OneWay, Source={x:Static loc:Loc.Source}}" AutomationProperties.Name="{Binding Path=[About_Button], Mode=OneWay, Source={x:Static loc:Loc.Source}}">
+                <TextBlock Text="{x:Static controls:Glyphs.Info}" FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets" FontSize="16"/>
+            </Button>
+            <TextBlock Grid.Row="1" Grid.ColumnSpan="5" HorizontalAlignment="Left" Margin="0,4,0,0" TextWrapping="Wrap"
                        Text="{Binding StartupError}" Foreground="{DynamicResource SystemFillColorCriticalBrush}"
                        Visibility="{Binding StartupError, Converter={StaticResource TextToVisibility}}"/>
             <!-- ffmpeg missing and the panel closed: the download can be started from here again. -->
-            <Button Grid.Row="1" Grid.Column="3" HorizontalAlignment="Right" Margin="0,4,0,0" Padding="12,4"
+            <Button Grid.Row="1" Grid.Column="3" Grid.ColumnSpan="2" HorizontalAlignment="Right" Margin="0,4,0,0" Padding="12,4"
                     Command="{Binding DownloadFfmpegCommand}"
                     Content="{Binding Path=[Msg_DownloadButton], Mode=OneWay, Source={x:Static loc:Loc.Source}}"
                     Visibility="{Binding CanDownloadFfmpeg, Converter={StaticResource BoolToVisibility}}"/>

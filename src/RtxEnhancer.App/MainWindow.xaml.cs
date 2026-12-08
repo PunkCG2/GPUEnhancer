@@ -210,6 +210,8 @@ public partial class MainWindow : Window
 
     private void Add_Click(object sender, RoutedEventArgs e) => QueuePanel.ShowAddDialog();
 
+    private void About_Click(object sender, RoutedEventArgs e) => new AboutWindow { Owner = this }.ShowDialog();
+
     // ---------- Drag and drop: files and folders, anywhere in the window ----------
 
     // Enhance takes files for the queue; Edit takes one video. Neither takes files while the download panel covers the window.

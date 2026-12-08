@@ -17,6 +17,7 @@ $nativo    = Join-Path $raiz 'src\core\rtxenh.vcxproj'
 $lanzProj  = Join-Path $raiz 'src\launcher\launcher.vcxproj'
 $lanzExe   = Join-Path $raiz 'build\Release\launcher\RtxEnhancer.exe'
 $plantilla = Join-Path $raiz 'tools\LICENCIAS.plantilla.txt'
+$eulaNvidia = Join-Path $raiz 'tools\NVIDIA-EULA.txt'
 
 $avisos = [System.Collections.Generic.List[string]]::new()
 
@@ -101,6 +102,11 @@ if (-not (Test-Path -LiteralPath $plantilla)) { Stop-Publicacion "Falta la plant
 $texto = (Get-Content -LiteralPath $plantilla -Raw -Encoding utf8) -replace "`r?`n", "`r`n"
 Set-Content -LiteralPath (Join-Path $salida 'LICENCIAS.txt') -Value $texto -Encoding utf8
 
+# NVIDIA end-user terms for the bundled NVIDIA DLLs: root of the package, next to LICENCIAS.txt.
+if (-not (Test-Path -LiteralPath $eulaNvidia)) { Stop-Publicacion "Falta el archivo de términos de NVIDIA: '$eulaNvidia'." }
+$textoEula = (Get-Content -LiteralPath $eulaNvidia -Raw -Encoding utf8) -replace "`r?`n", "`r`n"
+Set-Content -LiteralPath (Join-Path $salida 'NVIDIA-EULA.txt') -Value $textoEula -Encoding utf8
+
 # Package versions come from the restore of the publish (project.assets.json under dist\obj).
 $assetsFile = Get-ChildItem -LiteralPath $obj -Recurse -Filter project.assets.json -File -ErrorAction SilentlyContinue |
     Where-Object { (Get-Content -LiteralPath $_.FullName -Raw) -match 'Microsoft\.AI\.DirectML/' } |
@@ -145,6 +151,9 @@ $requeridos = 'RtxEnhancer.exe', 'RtxEnhancer.dll', 'RtxEnhancer.runtimeconfig.j
               'NvOFFRUC.dll', 'cudart64_110.dll', 'onnxruntime.dll', 'DirectML.dll'
 foreach ($f in $requeridos) {
     if (-not (Test-Path -LiteralPath (Join-Path $appDir $f))) { Stop-Publicacion "Falta app\$f en el paquete." }
+}
+foreach ($f in 'LICENCIAS.txt', 'NVIDIA-EULA.txt') {
+    if (-not (Test-Path -LiteralPath (Join-Path $salida $f))) { Stop-Publicacion "Falta $f en la raíz del paquete." }
 }
 # A self-contained publish would carry the runtime: this package must not.
 if (Test-Path -LiteralPath (Join-Path $appDir 'coreclr.dll')) {

@@ -12,4 +12,5 @@ public static class Glyphs
     public static readonly string Play = char.ConvertFromUtf32(0xE768);
     public static readonly string Pause = char.ConvertFromUtf32(0xE769);
     public static readonly string Warning = char.ConvertFromUtf32(0xE7BA);      // warning triangle
+    public static readonly string Info = char.ConvertFromUtf32(0xE946);         // info circle
 }

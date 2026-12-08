@@ -1,0 +1,63 @@
+END-USER TERMS FOR THE NVIDIA COMPONENTS IN RTX ENHANCER
+
+These terms apply to the NVIDIA software components that are distributed with RTX Enhancer ("NVIDIA Components"):
+
+  - NVIDIA RTX Video SDK runtime libraries: app\nvngx_vsr.dll and app\nvngx_truehdr.dll
+  - NVIDIA Optical Flow SDK FRUC runtime libraries: app\NvOFFRUC.dll and app\cudart64_110.dll
+
+By installing, copying or using RTX Enhancer you accept these terms for the NVIDIA Components. If you do not accept
+them, do not install or use RTX Enhancer. The MIT License of RTX Enhancer covers only RTX Enhancer's own code. It does
+not cover the NVIDIA Components.
+
+1. Ownership. The NVIDIA Components are owned by NVIDIA Corporation ("NVIDIA") and its suppliers and are protected by
+   copyright and other intellectual property laws. They are licensed, not sold. NVIDIA and its suppliers keep all
+   rights not expressly granted here.
+
+2. Permitted use. You may use the NVIDIA Components only as part of RTX Enhancer and only on systems with NVIDIA GPUs.
+   The NVIDIA Components may be accessed only by RTX Enhancer.
+
+3. Restrictions. You may not:
+   a. reverse engineer, decompile or disassemble the NVIDIA Components, or remove any copyright or other proprietary
+      notice from them;
+   b. copy, sell, rent, sublicense, transfer, distribute, modify or create derivative works of the NVIDIA Components,
+      except as part of an unmodified copy of RTX Enhancer passed on together with these terms;
+   c. distribute the NVIDIA Components as a stand-alone product, or use them separately from RTX Enhancer;
+   d. bypass, disable or circumvent any technical limitation, encryption, security, digital rights management or
+      authentication mechanism in the NVIDIA Components;
+   e. use the NVIDIA Components in any manner that would make them subject to an open source software license;
+   f. use the NVIDIA Components in any system or application where their use or failure could reasonably be expected
+      to threaten or result in personal injury, death or catastrophic loss, such as avionics, navigation, autonomous
+      vehicles, military, medical, life support or other life-critical applications.
+
+4. No endorsement. RTX Enhancer is not sponsored or endorsed by NVIDIA. NVIDIA and NVIDIA RTX are trademarks and/or
+   registered trademarks of NVIDIA Corporation in the U.S. and other countries. These terms grant no right to use
+   NVIDIA's trademarks.
+
+5. No warranty. THE NVIDIA COMPONENTS ARE PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS, IMPLIED OR
+   STATUTORY, INCLUDING WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NON-INFRINGEMENT. NEITHER
+   NVIDIA NOR THE AUTHOR OF RTX ENHANCER WARRANTS THAT THEY WILL MEET YOUR REQUIREMENTS OR WORK WITHOUT ERRORS OR
+   INTERRUPTION.
+
+6. Limitation of liability. TO THE MAXIMUM EXTENT PERMITTED BY APPLICABLE LAW, NEITHER NVIDIA, ITS AFFILIATES AND
+   SUPPLIERS, NOR THE AUTHOR OF RTX ENHANCER WILL BE LIABLE FOR ANY SPECIAL, INCIDENTAL, PUNITIVE OR CONSEQUENTIAL
+   DAMAGES, OR FOR LOST PROFITS, LOSS OF USE, LOSS OF DATA OR LOSS OF GOODWILL, ARISING OUT OF OR IN CONNECTION WITH
+   THE NVIDIA COMPONENTS, HOWEVER CAUSED AND ON ANY THEORY OF LIABILITY.
+
+7. Audio and video codecs. NVIDIA grants no patent or other rights for audio or video encoders and decoders. Obtaining
+   any licenses those technologies need is your responsibility.
+
+8. Export. The NVIDIA Components are subject to United States export laws and regulations, including the Export
+   Administration Regulations and the sanctions administered by the U.S. Department of the Treasury. You agree to
+   comply with them. You confirm that you do not reside in a country or region embargoed by the U.S. and are not
+   otherwise prohibited from receiving the NVIDIA Components.
+
+9. U.S. Government use. The NVIDIA Components are "commercial computer software" and "commercial computer software
+   documentation" as defined in 48 C.F.R. 2.101. U.S. Government rights in them are limited to those in these terms.
+
+10. Termination. Your rights under these terms end automatically if you fail to comply with them. You must then stop
+    using RTX Enhancer and destroy all copies of the NVIDIA Components in your possession.
+
+11. NVIDIA as beneficiary. NVIDIA is an intended third-party beneficiary of these terms and may enforce them directly.
+
+The full licenses under which the author of RTX Enhancer received the NVIDIA Components are the NVIDIA RTX SDKs License
+(RTX Video SDK) and the NVIDIA DesignWorks SDK License (Optical Flow SDK), available from https://developer.nvidia.com/.

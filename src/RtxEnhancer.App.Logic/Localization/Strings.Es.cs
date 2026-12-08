@@ -261,5 +261,20 @@ internal static partial class Strings
         ["Err_BatchFolderIsFile"] = "Ya existe un archivo con el nombre de la carpeta del lote.",
         ["Err_BatchFolderParentNoWrite"] = "No se puede crear la carpeta del lote: no hay permiso de escritura en la carpeta superior.",
         ["Err_BatchFolderCannotCreate"] = "La carpeta del lote no existe y no se puede crear en esa ubicación.",
+
+        // About window
+        ["About_Button"] = "Acerca de RTX Enhancer",
+        ["About_Title"] = "Acerca de RTX Enhancer",
+        ["About_Version"] = "Versión {0}",
+        ["About_Copyright"] = "© 2026 Rafael Velasquez",
+        ["About_License"] = "El código propio de RTX Enhancer se publica bajo la licencia MIT.",
+        ["About_NvidiaTitle"] = "Tecnología de NVIDIA",
+        ["About_Nvidia"] = "Esta aplicación usa el NVIDIA RTX Video SDK (RTX Video Super Resolution y RTX Video TrueHDR) y el NVIDIA Optical Flow SDK (aumento de fotogramas). NVIDIA y NVIDIA RTX son marcas comerciales o marcas registradas de NVIDIA Corporation en EE. UU. y otros países. RTX Enhancer no está patrocinado ni respaldado por NVIDIA. Los componentes de NVIDIA se usan bajo los términos de NVIDIA-EULA.txt.",
+        ["About_ThirdPartyTitle"] = "Otros componentes",
+        ["About_ThirdParty"] = "ONNX Runtime (MIT) y DirectML (términos de Microsoft), de Microsoft; el modelo Real-ESRGAN (BSD de 3 cláusulas); .NET (MIT) y FFmpeg (GPL v3). Detalles en LICENCIAS.txt.",
+        ["About_OpenLicenses"] = "Licencias",
+        ["About_OpenNvidiaTerms"] = "Términos de NVIDIA",
+        ["About_Close"] = "Cerrar",
+        ["About_FilesMissing"] = "Los archivos de licencias están junto a RtxEnhancer.exe en el paquete instalado.",
     };
 }

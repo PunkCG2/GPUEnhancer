@@ -2,16 +2,19 @@ LICENCIAS DE TERCEROS - RTX Enhancer
 
 Esta lista es informativa. Los textos de las licencias no han sido revisados legalmente, y cumplirlas al distribuir el programa es responsabilidad de quien lo distribuya.
 
+El código propio de RTX Enhancer se publica bajo la licencia MIT. Esa licencia no cubre los componentes de terceros de esta lista.
+NVIDIA y NVIDIA RTX son marcas comerciales o marcas registradas de NVIDIA Corporation en EE. UU. y otros países. RTX Enhancer no está patrocinado ni respaldado por NVIDIA.
+
 A. COMPONENTES INCLUIDOS EN ESTE PAQUETE
 
 1. NVIDIA RTX Video SDK: app\nvngx_vsr.dll, app\nvngx_truehdr.dll
    Publicador: NVIDIA.
-   Licencia: términos del SDK de NVIDIA. Consultar la licencia del componente.
+   Licencia: propiedad de NVIDIA Corporation. Se distribuyen solo como parte de RTX Enhancer y se usan bajo los términos de NVIDIA-EULA.txt (junto a este archivo). El autor los recibió bajo la NVIDIA RTX SDKs License.
    Enlace: https://developer.nvidia.com/
 
 2. NVIDIA Optical Flow FRUC: app\NvOFFRUC.dll y app\cudart64_110.dll
    Publicador: NVIDIA.
-   Licencia: términos del SDK de NVIDIA. Consultar la licencia del componente.
+   Licencia: propiedad de NVIDIA Corporation. Se distribuyen solo como parte de RTX Enhancer y se usan bajo los términos de NVIDIA-EULA.txt (junto a este archivo). El autor los recibió bajo la NVIDIA DesignWorks SDK License.
    Enlace: https://developer.nvidia.com/
 
 3. ONNX Runtime: app\onnxruntime.dll, app\onnxruntime_providers_shared.dll, app\Microsoft.ML.OnnxRuntime.dll

@@ -265,7 +265,8 @@ rtxenh video in.mp4 --no-upscale --crop 0,0,608,1080 --slow 3.5-5:4:cpu --slow-a
 RtxEnhancer\
   RtxEnhancer.exe        native launcher (245 KB)
   app\                   WPF app, engine, core, NVIDIA runtime DLLs, ONNX Runtime, DirectML, models\
-  LICENCIAS.txt
+  LICENCIAS.txt          third-party licence list (Spanish)
+  NVIDIA-EULA.txt        end-user terms for the NVIDIA components
   licencias\
 ```
 
@@ -454,7 +455,15 @@ Third-party components (from `tools/LICENCIAS.plantilla.txt`; informative, not l
 | .NET 10 | downloaded | MIT |
 | FFmpeg 9.1 essentials (gyan.dev) | downloaded | GPL v3 |
 
-The NVIDIA SDK archives and headers are never stored in this repository. Anyone who redistributes the package must check the NVIDIA redistribution terms. RTX Enhancer is not affiliated with or endorsed by NVIDIA; the icon avoids the NVIDIA logo and brand color on purpose.
+The NVIDIA SDK archives and headers are never stored in this repository.
+
+**NVIDIA components.** The package ships the NVIDIA runtime libraries with end-user terms, `NVIDIA-EULA.txt` (source: `tools/NVIDIA-EULA.txt`), which pass on the protections the NVIDIA licences require: NVIDIA ownership, use only inside RTX Enhancer, no reverse engineering or separate redistribution, no critical-use applications, no warranty, export rules, and NVIDIA as third-party beneficiary. The app's About window (the info button in the header) attributes the RTX Video SDK and the Optical Flow SDK, states NVIDIA's trademarks, and opens `LICENCIAS.txt` and `NVIDIA-EULA.txt`.
+
+Open licensing points, from a reading of the NVIDIA licences (not legal advice):
+- The NVIDIA DesignWorks SDK License of the Optical Flow SDK grants distribution of sample source code only. It does not clearly cover `NvOFFRUC.dll` and `cudart64_110.dll`, so the v1.0.0 download was withdrawn until NVIDIA confirms or another route is found.
+- The RTX supplement asks for notice to NVIDIA before a commercial release that uses NGX, and for NVIDIA's approval of uses of its marks. "RTX" in the product name is one of them.
+
+RTX Enhancer is not sponsored or endorsed by NVIDIA; the icon avoids the NVIDIA logo and brand color on purpose.
 
 ## 17. Repository map
 

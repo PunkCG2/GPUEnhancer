@@ -6,7 +6,7 @@ namespace RtxEnhancer.App.Logic.Tests;
 public sealed class StringsTests
 {
     private static readonly string[] AllowedPrefixes =
-        ["Header", "Queue", "State", "Preview", "Settings", "Footer", "Msg", "Err", "Option", "Tab", "Edit"];
+        ["Header", "Queue", "State", "Preview", "Settings", "Footer", "Msg", "Err", "Option", "Tab", "Edit", "About"];
 
     private static readonly Regex KeyName = new(@"^[A-Z][A-Za-z]+_[A-Za-z0-9_]+$");
     private static readonly Regex Placeholder = new(@"\{(\d+)(?::[^{}]*)?\}");

@@ -109,7 +109,8 @@ public sealed class WindowLanguageTests
     public void Xaml_has_no_literal_visible_text()
     {
         string root = FindRepositoryRoot();
-        var pattern = new Regex("(Text|Content|ToolTip|Header|Title|AutomationProperties\\.Name)=\"(?![{])[^\"]*\"");
+        // Whole attribute names only: SizeToContent="Height" is not a Content attribute.
+        var pattern = new Regex("(?<![\\w.])(Text|Content|ToolTip|Header|Title|AutomationProperties\\.Name)=\"(?![{])[^\"]*\"");
         var offenders = new List<string>();
         foreach (string file in Directory.EnumerateFiles(Path.Combine(root, "src", "RtxEnhancer.App"), "*.xaml", SearchOption.AllDirectories)
                      .Where(f => !f.Contains($"{Path.DirectorySeparatorChar}obj{Path.DirectorySeparatorChar}")

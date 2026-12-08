@@ -82,4 +82,8 @@ El código propio de RTX Enhancer se publica bajo la [licencia MIT](LICENSE). Lo
 
 ## Software de terceros
 
-El paquete incluye archivos de ejecución de NVIDIA RTX Video SDK y Optical Flow FRUC (términos de los SDK de NVIDIA), ONNX Runtime (MIT), DirectML (términos de Microsoft) y el modelo Real-ESRGAN (BSD-3). FFmpeg (compilación GPL v3 de gyan.dev) y .NET (MIT) se descargan en el primer arranque y no van incluidos. RTX Enhancer no está afiliado a NVIDIA ni respaldado por ella.
+Esta aplicación usa el NVIDIA RTX Video SDK (RTX Video Super Resolution y RTX Video TrueHDR) y el NVIDIA Optical Flow SDK (aumento de fotogramas). El paquete incluye sus bibliotecas de ejecución, que son propiedad de NVIDIA y se usan bajo los términos para el usuario final de [tools/NVIDIA-EULA.txt](tools/NVIDIA-EULA.txt) (en el paquete, `NVIDIA-EULA.txt`). La licencia MIT no las cubre.
+
+También incluye ONNX Runtime (MIT), DirectML (términos de Microsoft) y el modelo Real-ESRGAN (BSD-3). FFmpeg (compilación GPL v3 de gyan.dev) y .NET (MIT) se descargan en el primer arranque y no van incluidos.
+
+NVIDIA y NVIDIA RTX son marcas comerciales o marcas registradas de NVIDIA Corporation en EE. UU. y otros países. RTX Enhancer no está patrocinado ni respaldado por NVIDIA.

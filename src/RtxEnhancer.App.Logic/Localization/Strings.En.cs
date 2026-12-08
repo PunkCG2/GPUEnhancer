@@ -261,5 +261,20 @@ internal static partial class Strings
         ["Err_BatchFolderIsFile"] = "A file with the batch folder's name already exists.",
         ["Err_BatchFolderParentNoWrite"] = "The batch folder cannot be created: there is no write permission in the parent folder.",
         ["Err_BatchFolderCannotCreate"] = "The batch folder does not exist and cannot be created at that location.",
+
+        // About window
+        ["About_Button"] = "About RTX Enhancer",
+        ["About_Title"] = "About RTX Enhancer",
+        ["About_Version"] = "Version {0}",
+        ["About_Copyright"] = "© 2026 Rafael Velasquez",
+        ["About_License"] = "RTX Enhancer's own code is released under the MIT License.",
+        ["About_NvidiaTitle"] = "NVIDIA technology",
+        ["About_Nvidia"] = "This application uses the NVIDIA RTX Video SDK (RTX Video Super Resolution and RTX Video TrueHDR) and the NVIDIA Optical Flow SDK (frame rate up-conversion). NVIDIA and NVIDIA RTX are trademarks and/or registered trademarks of NVIDIA Corporation in the U.S. and other countries. RTX Enhancer is not sponsored or endorsed by NVIDIA. The NVIDIA components are used under the terms in NVIDIA-EULA.txt.",
+        ["About_ThirdPartyTitle"] = "Other components",
+        ["About_ThirdParty"] = "ONNX Runtime (MIT) and DirectML (Microsoft terms) from Microsoft, the Real-ESRGAN model (BSD 3-Clause), .NET (MIT) and FFmpeg (GPL v3). Details in LICENCIAS.txt.",
+        ["About_OpenLicenses"] = "Licences",
+        ["About_OpenNvidiaTerms"] = "NVIDIA terms",
+        ["About_Close"] = "Close",
+        ["About_FilesMissing"] = "The licence files are next to RtxEnhancer.exe in the installed package.",
     };
 }
