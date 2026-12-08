@@ -1,8 +1,8 @@
-// launcher.rc - version resource and application manifest of RtxEnhancer.exe (the launcher).
+// launcher.rc - version resource and application manifest of GpuEnhancer.exe (the launcher).
 #include <windows.h>
 
-#define LAUNCHER_VERSION 1,0,1,0
-#define LAUNCHER_VERSION_TEXT "1.0.1.0"
+#define LAUNCHER_VERSION 1,1,0,0
+#define LAUNCHER_VERSION_TEXT "1.1.0.0"
 
 1 VERSIONINFO
  FILEVERSION LAUNCHER_VERSION
@@ -17,13 +17,13 @@ BEGIN
     BEGIN
         BLOCK "040904b0"
         BEGIN
-            VALUE "CompanyName", "RtxEnhancer"
-            VALUE "FileDescription", "RtxEnhancer launcher"
+            VALUE "CompanyName", "GpuEnhancer"
+            VALUE "FileDescription", "GpuEnhancer launcher"
             VALUE "FileVersion", LAUNCHER_VERSION_TEXT
-            VALUE "InternalName", "RtxEnhancer"
-            VALUE "OriginalFilename", "RtxEnhancer.exe"
-            VALUE "ProductName", "RtxEnhancer"
-            VALUE "ProductVersion", "1.0.1"
+            VALUE "InternalName", "GpuEnhancer"
+            VALUE "OriginalFilename", "GpuEnhancer.exe"
+            VALUE "ProductName", "GpuEnhancer"
+            VALUE "ProductVersion", "1.1.0"
         END
     END
     BLOCK "VarFileInfo"
@@ -35,5 +35,5 @@ END
 // Manifest: asInvoker, per-monitor DPI aware, common controls v6, long paths.
 1 24 "launcher.manifest"
 
-// Application icon (assets\RtxEnhancer.ico, drawn by tools\icono). Explorer shows the icon with the lowest id.
-101 ICON "../../assets/RtxEnhancer.ico"
+// Application icon (assets\GpuEnhancer.ico, drawn by tools\icono). Explorer shows the icon with the lowest id.
+101 ICON "../../assets/GpuEnhancer.ico"

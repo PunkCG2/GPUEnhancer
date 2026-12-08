@@ -1,0 +1,67 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net10.0</TargetFramework>
+    <RuntimeIdentifier>win-x64</RuntimeIdentifier>
+    <SelfContained>false</SelfContained>
+    <AssemblyName>gpuenh</AssemblyName>
+    <ApplicationIcon>$(MSBuildThisFileDirectory)..\..\assets\GpuEnhancer.ico</ApplicationIcon>
+    <RootNamespace>GpuEnhancer.Cli</RootNamespace>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <!-- Folder with the native build: gpuenh.dll and nvngx_vsr.dll for this configuration. -->
+    <NativeBuildDir>$(MSBuildThisFileDirectory)..\..\build\$(Configuration)\</NativeBuildDir>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\GpuEnhancer.Engine\GpuEnhancer.Engine.csproj" />
+  </ItemGroup>
+
+  <!-- Fail early with a clear message when the native core has not been built for this configuration. -->
+  <Target Name="CheckNativeBinaries" BeforeTargets="Build">
+    <Error Condition="!Exists('$(NativeBuildDir)gpuenh.dll')"
+           Text="Falta $(NativeBuildDir)gpuenh.dll. Compile primero el núcleo nativo en la configuración $(Configuration) (src\core\gpuenh.vcxproj)." />
+    <Error Condition="!Exists('$(NativeBuildDir)nvngx_vsr.dll')"
+           Text="Falta $(NativeBuildDir)nvngx_vsr.dll. Compile primero el núcleo nativo en la configuración $(Configuration) (src\core\gpuenh.vcxproj)." />
+  </Target>
+
+  <!-- The managed assembly is also called gpuenh.dll, so the native core goes in a subfolder
+       (native\gpuenh.dll) and is loaded by Program.ResolveNative. nvngx_vsr.dll stays next to gpuenh.exe. -->
+  <ItemGroup>
+    <Content Include="$(NativeBuildDir)gpuenh.dll" Link="native\gpuenh.dll" CopyToOutputDirectory="PreserveNewest" />
+    <Content Include="$(NativeBuildDir)nvngx_vsr.dll" Link="nvngx_vsr.dll" CopyToOutputDirectory="PreserveNewest" />
+    <Content Include="$(NativeBuildDir)nvngx_truehdr.dll" Link="nvngx_truehdr.dll" CopyToOutputDirectory="PreserveNewest"
+             Condition="Exists('$(NativeBuildDir)nvngx_truehdr.dll')" />
+  </ItemGroup>
+
+  <!-- FRUC runtime, next to gpuenh.exe: the native core loads these from the executable folder. Missing files do not
+       fail the build; 'gpuenh info' then reports FRUC as not available. -->
+  <ItemGroup>
+    <Content Include="$(NativeBuildDir)NvOFFRUC.dll" Link="NvOFFRUC.dll" CopyToOutputDirectory="PreserveNewest"
+             Condition="Exists('$(NativeBuildDir)NvOFFRUC.dll')" />
+    <Content Include="$(NativeBuildDir)cudart64_110.dll" Link="cudart64_110.dll" CopyToOutputDirectory="PreserveNewest"
+             Condition="Exists('$(NativeBuildDir)cudart64_110.dll')" />
+  </ItemGroup>
+
+  <!-- Generative model, in models\ next to gpuenh.exe, with the file names the engine expects. A missing model does
+       not fail the build; 'gpuenh info' then reports the generative method as not available. -->
+  <ItemGroup>
+    <Content Include="$(MSBuildThisFileDirectory)..\..\third_party\realesrgan_model\prepared\real_esrgan_general_x4v3_fp16.onnx"
+             Link="models\real_esrgan_general_x4v3_fp16.onnx" CopyToOutputDirectory="PreserveNewest"
+             Condition="Exists('$(MSBuildThisFileDirectory)..\..\third_party\realesrgan_model\prepared\real_esrgan_general_x4v3_fp16.onnx')" />
+    <Content Include="$(MSBuildThisFileDirectory)..\..\third_party\realesrgan_model\prepared\real_esrgan_general_x4v3_fp16_2x.onnx"
+             Link="models\real_esrgan_general_x4v3_fp16_2x.onnx" CopyToOutputDirectory="PreserveNewest"
+             Condition="Exists('$(MSBuildThisFileDirectory)..\..\third_party\realesrgan_model\prepared\real_esrgan_general_x4v3_fp16_2x.onnx')" />
+    <Content Include="$(MSBuildThisFileDirectory)..\..\third_party\realesrgan_model\prepared\real_esrgan_general_x4v3_fp16_nv12.onnx"
+             Link="models\real_esrgan_general_x4v3_fp16_nv12.onnx" CopyToOutputDirectory="PreserveNewest"
+             Condition="Exists('$(MSBuildThisFileDirectory)..\..\third_party\realesrgan_model\prepared\real_esrgan_general_x4v3_fp16_nv12.onnx')" />
+    <Content Include="$(MSBuildThisFileDirectory)..\..\third_party\realesrgan_model\prepared\real_esrgan_general_x4v3_fp16_2x_nv12.onnx"
+             Link="models\real_esrgan_general_x4v3_fp16_2x_nv12.onnx" CopyToOutputDirectory="PreserveNewest"
+             Condition="Exists('$(MSBuildThisFileDirectory)..\..\third_party\realesrgan_model\prepared\real_esrgan_general_x4v3_fp16_2x_nv12.onnx')" />
+    <Content Include="$(MSBuildThisFileDirectory)..\..\third_party\realesrgan_model\prepared\real_esrgan_general_x4v3_fp16_nv12_any.onnx"
+             Link="models\real_esrgan_general_x4v3_fp16_nv12_any.onnx" CopyToOutputDirectory="PreserveNewest"
+             Condition="Exists('$(MSBuildThisFileDirectory)..\..\third_party\realesrgan_model\prepared\real_esrgan_general_x4v3_fp16_nv12_any.onnx')" />
+  </ItemGroup>
+
+</Project>

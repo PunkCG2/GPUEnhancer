@@ -1,4 +1,4 @@
-// start_app.h - command line of the child (app\RtxEnhancer.exe) and starting it.
+// start_app.h - command line of the child (app\GpuEnhancer.exe) and starting it.
 #pragma once
 
 #include "result.h"

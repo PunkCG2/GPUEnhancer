@@ -1,8 +1,8 @@
-// main.cpp - RtxEnhancer.exe: a native launcher. Starts app\RtxEnhancer.exe with .NET 10 found on the system or
+// main.cpp - GpuEnhancer.exe: a native launcher. Starts app\GpuEnhancer.exe with .NET 10 found on the system or
 // in a private copy, downloading the private copy (with a progress window) when none exists.
 //
-// Exit codes: 0 app started (or RTXENH_LAUNCHER_NO_START=1), 1 failure shown to the user,
-// 2 cancelled, 3 app\RtxEnhancer.exe missing.
+// Exit codes: 0 app started (or GPUENH_LAUNCHER_NO_START=1), 1 failure shown to the user,
+// 2 cancelled, 3 app\GpuEnhancer.exe missing.
 
 #include "pinned.h"
 #include "progress_window.h"
@@ -19,7 +19,7 @@
 namespace {
 
 // Named mutex: one download per user session, across launchers.
-constexpr wchar_t kDownloadMutexName[] = L"Local\\RtxEnhancer.Launcher.DotnetDownload";
+constexpr wchar_t kDownloadMutexName[] = L"Local\\GpuEnhancer.Launcher.DotnetDownload";
 
 bool EnvIsOne(const wchar_t* name)
 {
@@ -41,7 +41,7 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE /*previous*/, LPWSTR /*command
         ReportError(texts, texts.internalError);
         return 1;
     }
-    const auto appPath = rl::FullPath(rl::JoinPath(*launcherDir, L"app\\RtxEnhancer.exe"));
+    const auto appPath = rl::FullPath(rl::JoinPath(*launcherDir, L"app\\GpuEnhancer.exe"));
     if (!appPath || !rl::FileExists(*appPath)) {
         ReportError(texts, texts.appMissing);
         return 3;
@@ -52,8 +52,8 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE /*previous*/, LPWSTR /*command
         return 1;
     }
 
-    const bool noStart = EnvIsOne(L"RTXENH_LAUNCHER_NO_START");
-    const bool forcePrivate = EnvIsOne(L"RTXENH_LAUNCHER_FORCE_PRIVATE");
+    const bool noStart = EnvIsOne(L"GPUENH_LAUNCHER_NO_START");
+    const bool forcePrivate = EnvIsOne(L"GPUENH_LAUNCHER_FORCE_PRIVATE");
     const std::wstring tail = rl::RawArgumentTail(GetCommandLineW());
 
     // .NET already there: no window, no download.

@@ -20,8 +20,8 @@ Language LanguageOf(LANGID id)
 Texts BuildSpanish()
 {
     Texts t;
-    t.windowTitle = L"RtxEnhancer - Componentes";
-    t.title = L"Descargando .NET 10 (necesario para RtxEnhancer)";
+    t.windowTitle = L"GPU Enhancer - Componentes";
+    t.title = L"Descargando .NET 10 (necesario para GpuEnhancer)";
     t.component = L"Componentes: .NET 10.0.15 Runtime y Desktop Runtime (x64)";
     t.origin = L"Origen: {0}";
     t.progress = L"Archivo {0} de {1}: {2} de {3} MB";
@@ -32,8 +32,8 @@ Texts BuildSpanish()
     t.retry = L"Reintentar";
     t.close = L"Cerrar";
     t.failTitle = L"No se pudo preparar .NET";
-    t.hint = L"Si no se puede descargar, instale .NET 10 Desktop Runtime (x64) en este equipo y vuelva a abrir RtxEnhancer.";
-    t.appMissing = L"Falta la carpeta app\\RtxEnhancer.exe junto a este programa. Descomprima de nuevo el paquete completo.";
+    t.hint = L"Si no se puede descargar, instale .NET 10 Desktop Runtime (x64) en este equipo y vuelva a abrir GpuEnhancer.";
+    t.appMissing = L"Falta la carpeta app\\GpuEnhancer.exe junto a este programa. Descomprima de nuevo el paquete completo.";
     t.appStartFailed = L"No se pudo abrir la aplicación: {0}";
     t.internalError = L"No se pudo determinar la carpeta del programa o las rutas de .NET.";
     t.reasonNetwork = L"Error de red o del servidor de descarga de Microsoft.";
@@ -52,8 +52,8 @@ Texts BuildSpanish()
 Texts BuildEnglish()
 {
     Texts t;
-    t.windowTitle = L"RtxEnhancer - Components";
-    t.title = L"Downloading .NET 10 (needed by RtxEnhancer)";
+    t.windowTitle = L"GPU Enhancer - Components";
+    t.title = L"Downloading .NET 10 (needed by GpuEnhancer)";
     t.component = L"Components: .NET 10.0.15 Runtime and Desktop Runtime (x64)";
     t.origin = L"Source: {0}";
     t.progress = L"File {0} of {1}: {2} of {3} MB";
@@ -64,8 +64,8 @@ Texts BuildEnglish()
     t.retry = L"Retry";
     t.close = L"Close";
     t.failTitle = L"Could not prepare .NET";
-    t.hint = L"If it cannot be downloaded, install .NET 10 Desktop Runtime (x64) on this computer and open RtxEnhancer again.";
-    t.appMissing = L"The folder app\\RtxEnhancer.exe is missing next to this program. Extract the complete package again.";
+    t.hint = L"If it cannot be downloaded, install .NET 10 Desktop Runtime (x64) on this computer and open GpuEnhancer again.";
+    t.appMissing = L"The folder app\\GpuEnhancer.exe is missing next to this program. Extract the complete package again.";
     t.appStartFailed = L"Could not open the application: {0}";
     t.internalError = L"Could not determine the program folder or the .NET paths.";
     t.reasonNetwork = L"Network error, or an error from the Microsoft download server.";
@@ -84,8 +84,8 @@ Texts BuildEnglish()
 Texts BuildPortugueseBrazil()
 {
     Texts t;
-    t.windowTitle = L"RtxEnhancer - Componentes";
-    t.title = L"Baixando o .NET 10 (necessário para o RtxEnhancer)";
+    t.windowTitle = L"GPU Enhancer - Componentes";
+    t.title = L"Baixando o .NET 10 (necessário para o GpuEnhancer)";
     t.component = L"Componentes: .NET 10.0.15 Runtime e Desktop Runtime (x64)";
     t.origin = L"Origem: {0}";
     t.progress = L"Arquivo {0} de {1}: {2} de {3} MB";
@@ -96,8 +96,8 @@ Texts BuildPortugueseBrazil()
     t.retry = L"Tentar novamente";
     t.close = L"Fechar";
     t.failTitle = L"Não foi possível preparar o .NET";
-    t.hint = L"Se não for possível baixar, instale o .NET 10 Desktop Runtime (x64) neste computador e abra o RtxEnhancer novamente.";
-    t.appMissing = L"A pasta app\\RtxEnhancer.exe não está ao lado deste programa. Extraia o pacote completo novamente.";
+    t.hint = L"Se não for possível baixar, instale o .NET 10 Desktop Runtime (x64) neste computador e abra o GpuEnhancer novamente.";
+    t.appMissing = L"A pasta app\\GpuEnhancer.exe não está ao lado deste programa. Extraia o pacote completo novamente.";
     t.appStartFailed = L"Não foi possível abrir o aplicativo: {0}";
     t.internalError = L"Não foi possível determinar a pasta do programa ou os caminhos do .NET.";
     t.reasonNetwork = L"Erro de rede ou do servidor de download da Microsoft.";

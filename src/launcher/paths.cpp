@@ -101,7 +101,7 @@ bool IsWritableDirectory(const std::wstring& full)
 {
     if (!CreateDirectories(full)) return false;
     // Probe name includes a tick count so a probe left by a crash cannot block this one.
-    const std::wstring probe = JoinPath(full, L".rtxenh_probe_" + std::to_wstring(GetTickCount64()));
+    const std::wstring probe = JoinPath(full, L".gpuenh_probe_" + std::to_wstring(GetTickCount64()));
     // DELETE_ON_CLOSE: the probe disappears when the handle is closed.
     HANDLE h = CreateFileW(LongPath(probe).c_str(), GENERIC_WRITE | DELETE, 0, nullptr, CREATE_NEW,
                            FILE_ATTRIBUTE_TEMPORARY | FILE_FLAG_DELETE_ON_CLOSE, nullptr);

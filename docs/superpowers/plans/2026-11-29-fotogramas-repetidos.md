@@ -18,7 +18,7 @@
 - Sin tramos por CPU, un video sin copias da los mismos argumentos de ffmpeg y los mismos fotogramas que hoy.
 - Sin interfaz nueva ni textos nuevos en la app.
 - Comentarios en inglés, frases cortas, mismo estilo que el archivo. No borrar comentarios que sigan siendo ciertos.
-- Pruebas en Release: `dotnet test tests\RtxEnhancer.Engine.Tests -c Release` (y Cli.Tests, App.Tests si se tocan). Clips sintéticos en una carpeta temporal propia, nunca bajo `tests\media`.
+- Pruebas en Release: `dotnet test tests\GpuEnhancer.Engine.Tests -c Release` (y Cli.Tests, App.Tests si se tocan). Clips sintéticos en una carpeta temporal propia, nunca bajo `tests\media`.
 - Los subagentes no usan git; el modelo principal revisa y hace los commits.
 
 ## Puntos que vigilar en la revisión
@@ -44,10 +44,10 @@ Decide `MaxCopies`.
 Hoy el instante pedido es `(_index - 1 + fase)`: relativo al fotograma anterior aunque se haya saltado. Con huecos, la fase tiene que ser relativa al último fotograma enviado con `Push`.
 
 **Archivos:**
-- Modificar: `src\RtxEnhancer.Engine\Interpolation\IFrameInterpolator.cs` (comentario de `Push` y `Skip`)
-- Modificar: `src\RtxEnhancer.Engine\Interpolation\FrucLaneInterpolator.cs:226-262`
-- Modificar: `src\RtxEnhancer.Engine\Interpolation\InProcessFrameInterpolator.cs:60-83`
-- Pruebas: `tests\RtxEnhancer.Engine.Tests\FrucLaneInterpolatorTests.cs`, `InProcessFrameInterpolatorTests.cs`
+- Modificar: `src\GpuEnhancer.Engine\Interpolation\IFrameInterpolator.cs` (comentario de `Push` y `Skip`)
+- Modificar: `src\GpuEnhancer.Engine\Interpolation\FrucLaneInterpolator.cs:226-262`
+- Modificar: `src\GpuEnhancer.Engine\Interpolation\InProcessFrameInterpolator.cs:60-83`
+- Pruebas: `tests\GpuEnhancer.Engine.Tests\FrucLaneInterpolatorTests.cs`, `InProcessFrameInterpolatorTests.cs`
 
 **Interfaces:**
 - Produce: `Push(frame, phases, destinations)`: cada fase en (0, 1) es la fracción del intervalo entre el último fotograma enviado y este. El instante de salida es `last + fase × (index − last)`, con `last` el índice del último `Push`. Sin `Skip` entre medias, es lo de hoy.
@@ -71,9 +71,9 @@ Hoy el instante pedido es `(_index - 1 + fase)`: relativo al fotograma anterior 
 ### Task 3: `CopyDetector`
 
 **Archivos:**
-- Crear: `src\RtxEnhancer.Engine\Interpolation\CopyDetector.cs`
-- Modificar: `tests\RtxEnhancer.Engine.Tests\VideoTestMedia.cs` (clips con copias)
-- Pruebas: `tests\RtxEnhancer.Engine.Tests\CopyDetectorTests.cs`
+- Crear: `src\GpuEnhancer.Engine\Interpolation\CopyDetector.cs`
+- Modificar: `tests\GpuEnhancer.Engine.Tests\VideoTestMedia.cs` (clips con copias)
+- Pruebas: `tests\GpuEnhancer.Engine.Tests\CopyDetectorTests.cs`
 
 **Interfaces:**
 - Produce: `public static class CopyDetector { public static bool IsCopy(ReadOnlySpan<byte> frame, ReadOnlySpan<byte> reference, int width, int height); }`. Ambos NV12 de `width × height` (pares), sin relleno.
@@ -108,8 +108,8 @@ devolver true
 ### Task 4: `CopyGaps`, el planificador de huecos
 
 **Archivos:**
-- Crear: `src\RtxEnhancer.Engine\Interpolation\CopyGaps.cs`
-- Pruebas: `tests\RtxEnhancer.Engine.Tests\CopyGapsTests.cs`
+- Crear: `src\GpuEnhancer.Engine\Interpolation\CopyGaps.cs`
+- Pruebas: `tests\GpuEnhancer.Engine.Tests\CopyGapsTests.cs`
 
 **Interfaces:**
 - Consume: `IFrameSchedule`, `FrameSchedule`, `SpeedSchedule` (`Ranges`), `CopyDetector.IsCopy`.
@@ -137,10 +137,10 @@ devolver true
 ### Task 5: Huecos en la tubería FRUC
 
 **Archivos:**
-- Modificar: `src\RtxEnhancer.Engine\Video\FfmpegPipePipeline.cs` (`ReadFrames`, bucle principal 285-325, `EmitSource`, `perPool`, elección del interpolador 156-180, `VideoResult`)
-- Modificar: `src\RtxEnhancer.Engine\Video\VideoJob.cs:44-47`
-- Modificar: `src\RtxEnhancer.Cli\Program.cs:214-221`
-- Pruebas: `tests\RtxEnhancer.Engine.Tests\InterpolationPipelineTests.cs`, `FrucRangeFrameTests.cs`, `tests\RtxEnhancer.Cli.Tests`
+- Modificar: `src\GpuEnhancer.Engine\Video\FfmpegPipePipeline.cs` (`ReadFrames`, bucle principal 285-325, `EmitSource`, `perPool`, elección del interpolador 156-180, `VideoResult`)
+- Modificar: `src\GpuEnhancer.Engine\Video\VideoJob.cs:44-47`
+- Modificar: `src\GpuEnhancer.Cli\Program.cs:214-221`
+- Pruebas: `tests\GpuEnhancer.Engine.Tests\InterpolationPipelineTests.cs`, `FrucRangeFrameTests.cs`, `tests\GpuEnhancer.Cli.Tests`
 
 **Interfaces:**
 - Consume: `CopyGaps`, `CopyMarker` (tarea 4); `Push` con fases desde el último enviado (tarea 2).
@@ -170,8 +170,8 @@ Comportamiento:
 ### Task 6: `mpdecimate` en los tramos por CPU
 
 **Archivos:**
-- Modificar: `src\RtxEnhancer.Engine\Video\FfmpegArguments.cs:89-113` (`CpuPiece`)
-- Pruebas: `tests\RtxEnhancer.Engine.Tests\EditArgumentsTests.cs`, `EditFrameCountTests.cs`
+- Modificar: `src\GpuEnhancer.Engine\Video\FfmpegArguments.cs:89-113` (`CpuPiece`)
+- Pruebas: `tests\GpuEnhancer.Engine.Tests\EditArgumentsTests.cs`, `EditFrameCountTests.cs`
 
 **Interfaces:**
 - Consume: `CopyGaps.MaxCopies`.

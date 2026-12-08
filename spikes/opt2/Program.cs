@@ -4,7 +4,7 @@
 using System.Diagnostics;
 using Microsoft.ML.OnnxRuntime;
 using Microsoft.ML.OnnxRuntime.Tensors;
-using RtxEnhancer.Engine;
+using GpuEnhancer.Engine;
 
 // first <model.onnx> <width> <height>: what a one-shot process pays: opening the model and its first two runs.
 if (args[0] == "first")

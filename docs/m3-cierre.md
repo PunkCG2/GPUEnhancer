@@ -4,12 +4,12 @@ Fecha: 2026-11-20. Equipo: RTX 5070 Ti 16 GB, driver 621.14.
 
 ## Qué quedó hecho
 
-- Núcleo: interpolación de fotogramas con NVIDIA FRUC (`rtxenh_fruc_*`), RGBA y NV12, instante de salida libre. `rtxenh.h` solo creció.
+- Núcleo: interpolación de fotogramas con NVIDIA FRUC (`gpuenh_fruc_*`), RGBA y NV12, instante de salida libre. `gpuenh.h` solo creció.
 - Motor: planificación exacta de fotogramas (`FrameSchedule`), interpolador con procesos auxiliares (`FrucLaneInterpolator`) detrás de la interfaz sustituible `IFrameInterpolator`, e integración en la tubería de video.
 - Consola: `--fps 60|120`, `--order interp-first|upscale-first`, `--no-upscale`, y la orden interna `fruc-worker`.
 
 ```
-rtxenh video <entrada> [...] [--fps 60|120] [--order interp-first|upscale-first] [--no-upscale]
+gpuenh video <entrada> [...] [--fps 60|120] [--order interp-first|upscale-first] [--no-upscale]
 ```
 
 ## Hallazgos que cambiaron el diseño
@@ -114,7 +114,7 @@ Incidencia de proceso: el subagente del motor dejó cinco procesos colgados (su 
 3. FRUC recibe NV12 directamente. El plan lo daba por no verificado; las pruebas del núcleo lo verificaron.
 4. FRUC usa texturas propias y copia a las compartidas con la biblioteca; `ColorConverter` no se modificó.
 5. La línea `Listo:` informa la velocidad de proceso, como en M2, no los fps de salida.
-6. La comprobación de procesos huérfanos en las pruebas de consola cuenta solo `ffmpeg` y `rtxenh`.
+6. La comprobación de procesos huérfanos en las pruebas de consola cuenta solo `ffmpeg` y `gpuenh`.
 7. Dos subagentes no ejecutaron el estado "prueba en rojo" antes de implementar.
 
 ## Límites conocidos

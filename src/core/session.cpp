@@ -15,11 +15,11 @@
 
 namespace fs = std::filesystem;
 
-using rtxenh_core::clear_error;
-using rtxenh_core::guarded;
-using rtxenh_core::last_error;
-using rtxenh_core::set_error;
-using rtxenh_core::to_utf8;
+using gpuenh_core::clear_error;
+using gpuenh_core::guarded;
+using gpuenh_core::last_error;
+using gpuenh_core::set_error;
+using gpuenh_core::to_utf8;
 
 namespace {
 
@@ -27,14 +27,14 @@ constexpr wchar_t kVsrDllName[] = L"nvngx_vsr.dll";
 constexpr wchar_t kHdrDllName[] = L"nvngx_truehdr.dll";
 constexpr unsigned long long kNgxApplicationId = 0;  // APP_ID in the NGX samples
 constexpr uint32_t kNvidiaVendorId = 0x10DE;
-constexpr uint32_t kKnownSessionFlags = RTXENH_SESSION_NO_VSR;
+constexpr uint32_t kKnownSessionFlags = GPUENH_SESSION_NO_VSR;
 
-// Folder that contains this module (rtxenh.dll), without trailing separator.
+// Folder that contains this module (gpuenh.dll), without trailing separator.
 std::wstring module_dir()
 {
     HMODULE self = nullptr;
     if (!GetModuleHandleExW(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS | GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT,
-                            reinterpret_cast<LPCWSTR>(&rtxenh_session_create), &self)) {
+                            reinterpret_cast<LPCWSTR>(&gpuenh_session_create), &self)) {
         return std::wstring();
     }
     std::vector<wchar_t> buf(MAX_PATH);
@@ -113,7 +113,7 @@ void read_driver_version(IDXGIAdapter1* adapter, uint32_t& major, uint32_t& mino
 }
 
 // Releases everything the session owns, in the order NGX requires. Does not touch the error message.
-void release_session(rtxenh_session* s) noexcept
+void release_session(gpuenh_session* s) noexcept
 {
     // Parameters first: DestroyParameters is only valid while NGX is still initialized.
     if (s->ngx_params) {
@@ -155,18 +155,18 @@ void release_session(rtxenh_session* s) noexcept
 
 extern "C" {
 
-RTXENH_API uint32_t rtxenh_abi_version(void)
+GPUENH_API uint32_t gpuenh_abi_version(void)
 {
     clear_error();
-    return RTXENH_ABI_VERSION;
+    return GPUENH_ABI_VERSION;
 }
 
-RTXENH_API const char* rtxenh_last_error_message(void)
+GPUENH_API const char* gpuenh_last_error_message(void)
 {
     return last_error();
 }
 
-RTXENH_API int32_t rtxenh_nvidia_adapter_index(void)
+GPUENH_API int32_t gpuenh_nvidia_adapter_index(void)
 {
     return find_nvidia_adapter(nullptr);
 }
@@ -178,7 +178,7 @@ const std::wstring& ngx_log_path()
 {
     static const std::wstring path = [] {
         wchar_t buf[1024];
-        const DWORD n = GetEnvironmentVariableW(L"RTXENH_NGX_LOG", buf, 1024);
+        const DWORD n = GetEnvironmentVariableW(L"GPUENH_NGX_LOG", buf, 1024);
         return (n > 0 && n < 1024) ? std::wstring(buf, n) : std::wstring();
     }();
     return path;
@@ -201,32 +201,32 @@ void NVSDK_CONV ngx_log_callback(const char* message, NVSDK_NGX_Logging_Level, N
 
 } // namespace
 
-RTXENH_API rtxenh_status rtxenh_session_create(const wchar_t* nvidia_dll_dir, rtxenh_session** out_session)
+GPUENH_API gpuenh_status gpuenh_session_create(const wchar_t* nvidia_dll_dir, gpuenh_session** out_session)
 {
-    return rtxenh_session_create_ex(nvidia_dll_dir, 0, out_session);
+    return gpuenh_session_create_ex(nvidia_dll_dir, 0, out_session);
 }
 
-RTXENH_API rtxenh_status rtxenh_session_create_ex(const wchar_t* nvidia_dll_dir, uint32_t flags,
-                                                   rtxenh_session** out_session)
+GPUENH_API gpuenh_status gpuenh_session_create_ex(const wchar_t* nvidia_dll_dir, uint32_t flags,
+                                                   gpuenh_session** out_session)
 {
-    return guarded([&]() -> rtxenh_status {
+    return guarded([&]() -> gpuenh_status {
         if (!out_session) {
-            set_error(RTXENH_ERR_INVALID_ARG, "Falta el puntero de salida de la sesión.");
-            return RTXENH_ERR_INVALID_ARG;
+            set_error(GPUENH_ERR_INVALID_ARG, "Falta el puntero de salida de la sesión.");
+            return GPUENH_ERR_INVALID_ARG;
         }
         *out_session = nullptr;
 
         if (flags & ~kKnownSessionFlags) {
-            set_error(RTXENH_ERR_INVALID_ARG, "Banderas de sesión desconocidas: 0x%08lX.",
+            set_error(GPUENH_ERR_INVALID_ARG, "Banderas de sesión desconocidas: 0x%08lX.",
                       static_cast<unsigned long>(flags & ~kKnownSessionFlags));
-            return RTXENH_ERR_INVALID_ARG;
+            return GPUENH_ERR_INVALID_ARG;
         }
-        const bool no_vsr = (flags & RTXENH_SESSION_NO_VSR) != 0;
+        const bool no_vsr = (flags & GPUENH_SESSION_NO_VSR) != 0;
 
         const std::wstring dir = nvidia_dll_dir ? std::wstring(nvidia_dll_dir) : module_dir();
         if (dir.empty()) {
-            set_error(RTXENH_ERR_INTERNAL, "No se pudo determinar la carpeta de rtxenh.dll.");
-            return RTXENH_ERR_INTERNAL;
+            set_error(GPUENH_ERR_INTERNAL, "No se pudo determinar la carpeta de gpuenh.dll.");
+            return GPUENH_ERR_INTERNAL;
         }
 
         // Without VSR, nvngx_vsr.dll is not needed at all: the session only serves FRUC.
@@ -234,21 +234,21 @@ RTXENH_API rtxenh_status rtxenh_session_create_ex(const wchar_t* nvidia_dll_dir,
             const fs::path dll_path = fs::path(dir) / kVsrDllName;
             std::error_code ec;
             if (!fs::is_regular_file(dll_path, ec)) {
-                set_error(RTXENH_ERR_MISSING_DLL,
+                set_error(GPUENH_ERR_MISSING_DLL,
                           "No se encuentra nvngx_vsr.dll en la carpeta: %s", to_utf8(dir.c_str()).c_str());
-                return RTXENH_ERR_MISSING_DLL;
+                return GPUENH_ERR_MISSING_DLL;
             }
         }
 
-        std::unique_ptr<rtxenh_session, void (*)(rtxenh_session*)> s(new rtxenh_session(), &release_session);
+        std::unique_ptr<gpuenh_session, void (*)(gpuenh_session*)> s(new gpuenh_session(), &release_session);
         s->dll_dir = dir;
         s->vsr_disabled = no_vsr;
-        s->fruc_dlls_present = rtxenh_core::missing_fruc_dll(dir) == nullptr;
+        s->fruc_dlls_present = gpuenh_core::missing_fruc_dll(dir) == nullptr;
 
         find_nvidia_adapter(&s->adapter);
         if (!s->adapter) {
-            set_error(RTXENH_ERR_NO_NVIDIA_GPU, "No se encontró ninguna GPU NVIDIA en este equipo.");
-            return RTXENH_ERR_NO_NVIDIA_GPU;
+            set_error(GPUENH_ERR_NO_NVIDIA_GPU, "No se encontró ninguna GPU NVIDIA en este equipo.");
+            return GPUENH_ERR_NO_NVIDIA_GPU;
         }
         DXGI_ADAPTER_DESC1 desc = {};
         s->adapter->GetDesc1(&desc);
@@ -261,10 +261,10 @@ RTXENH_API rtxenh_status rtxenh_session_create_ex(const wchar_t* nvidia_dll_dir,
                                              &requested, 1, D3D11_SDK_VERSION,
                                              &s->device, &obtained, &s->context);
         if (FAILED(hr)) {
-            set_error(RTXENH_ERR_DEVICE,
+            set_error(GPUENH_ERR_DEVICE,
                       "No se pudo crear el dispositivo Direct3D 11 (HRESULT 0x%08lX).",
                       static_cast<unsigned long>(hr));
-            return RTXENH_ERR_DEVICE;
+            return GPUENH_ERR_DEVICE;
         }
 
         // Same protection as CDx11NGXVSR.cpp: the device is multithread-protected and NGX calls enter its lock.
@@ -274,7 +274,7 @@ RTXENH_API rtxenh_status rtxenh_session_create_ex(const wchar_t* nvidia_dll_dir,
         }
 
         // Video processor interfaces for NV12 <-> RGBA conversion (convert.cpp). Optional: when absent,
-        // NV12 frames fail with RTXENH_ERR_DEVICE and RGBA frames still work.
+        // NV12 frames fail with GPUENH_ERR_DEVICE and RGBA frames still work.
         if (FAILED(s->device->QueryInterface(__uuidof(ID3D11VideoDevice),
                                              reinterpret_cast<void**>(&s->video_device)))) {
             s->video_device = nullptr;
@@ -291,7 +291,7 @@ RTXENH_API rtxenh_status rtxenh_session_create_ex(const wchar_t* nvidia_dll_dir,
             NVSDK_NGX_FeatureCommonInfo common = {};
             common.PathListInfo.Path = search_paths;
             common.PathListInfo.Length = 1;
-            // Diagnostics: with RTXENH_NGX_LOG set to a file path, NGX appends its verbose log there.
+            // Diagnostics: with GPUENH_NGX_LOG set to a file path, NGX appends its verbose log there.
             if (ngx_log_enabled()) {
                 common.LoggingInfo.LoggingCallback = ngx_log_callback;
                 common.LoggingInfo.MinimumLoggingLevel = NVSDK_NGX_LOGGING_LEVEL_VERBOSE;
@@ -337,11 +337,11 @@ RTXENH_API rtxenh_status rtxenh_session_create_ex(const wchar_t* nvidia_dll_dir,
         }
 
         *out_session = s.release();
-        return RTXENH_OK;
+        return GPUENH_OK;
     });
 }
 
-RTXENH_API void rtxenh_session_destroy(rtxenh_session* session)
+GPUENH_API void gpuenh_session_destroy(gpuenh_session* session)
 {
     clear_error();
     if (session) {
@@ -349,22 +349,22 @@ RTXENH_API void rtxenh_session_destroy(rtxenh_session* session)
     }
 }
 
-RTXENH_API rtxenh_status rtxenh_query_capabilities(rtxenh_session* session, rtxenh_capabilities* out_caps)
+GPUENH_API gpuenh_status gpuenh_query_capabilities(gpuenh_session* session, gpuenh_capabilities* out_caps)
 {
-    return guarded([&]() -> rtxenh_status {
+    return guarded([&]() -> gpuenh_status {
         if (!session || !out_caps) {
-            set_error(RTXENH_ERR_INVALID_ARG, "Argumento nulo en rtxenh_query_capabilities.");
-            return RTXENH_ERR_INVALID_ARG;
+            set_error(GPUENH_ERR_INVALID_ARG, "Argumento nulo en gpuenh_query_capabilities.");
+            return GPUENH_ERR_INVALID_ARG;
         }
-        if (out_caps->struct_size != sizeof(rtxenh_capabilities)) {
-            set_error(RTXENH_ERR_INVALID_ARG, "struct_size de rtxenh_capabilities incorrecto: %u (se esperaba %u).",
+        if (out_caps->struct_size != sizeof(gpuenh_capabilities)) {
+            set_error(GPUENH_ERR_INVALID_ARG, "struct_size de gpuenh_capabilities incorrecto: %u (se esperaba %u).",
                       static_cast<unsigned>(out_caps->struct_size),
-                      static_cast<unsigned>(sizeof(rtxenh_capabilities)));
-            return RTXENH_ERR_INVALID_ARG;
+                      static_cast<unsigned>(sizeof(gpuenh_capabilities)));
+            return GPUENH_ERR_INVALID_ARG;
         }
 
-        rtxenh_capabilities caps = {};
-        caps.struct_size = sizeof(rtxenh_capabilities);
+        gpuenh_capabilities caps = {};
+        caps.struct_size = sizeof(gpuenh_capabilities);
 
         // gpu_name is a 128-byte buffer: cut at a character boundary so the UTF-8 stays valid.
         std::string name = session->gpu_name;
@@ -384,13 +384,13 @@ RTXENH_API rtxenh_status rtxenh_query_capabilities(rtxenh_session* session, rtxe
         caps.fruc_available = session->fruc_dlls_present ? 1 : 0;
         caps.vsr_min_driver_major = session->vsr_min_driver_major;
         caps.vsr_min_driver_minor = session->vsr_min_driver_minor;
-        caps.vsr_quality_min = rtxenh_core::kQualityMin;
-        caps.vsr_quality_max = rtxenh_core::kQualityMax;
-        caps.vsr_max_scale = rtxenh_core::kVsrMaxScale;
-        caps.max_dimension = rtxenh_core::kMaxDimension;
+        caps.vsr_quality_min = gpuenh_core::kQualityMin;
+        caps.vsr_quality_max = gpuenh_core::kQualityMax;
+        caps.vsr_max_scale = gpuenh_core::kVsrMaxScale;
+        caps.max_dimension = gpuenh_core::kMaxDimension;
 
         *out_caps = caps;
-        return RTXENH_OK;
+        return GPUENH_OK;
     });
 }
 

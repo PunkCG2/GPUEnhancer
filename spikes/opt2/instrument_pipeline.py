@@ -1,5 +1,5 @@
 """TEMPORARY instrumentation of the video pipeline for measurement. Reverted with git checkout afterwards."""
-p = "E:\\IA\\RTX_Enhancer\\src\\RtxEnhancer.Engine\\Video\\FfmpegPipePipeline.cs"
+p = "E:\\IA\\GPU_Enhancer\\src\\GpuEnhancer.Engine\\Video\\FfmpegPipePipeline.cs"
 
 
 def swap(s, old, new):
@@ -13,7 +13,7 @@ nl = "\r\n" if "\r\n" in s else "\n"
 s = s.replace("\r\n", "\n")
 
 s = swap(s, "    private const int QueueCapacity = 4;",
-"""    private static readonly int QueueCapacity = int.TryParse(Environment.GetEnvironmentVariable("RTXENH_QUEUE"), out int q) ? q : 4;
+"""    private static readonly int QueueCapacity = int.TryParse(Environment.GetEnvironmentVariable("GPUENH_QUEUE"), out int q) ? q : 4;
     // TEMPORARY: accumulated milliseconds per stage.
     internal static class T
     {
@@ -97,7 +97,7 @@ s = swap(s,
 """,
 """            decoder.WaitForExit();
             encoder.WaitForExit();
-            if (Environment.GetEnvironmentVariable("RTXENH_TIMING") == "1")
+            if (Environment.GetEnvironmentVariable("GPUENH_TIMING") == "1")
             {
                 double total = clock.Elapsed.TotalMilliseconds;
                 double own = (Process.GetCurrentProcess().TotalProcessorTime - cpuStart).TotalMilliseconds;

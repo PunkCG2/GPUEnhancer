@@ -17,7 +17,7 @@ Cada proceso auxiliar de FRUC inicializaba VSR sin usarlo, y antes de cada traba
 
 ## Qué se hizo
 
-1. **Sesión del núcleo sin VSR** (`rtxenh_session_create_ex` con `RTXENH_SESSION_NO_VSR`). Crear una sesión así tarda 26 a 28 ms, frente a 2,2 a 3,3 s.
+1. **Sesión del núcleo sin VSR** (`gpuenh_session_create_ex` con `GPUENH_SESSION_NO_VSR`). Crear una sesión así tarda 26 a 28 ms, frente a 2,2 a 3,3 s.
 2. **Los auxiliares de FRUC usan esa sesión.**
 3. **Carril interno:** cuando basta un fotograma interpolado por par (30 → 60, 60 → 120, 29,97 → 59,94), la interpolación se hace dentro del proceso principal. Sin auxiliar y sin tubería.
 4. **Auxiliares en paralelo** cuando hacen falta varios (120 fps desde 30, razones no enteras).

@@ -8,7 +8,7 @@ Diseño: `docs/superpowers/specs/2026-11-21-escalado-generativo-design.md`. Plan
 La app ofrece un segundo método de escalado, **Generativo** (`realesr-general-x4v3` sobre ONNX Runtime con DirectML), junto a RTX VSR, para imágenes y video. VSR sigue siendo el método por defecto.
 
 - **Motor:** `GenerativeUpscaler`, segunda implementación de la interfaz `IVsr`. Por fotograma: convertir a RGB en coma flotante, una pasada del modelo con el fotograma entero (siempre 4x), reducir con un filtro de área al tamaño pedido y convertir de vuelta. Los trabajos llevan `Method`. Tuberías de video, FRUC, vista previa y cola no cambiaron.
-- **Consola:** `--method vsr|generative` en `image` y `video`; `rtxenh info` dice si el método está disponible.
+- **Consola:** `--method vsr|generative` en `image` y `video`; `gpuenh info` dice si el método está disponible.
 - **App:** selector **Método** sobre "Escala" (`RTX VSR` | `Generativo`) con un icono de aviso cuyo tooltip explica el impacto. Con Generativo, "Calidad" se deshabilita, la fila de la cola lo indica ("2x · Generativo") y "Aplicar a todos" copia el método.
 - **Límites:** entrada de hasta 2048 píxeles por lado. Sin los archivos del modelo, la opción aparece deshabilitada con su motivo.
 - **Empaquetado:** modelo en `models\`; la carpeta `worker\` no lleva ni el modelo ni las bibliotecas nuevas.

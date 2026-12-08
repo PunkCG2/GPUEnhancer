@@ -6,9 +6,9 @@
 
 #include <cstring>
 
-using rtxenh_core::set_error;
+using gpuenh_core::set_error;
 
-namespace rtxenh_core {
+namespace gpuenh_core {
 
 // The helpers below are shared by vsr.cpp, fruc.cpp and hdr.cpp (declared in convert.h).
 
@@ -22,7 +22,7 @@ DXGI_COLOR_SPACE_TYPE ycbcr_space(NV12Colour c)
 }
 
 // Enumerator and processor for one conversion; input and output sizes are equal (pure colour conversion).
-rtxenh_status make_processor(ID3D11VideoDevice* vdev, uint32_t w, uint32_t h,
+gpuenh_status make_processor(ID3D11VideoDevice* vdev, uint32_t w, uint32_t h,
                              ID3D11VideoProcessorEnumerator** out_enum, ID3D11VideoProcessor** out_proc)
 {
     D3D11_VIDEO_PROCESSOR_CONTENT_DESC desc = {};
@@ -39,17 +39,17 @@ rtxenh_status make_processor(ID3D11VideoDevice* vdev, uint32_t w, uint32_t h,
 
     HRESULT hr = vdev->CreateVideoProcessorEnumerator(&desc, out_enum);
     if (FAILED(hr)) {
-        set_error(RTXENH_ERR_DEVICE, "No se pudo crear el enumerador del procesador de video (HRESULT 0x%08lX).",
+        set_error(GPUENH_ERR_DEVICE, "No se pudo crear el enumerador del procesador de video (HRESULT 0x%08lX).",
                   static_cast<unsigned long>(hr));
-        return RTXENH_ERR_DEVICE;
+        return GPUENH_ERR_DEVICE;
     }
     hr = vdev->CreateVideoProcessor(*out_enum, 0, out_proc);
     if (FAILED(hr)) {
-        set_error(RTXENH_ERR_DEVICE, "No se pudo crear el procesador de video (HRESULT 0x%08lX).",
+        set_error(GPUENH_ERR_DEVICE, "No se pudo crear el procesador de video (HRESULT 0x%08lX).",
                   static_cast<unsigned long>(hr));
-        return RTXENH_ERR_DEVICE;
+        return GPUENH_ERR_DEVICE;
     }
-    return RTXENH_OK;
+    return GPUENH_OK;
 }
 
 bool format_supported(ID3D11VideoProcessorEnumerator* e, DXGI_FORMAT format, UINT capability)
@@ -62,7 +62,7 @@ bool format_supported(ID3D11VideoProcessorEnumerator* e, DXGI_FORMAT format, UIN
 }
 
 // One blit: stream 0 from `in` to `out`, no scaling, automatic processing already disabled.
-rtxenh_status blt(ID3D11VideoContext1* vctx, ID3D11VideoProcessor* proc,
+gpuenh_status blt(ID3D11VideoContext1* vctx, ID3D11VideoProcessor* proc,
                   ID3D11VideoProcessorInputView* in, ID3D11VideoProcessorOutputView* out)
 {
     D3D11_VIDEO_PROCESSOR_STREAM stream = {};
@@ -70,11 +70,11 @@ rtxenh_status blt(ID3D11VideoContext1* vctx, ID3D11VideoProcessor* proc,
     stream.pInputSurface = in;
     const HRESULT hr = vctx->VideoProcessorBlt(proc, out, 0, 1, &stream);
     if (FAILED(hr)) {
-        set_error(RTXENH_ERR_DEVICE, "El procesador de video no pudo convertir el color (HRESULT 0x%08lX).",
+        set_error(GPUENH_ERR_DEVICE, "El procesador de video no pudo convertir el color (HRESULT 0x%08lX).",
                   static_cast<unsigned long>(hr));
-        return RTXENH_ERR_DEVICE;
+        return GPUENH_ERR_DEVICE;
     }
-    return RTXENH_OK;
+    return GPUENH_OK;
 }
 
 void set_colour(ID3D11VideoContext1* vctx, ID3D11VideoProcessor* proc,
@@ -85,79 +85,79 @@ void set_colour(ID3D11VideoContext1* vctx, ID3D11VideoProcessor* proc,
 }
 
 // Frame checks, same rules for every frame that goes through a conversion or a processing call.
-rtxenh_status check_frame(const rtxenh_frame& f, uint32_t width, uint32_t height, const char* which)
+gpuenh_status check_frame(const gpuenh_frame& f, uint32_t width, uint32_t height, const char* which)
 {
-    if (f.format != RTXENH_FMT_RGBA8 && f.format != RTXENH_FMT_NV12) {
-        set_error(RTXENH_ERR_INVALID_ARG, "Formato de %s no soportado: solo RGBA8 y NV12.", which);
-        return RTXENH_ERR_INVALID_ARG;
+    if (f.format != GPUENH_FMT_RGBA8 && f.format != GPUENH_FMT_NV12) {
+        set_error(GPUENH_ERR_INVALID_ARG, "Formato de %s no soportado: solo RGBA8 y NV12.", which);
+        return GPUENH_ERR_INVALID_ARG;
     }
     if (f.width != width || f.height != height) {
-        set_error(RTXENH_ERR_INVALID_ARG,
+        set_error(GPUENH_ERR_INVALID_ARG,
                   "Las dimensiones de %s (%ux%u) no coinciden con las de creación (%ux%u).",
                   which, static_cast<unsigned>(f.width), static_cast<unsigned>(f.height),
                   static_cast<unsigned>(width), static_cast<unsigned>(height));
-        return RTXENH_ERR_INVALID_ARG;
+        return GPUENH_ERR_INVALID_ARG;
     }
     if (f.data == nullptr) {
-        set_error(RTXENH_ERR_INVALID_ARG, "El puntero de datos de %s es nulo.", which);
-        return RTXENH_ERR_INVALID_ARG;
+        set_error(GPUENH_ERR_INVALID_ARG, "El puntero de datos de %s es nulo.", which);
+        return GPUENH_ERR_INVALID_ARG;
     }
-    if (f.format == RTXENH_FMT_NV12) {
+    if (f.format == GPUENH_FMT_NV12) {
         if (f.width % 2u != 0 || f.height % 2u != 0) {
-            set_error(RTXENH_ERR_INVALID_ARG, "NV12 requiere ancho y alto pares; %s es de %ux%u.",
+            set_error(GPUENH_ERR_INVALID_ARG, "NV12 requiere ancho y alto pares; %s es de %ux%u.",
                       which, static_cast<unsigned>(f.width), static_cast<unsigned>(f.height));
-            return RTXENH_ERR_INVALID_ARG;
+            return GPUENH_ERR_INVALID_ARG;
         }
         if (f.stride < f.width) {
-            set_error(RTXENH_ERR_INVALID_ARG, "El stride NV12 de %s (%u) es menor que el ancho.",
+            set_error(GPUENH_ERR_INVALID_ARG, "El stride NV12 de %s (%u) es menor que el ancho.",
                       which, static_cast<unsigned>(f.stride));
-            return RTXENH_ERR_INVALID_ARG;
+            return GPUENH_ERR_INVALID_ARG;
         }
-        return RTXENH_OK;
+        return GPUENH_OK;
     }
     if (static_cast<uint64_t>(f.stride) < static_cast<uint64_t>(f.width) * 4u) {
-        set_error(RTXENH_ERR_INVALID_ARG, "El stride de %s (%u) es menor que width * 4.",
+        set_error(GPUENH_ERR_INVALID_ARG, "El stride de %s (%u) es menor que width * 4.",
                   which, static_cast<unsigned>(f.stride));
-        return RTXENH_ERR_INVALID_ARG;
+        return GPUENH_ERR_INVALID_ARG;
     }
-    return RTXENH_OK;
+    return GPUENH_OK;
 }
 
-rtxenh_status check_colour_space(int32_t matrix, int32_t full_range)
+gpuenh_status check_colour_space(int32_t matrix, int32_t full_range)
 {
-    if (matrix != RTXENH_MATRIX_BT709 && matrix != RTXENH_MATRIX_BT601) {
-        set_error(RTXENH_ERR_INVALID_ARG, "Matriz de color no válida (%d): use BT.709 o BT.601.", static_cast<int>(matrix));
-        return RTXENH_ERR_INVALID_ARG;
+    if (matrix != GPUENH_MATRIX_BT709 && matrix != GPUENH_MATRIX_BT601) {
+        set_error(GPUENH_ERR_INVALID_ARG, "Matriz de color no válida (%d): use BT.709 o BT.601.", static_cast<int>(matrix));
+        return GPUENH_ERR_INVALID_ARG;
     }
     if (full_range != 0 && full_range != 1) {
-        set_error(RTXENH_ERR_INVALID_ARG, "El rango de color debe ser 0 (limitado) o 1 (completo), no %d.",
+        set_error(GPUENH_ERR_INVALID_ARG, "El rango de color debe ser 0 (limitado) o 1 (completo), no %d.",
                   static_cast<int>(full_range));
-        return RTXENH_ERR_INVALID_ARG;
+        return GPUENH_ERR_INVALID_ARG;
     }
-    return RTXENH_OK;
+    return GPUENH_OK;
 }
 
-rtxenh_status texture_failure(HRESULT hr, const char* what)
+gpuenh_status texture_failure(HRESULT hr, const char* what)
 {
     if (hr == E_OUTOFMEMORY) {
-        set_error(RTXENH_ERR_OUT_OF_MEMORY, "Memoria insuficiente al crear la textura de %s.", what);
-        return RTXENH_ERR_OUT_OF_MEMORY;
+        set_error(GPUENH_ERR_OUT_OF_MEMORY, "Memoria insuficiente al crear la textura de %s.", what);
+        return GPUENH_ERR_OUT_OF_MEMORY;
     }
-    set_error(RTXENH_ERR_DEVICE, "No se pudo crear la textura de %s (HRESULT 0x%08lX).",
+    set_error(GPUENH_ERR_DEVICE, "No se pudo crear la textura de %s (HRESULT 0x%08lX).",
               what, static_cast<unsigned long>(hr));
-    return RTXENH_ERR_DEVICE;
+    return GPUENH_ERR_DEVICE;
 }
 
-rtxenh_status upload_nv12(ID3D11DeviceContext* ctx, ID3D11Texture2D* staging, ID3D11Texture2D* target,
+gpuenh_status upload_nv12(ID3D11DeviceContext* ctx, ID3D11Texture2D* staging, ID3D11Texture2D* target,
                           const uint8_t* data, uint32_t stride, uint32_t w, uint32_t h)
 {
     // Y rows, then the UV rows starting at RowPitch * height.
     D3D11_MAPPED_SUBRESOURCE m = {};
     const HRESULT hr = ctx->Map(staging, 0, D3D11_MAP_WRITE, 0, &m);
     if (FAILED(hr)) {
-        set_error(RTXENH_ERR_DEVICE, "No se pudo preparar la subida NV12 a la GPU (HRESULT 0x%08lX).",
+        set_error(GPUENH_ERR_DEVICE, "No se pudo preparar la subida NV12 a la GPU (HRESULT 0x%08lX).",
                   static_cast<unsigned long>(hr));
-        return RTXENH_ERR_DEVICE;
+        return GPUENH_ERR_DEVICE;
     }
     uint8_t* dst = static_cast<uint8_t*>(m.pData);
     for (uint32_t y = 0; y < h; ++y) {
@@ -170,7 +170,7 @@ rtxenh_status upload_nv12(ID3D11DeviceContext* ctx, ID3D11Texture2D* staging, ID
     }
     ctx->Unmap(staging, 0);
     ctx->CopyResource(target, staging);
-    return RTXENH_OK;
+    return GPUENH_OK;
 }
 
 ColorConverter::~ColorConverter()
@@ -205,15 +205,15 @@ void ColorConverter::release() noexcept
     rgba_out_ = nullptr;
 }
 
-rtxenh_status ColorConverter::init(rtxenh_session* s, uint32_t in_w, uint32_t in_h,
+gpuenh_status ColorConverter::init(gpuenh_session* s, uint32_t in_w, uint32_t in_h,
                                    uint32_t out_w, uint32_t out_h,
                                    ID3D11Texture2D* rgba_in, ID3D11Texture2D* rgba_out)
 {
     release();
     if (!s->video_device || !s->video_context) {
-        set_error(RTXENH_ERR_DEVICE,
+        set_error(GPUENH_ERR_DEVICE,
                   "El dispositivo Direct3D 11 no ofrece el procesador de video (ID3D11VideoDevice); no se puede convertir NV12.");
-        return RTXENH_ERR_DEVICE;
+        return GPUENH_ERR_DEVICE;
     }
     session_ = s;
     ctx_ = s->context;
@@ -228,11 +228,11 @@ rtxenh_status ColorConverter::init(rtxenh_session* s, uint32_t in_w, uint32_t in
     ID3D11Device* device = s->device;
     ID3D11VideoDevice* vdev = s->video_device;
     HRESULT hr = S_OK;
-    rtxenh_status st = make_processor(vdev, in_w, in_h, &enum_in_, &proc_in_);
-    if (st == RTXENH_OK) {
+    gpuenh_status st = make_processor(vdev, in_w, in_h, &enum_in_, &proc_in_);
+    if (st == GPUENH_OK) {
         st = make_processor(vdev, out_w, out_h, &enum_out_, &proc_out_);
     }
-    if (st != RTXENH_OK) {
+    if (st != GPUENH_OK) {
         release();
         return st;
     }
@@ -241,9 +241,9 @@ rtxenh_status ColorConverter::init(rtxenh_session* s, uint32_t in_w, uint32_t in
         !format_supported(enum_in_, DXGI_FORMAT_R8G8B8A8_UNORM, D3D11_VIDEO_PROCESSOR_FORMAT_SUPPORT_OUTPUT) ||
         !format_supported(enum_out_, DXGI_FORMAT_R8G8B8A8_UNORM, D3D11_VIDEO_PROCESSOR_FORMAT_SUPPORT_INPUT) ||
         !format_supported(enum_out_, DXGI_FORMAT_NV12, D3D11_VIDEO_PROCESSOR_FORMAT_SUPPORT_OUTPUT)) {
-        set_error(RTXENH_ERR_DEVICE, "El procesador de video no admite la conversión NV12 <-> RGBA8 en este dispositivo.");
+        set_error(GPUENH_ERR_DEVICE, "El procesador de video no admite la conversión NV12 <-> RGBA8 en este dispositivo.");
         release();
-        return RTXENH_ERR_DEVICE;
+        return GPUENH_ERR_DEVICE;
     }
 
     // Automatic processing (denoise, sharpen, ...) would alter the picture; the colour conversion must be exact.
@@ -261,10 +261,10 @@ rtxenh_status ColorConverter::init(rtxenh_session* s, uint32_t in_w, uint32_t in
     td.BindFlags = D3D11_BIND_DECODER | D3D11_BIND_SHADER_RESOURCE;  // DECODER: video processor input surface
     hr = device->CreateTexture2D(&td, nullptr, &tex_nv12_in_);
     if (FAILED(hr)) {
-        set_error(RTXENH_ERR_DEVICE, "No se pudo crear la textura NV12 de entrada (HRESULT 0x%08lX).",
+        set_error(GPUENH_ERR_DEVICE, "No se pudo crear la textura NV12 de entrada (HRESULT 0x%08lX).",
                   static_cast<unsigned long>(hr));
         release();
-        return RTXENH_ERR_DEVICE;
+        return GPUENH_ERR_DEVICE;
     }
 
     td.Width = out_w;
@@ -272,10 +272,10 @@ rtxenh_status ColorConverter::init(rtxenh_session* s, uint32_t in_w, uint32_t in
     td.BindFlags = D3D11_BIND_RENDER_TARGET;
     hr = device->CreateTexture2D(&td, nullptr, &tex_nv12_out_);
     if (FAILED(hr)) {
-        set_error(RTXENH_ERR_DEVICE, "No se pudo crear la textura NV12 de salida (HRESULT 0x%08lX).",
+        set_error(GPUENH_ERR_DEVICE, "No se pudo crear la textura NV12 de salida (HRESULT 0x%08lX).",
                   static_cast<unsigned long>(hr));
         release();
-        return RTXENH_ERR_DEVICE;
+        return GPUENH_ERR_DEVICE;
     }
 
     td.Width = in_w;
@@ -285,10 +285,10 @@ rtxenh_status ColorConverter::init(rtxenh_session* s, uint32_t in_w, uint32_t in
     td.CPUAccessFlags = D3D11_CPU_ACCESS_WRITE;
     hr = device->CreateTexture2D(&td, nullptr, &stage_in_);
     if (FAILED(hr)) {
-        set_error(RTXENH_ERR_DEVICE, "No se pudo crear la textura de subida NV12 (HRESULT 0x%08lX).",
+        set_error(GPUENH_ERR_DEVICE, "No se pudo crear la textura de subida NV12 (HRESULT 0x%08lX).",
                   static_cast<unsigned long>(hr));
         release();
-        return RTXENH_ERR_DEVICE;
+        return GPUENH_ERR_DEVICE;
     }
 
     td.Width = out_w;
@@ -296,10 +296,10 @@ rtxenh_status ColorConverter::init(rtxenh_session* s, uint32_t in_w, uint32_t in
     td.CPUAccessFlags = D3D11_CPU_ACCESS_READ;
     hr = device->CreateTexture2D(&td, nullptr, &stage_out_);
     if (FAILED(hr)) {
-        set_error(RTXENH_ERR_DEVICE, "No se pudo crear la textura de lectura NV12 (HRESULT 0x%08lX).",
+        set_error(GPUENH_ERR_DEVICE, "No se pudo crear la textura de lectura NV12 (HRESULT 0x%08lX).",
                   static_cast<unsigned long>(hr));
         release();
-        return RTXENH_ERR_DEVICE;
+        return GPUENH_ERR_DEVICE;
     }
 
     D3D11_VIDEO_PROCESSOR_INPUT_VIEW_DESC iv = {};
@@ -327,18 +327,18 @@ rtxenh_status ColorConverter::init(rtxenh_session* s, uint32_t in_w, uint32_t in
         if (FAILED(hr)) failed_view = "salida NV12";
     }
     if (failed_view) {
-        set_error(RTXENH_ERR_DEVICE, "No se pudo crear la vista del procesador de video (%s, HRESULT 0x%08lX).",
+        set_error(GPUENH_ERR_DEVICE, "No se pudo crear la vista del procesador de video (%s, HRESULT 0x%08lX).",
                   failed_view, static_cast<unsigned long>(hr));
         release();
-        return RTXENH_ERR_DEVICE;
+        return GPUENH_ERR_DEVICE;
     }
-    return RTXENH_OK;
+    return GPUENH_OK;
 }
 
-rtxenh_status ColorConverter::nv12_to_rgba(const uint8_t* data, uint32_t stride, NV12Colour colour)
+gpuenh_status ColorConverter::nv12_to_rgba(const uint8_t* data, uint32_t stride, NV12Colour colour)
 {
-    rtxenh_status st = upload_nv12(ctx_, stage_in_, tex_nv12_in_, data, stride, in_w_, in_h_);
-    if (st != RTXENH_OK) {
+    gpuenh_status st = upload_nv12(ctx_, stage_in_, tex_nv12_in_, data, stride, in_w_, in_h_);
+    if (st != GPUENH_OK) {
         return st;
     }
 
@@ -346,11 +346,11 @@ rtxenh_status ColorConverter::nv12_to_rgba(const uint8_t* data, uint32_t stride,
     return blt(vctx_, proc_in_, view_nv12_in_, view_rgba_in_);
 }
 
-rtxenh_status ColorConverter::rgba_to_nv12(uint8_t* data, uint32_t stride, NV12Colour colour)
+gpuenh_status ColorConverter::rgba_to_nv12(uint8_t* data, uint32_t stride, NV12Colour colour)
 {
     set_colour(vctx_, proc_out_, DXGI_COLOR_SPACE_RGB_FULL_G22_NONE_P709, ycbcr_space(colour));
-    rtxenh_status st = blt(vctx_, proc_out_, view_rgba_out_, view_nv12_out_);
-    if (st != RTXENH_OK) {
+    gpuenh_status st = blt(vctx_, proc_out_, view_rgba_out_, view_nv12_out_);
+    if (st != GPUENH_OK) {
         return st;
     }
     ctx_->CopyResource(stage_out_, tex_nv12_out_);
@@ -359,9 +359,9 @@ rtxenh_status ColorConverter::rgba_to_nv12(uint8_t* data, uint32_t stride, NV12C
     D3D11_MAPPED_SUBRESOURCE m = {};
     const HRESULT hr = ctx_->Map(stage_out_, 0, D3D11_MAP_READ, 0, &m);
     if (FAILED(hr)) {
-        set_error(RTXENH_ERR_DEVICE, "No se pudo leer la imagen NV12 de la GPU (HRESULT 0x%08lX).",
+        set_error(GPUENH_ERR_DEVICE, "No se pudo leer la imagen NV12 de la GPU (HRESULT 0x%08lX).",
                   static_cast<unsigned long>(hr));
-        return RTXENH_ERR_DEVICE;
+        return GPUENH_ERR_DEVICE;
     }
     const size_t w = out_w_;
     const uint8_t* src = static_cast<const uint8_t*>(m.pData);
@@ -374,7 +374,7 @@ rtxenh_status ColorConverter::rgba_to_nv12(uint8_t* data, uint32_t stride, NV12C
         std::memcpy(dst_uv + size_t(y) * stride, src_uv + size_t(y) * m.RowPitch, w);
     }
     ctx_->Unmap(stage_out_, 0);
-    return RTXENH_OK;
+    return GPUENH_OK;
 }
 
-}  // namespace rtxenh_core
+}  // namespace gpuenh_core

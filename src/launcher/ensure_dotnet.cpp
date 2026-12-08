@@ -123,7 +123,7 @@ EnsureOutcome EnsureDotnet(const EnsureRequest& request, const EnsureProgressFn&
         target = request.roots.privateRoot;
     } else {
         return Fail(Failure(Status::Io, L"no folder for the .NET copy is writable and short enough for tar.exe (up to " +
-                                            std::to_wstring(kMaxTarFolderLength) + L" characters): move RtxEnhancer to a shorter folder"));
+                                            std::to_wstring(kMaxTarFolderLength) + L" characters): move GpuEnhancer to a shorter folder"));
     }
 
     const std::wstring work = target + L".download";

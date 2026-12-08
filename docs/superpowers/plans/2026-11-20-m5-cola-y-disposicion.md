@@ -4,7 +4,7 @@
 
 **Goal:** La ventana admite una cola de imágenes y videos con ajustes por archivo, los procesa uno tras otro hacia una carpeta de lote con subcarpetas `Video` e `Img`, conserva la vista previa por archivo, y se reorganiza en tres disposiciones según la relación de aspecto de la ventana.
 
-**Architecture:** La lógica de un archivo, hoy en `MainViewModel`, pasa a `QueueItemViewModel` (una por fila). `QueueViewModel` añade la lista, la selección, la carpeta del lote, "Aplicar a todos" y el recorrido lineal. La lógica pura sin interfaz (selector de disposición, planificador de salida, ajustes recordados) vive en un proyecto aparte, `RtxEnhancer.App.Logic`, sin WPF. Núcleo, motor y consola no cambian.
+**Architecture:** La lógica de un archivo, hoy en `MainViewModel`, pasa a `QueueItemViewModel` (una por fila). `QueueViewModel` añade la lista, la selección, la carpeta del lote, "Aplicar a todos" y el recorrido lineal. La lógica pura sin interfaz (selector de disposición, planificador de salida, ajustes recordados) vive en un proyecto aparte, `GpuEnhancer.App.Logic`, sin WPF. Núcleo, motor y consola no cambian.
 
 **Tech Stack:** C# / .NET 10, WPF con tema Fluent, xUnit.
 
@@ -12,8 +12,8 @@
 
 ## Global Constraints
 
-- Las de M4 siguen vigentes: español al usuario, inglés en código, `es-ES` explícito para lo que se muestra, `InvariantCulture` para datos, modelos de vista sin tipos de `System.Windows.*` (salvo `ICommand`) ni de `RtxEnhancer.Engine`, 0 advertencias en producto, pruebas siempre con `--blame-hang-timeout 5m`, ninguna ejecución colgada en segundo plano, no escribir en `tests/media`.
-- No se tocan: `src/core`, `include`, `src/RtxEnhancer.Engine`, `src/RtxEnhancer.Cli`, ni sus pruebas.
+- Las de M4 siguen vigentes: español al usuario, inglés en código, `es-ES` explícito para lo que se muestra, `InvariantCulture` para datos, modelos de vista sin tipos de `System.Windows.*` (salvo `ICommand`) ni de `GpuEnhancer.Engine`, 0 advertencias en producto, pruebas siempre con `--blame-hang-timeout 5m`, ninguna ejecución colgada en segundo plano, no escribir en `tests/media`.
+- No se tocan: `src/core`, `include`, `src/GpuEnhancer.Engine`, `src/GpuEnhancer.Cli`, ni sus pruebas.
 - Subcarpetas de salida: exactamente `Video` e `Img`. Son constantes de código, no textos de `UiText`.
 - Nada que acabe en disco (carpetas, etiquetas de nombre) depende del idioma.
 - Nunca se pregunta ni se confirma por archivo. Nunca se escribe sobre un archivo de entrada ni sobre uno existente: se usa `nombre (2)`, `nombre (3)`…
@@ -39,15 +39,15 @@
 ### Task 1: Modelos de vista de la cola
 
 **Files:**
-- Create: `src/RtxEnhancer.App/ViewModels/QueueItemViewModel.cs`, `QueueViewModel.cs`
-- Create: `src/RtxEnhancer.App/Services/IOutputPlanner.cs`, `ISettingsStore.cs`, `IShell.cs`
-- Modify: `src/RtxEnhancer.App/Services/IEnhancerService.cs`, `ServiceTypes.cs`, `ViewModels/UiText.cs`
-- Delete: `src/RtxEnhancer.App/ViewModels/MainViewModel.cs` (su lógica pasa a `QueueItemViewModel`)
-- Modify: `src/RtxEnhancer.App/MainWindow.xaml`, `MainWindow.xaml.cs`, `App.xaml.cs`, `UiCommands.cs`, `SelfTest.cs`, `Services/EnhancerService.cs`: **solo lo mínimo para que el proyecto compile** (la tarea 3 los rehace). Se permite dejar la ventana como un marcador de posición y que `SelfTest` devuelva "no disponible" temporalmente.
-- Create: `tests/RtxEnhancer.App.Tests/QueueItemViewModelTests.cs`, `QueueViewModelTests.cs`, `Fakes.cs` (planificador, ajustes y shell falsos)
-- Delete / migrate: `tests/RtxEnhancer.App.Tests/MainViewModelTests.cs` y `CommandThreadTests.cs` → sus pruebas pasan a `QueueItemViewModelTests.cs`, adaptadas. `EnhancerServiceTests.cs` y `SelfTestEndToEndTests.cs` se excluyen temporalmente de la compilación con un `<Compile Remove>` comentado en el `.csproj` (la tarea 3 los restaura); no se borran.
+- Create: `src/GpuEnhancer.App/ViewModels/QueueItemViewModel.cs`, `QueueViewModel.cs`
+- Create: `src/GpuEnhancer.App/Services/IOutputPlanner.cs`, `ISettingsStore.cs`, `IShell.cs`
+- Modify: `src/GpuEnhancer.App/Services/IEnhancerService.cs`, `ServiceTypes.cs`, `ViewModels/UiText.cs`
+- Delete: `src/GpuEnhancer.App/ViewModels/MainViewModel.cs` (su lógica pasa a `QueueItemViewModel`)
+- Modify: `src/GpuEnhancer.App/MainWindow.xaml`, `MainWindow.xaml.cs`, `App.xaml.cs`, `UiCommands.cs`, `SelfTest.cs`, `Services/EnhancerService.cs`: **solo lo mínimo para que el proyecto compile** (la tarea 3 los rehace). Se permite dejar la ventana como un marcador de posición y que `SelfTest` devuelva "no disponible" temporalmente.
+- Create: `tests/GpuEnhancer.App.Tests/QueueItemViewModelTests.cs`, `QueueViewModelTests.cs`, `Fakes.cs` (planificador, ajustes y shell falsos)
+- Delete / migrate: `tests/GpuEnhancer.App.Tests/MainViewModelTests.cs` y `CommandThreadTests.cs` → sus pruebas pasan a `QueueItemViewModelTests.cs`, adaptadas. `EnhancerServiceTests.cs` y `SelfTestEndToEndTests.cs` se excluyen temporalmente de la compilación con un `<Compile Remove>` comentado en el `.csproj` (la tarea 3 los restaura); no se borran.
 
-**Interfaces — Produces (`RtxEnhancer.App`):**
+**Interfaces — Produces (`GpuEnhancer.App`):**
 
 ```csharp
 // Services — changes
@@ -72,7 +72,7 @@ public interface IShell
     void OpenFolder(string folder);
     // Files as given, plus the files directly inside any folder given (not recursive), in a stable order.
     IReadOnlyList<string> ExpandPaths(IEnumerable<string> paths);
-    string DefaultBatchFolder { get; }               // "<user Videos>\RTX Enhancer"
+    string DefaultBatchFolder { get; }               // "<user Videos>\GPU Enhancer"
 }
 
 // ViewModels
@@ -214,7 +214,7 @@ Reglas (además de las del diseño, sección 4 y 5):
 // Dispose_cancels
 ```
 
-- [ ] **Step 2: Comprobar que fallan.** `dotnet test tests\RtxEnhancer.App.Tests -c Release -v minimal --blame-hang-timeout 5m`
+- [ ] **Step 2: Comprobar que fallan.** `dotnet test tests\GpuEnhancer.App.Tests -c Release -v minimal --blame-hang-timeout 5m`
 - [ ] **Step 3: Implementar.**
 - [ ] **Step 4: Comprobar que pasan**, tres veces seguidas, 0 advertencias. El proyecto de la app compila.
 - [ ] **Step 5: Informe.** Archivos, recuentos, lista de pruebas de M4 migradas / eliminadas con motivo, desviaciones, y qué quedó como marcador de posición para la tarea 3.
@@ -224,12 +224,12 @@ Reglas (además de las del diseño, sección 4 y 5):
 ### Task 2: Lógica pura — disposición, salida y ajustes recordados
 
 **Files:**
-- Create: `src/RtxEnhancer.App.Logic/RtxEnhancer.App.Logic.csproj` (`net10.0`, sin WPF, sin referencias a otros proyectos)
-- Create: `src/RtxEnhancer.App.Logic/LayoutSelector.cs`, `BatchOutputPlanner.cs`, `JsonSettingsStore.cs`, `PathExpander.cs`
-- Create: `tests/RtxEnhancer.App.Logic.Tests/RtxEnhancer.App.Logic.Tests.csproj`, `LayoutSelectorTests.cs`, `BatchOutputPlannerTests.cs`, `JsonSettingsStoreTests.cs`, `PathExpanderTests.cs`
-- No tocar `RtxEnhancer.sln` (lo hace la tarea 1 con sus proyectos; la tarea 3 añade estos dos).
+- Create: `src/GpuEnhancer.App.Logic/GpuEnhancer.App.Logic.csproj` (`net10.0`, sin WPF, sin referencias a otros proyectos)
+- Create: `src/GpuEnhancer.App.Logic/LayoutSelector.cs`, `BatchOutputPlanner.cs`, `JsonSettingsStore.cs`, `PathExpander.cs`
+- Create: `tests/GpuEnhancer.App.Logic.Tests/GpuEnhancer.App.Logic.Tests.csproj`, `LayoutSelectorTests.cs`, `BatchOutputPlannerTests.cs`, `JsonSettingsStoreTests.cs`, `PathExpanderTests.cs`
+- No tocar `GpuEnhancer.sln` (lo hace la tarea 1 con sus proyectos; la tarea 3 añade estos dos).
 
-**Interfaces — Produces (`RtxEnhancer.App.Logic`):**
+**Interfaces — Produces (`GpuEnhancer.App.Logic`):**
 
 ```csharp
 public enum LayoutMode { Portrait, Landscape, Ultrawide }
@@ -260,7 +260,7 @@ public sealed class BatchOutputPlanner
 public sealed record StoredSettings(string? BatchFolder, bool OpenFolderWhenDone);
 public sealed class JsonSettingsStore
 {
-    public JsonSettingsStore(string filePath);           // e.g. %APPDATA%\RtxEnhancer\settings.json
+    public JsonSettingsStore(string filePath);           // e.g. %APPDATA%\GpuEnhancer\settings.json
     public StoredSettings Load();                        // defaults (null, true) when missing or unreadable
     public void Save(StoredSettings settings);           // creates the folder; atomic (temp file + replace)
 }
@@ -316,7 +316,7 @@ Reglas:
 //                        Mixed_files_and_folders; Duplicates_kept
 ```
 
-- [ ] **Step 2: Comprobar que fallan.** `dotnet test tests\RtxEnhancer.App.Logic.Tests -c Release -v minimal --blame-hang-timeout 5m`
+- [ ] **Step 2: Comprobar que fallan.** `dotnet test tests\GpuEnhancer.App.Logic.Tests -c Release -v minimal --blame-hang-timeout 5m`
 - [ ] **Step 3: Implementar.**
 - [ ] **Step 4: Comprobar que pasan**, tres veces seguidas, 0 advertencias.
 - [ ] **Step 5: Informe.** Archivos, recuentos, desviaciones.
@@ -328,12 +328,12 @@ Reglas:
 Empieza cuando las tareas 1 y 2 están aceptadas.
 
 **Files:**
-- Modify: `RtxEnhancer.sln` (añadir `RtxEnhancer.App.Logic` y sus pruebas), `src/RtxEnhancer.App/RtxEnhancer.App.csproj` (referencia a `App.Logic`)
-- Create: `src/RtxEnhancer.App/Services/OutputPlannerAdapter.cs`, `SettingsStoreAdapter.cs`, `WindowsShell.cs` (implementan `IOutputPlanner`, `ISettingsStore`, `IShell` sobre `App.Logic` y Windows)
-- Modify: `src/RtxEnhancer.App/Services/EnhancerService.cs` (`SuggestOutputName`; crea la subcarpeta de salida antes de procesar)
-- Replace: `src/RtxEnhancer.App/MainWindow.xaml`, `MainWindow.xaml.cs`, `App.xaml.cs`, `SelfTest.cs`; retirar `UiCommands.cs` si ya no hace falta
-- Create: `src/RtxEnhancer.App/Controls/QueueList.xaml(.cs)`, `SettingsPanel.xaml(.cs)`, `PreviewPanel.xaml(.cs)`, `FooterBar.xaml(.cs)`
-- Modify: `tests/RtxEnhancer.App.Tests/RtxEnhancer.App.Tests.csproj` (restaurar los archivos excluidos), `EnhancerServiceTests.cs`, `SelfTestEndToEndTests.cs`
+- Modify: `GpuEnhancer.sln` (añadir `GpuEnhancer.App.Logic` y sus pruebas), `src/GpuEnhancer.App/GpuEnhancer.App.csproj` (referencia a `App.Logic`)
+- Create: `src/GpuEnhancer.App/Services/OutputPlannerAdapter.cs`, `SettingsStoreAdapter.cs`, `WindowsShell.cs` (implementan `IOutputPlanner`, `ISettingsStore`, `IShell` sobre `App.Logic` y Windows)
+- Modify: `src/GpuEnhancer.App/Services/EnhancerService.cs` (`SuggestOutputName`; crea la subcarpeta de salida antes de procesar)
+- Replace: `src/GpuEnhancer.App/MainWindow.xaml`, `MainWindow.xaml.cs`, `App.xaml.cs`, `SelfTest.cs`; retirar `UiCommands.cs` si ya no hace falta
+- Create: `src/GpuEnhancer.App/Controls/QueueList.xaml(.cs)`, `SettingsPanel.xaml(.cs)`, `PreviewPanel.xaml(.cs)`, `FooterBar.xaml(.cs)`
+- Modify: `tests/GpuEnhancer.App.Tests/GpuEnhancer.App.Tests.csproj` (restaurar los archivos excluidos), `EnhancerServiceTests.cs`, `SelfTestEndToEndTests.cs`
 
 **Ventana.** Los cuatro bloques (cola, vista previa, ajustes, pie) son controles de usuario enlazados a `QueueViewModel` / `Selected`. `MainWindow` los coloca según `LayoutSelector`, que se actualiza en `SizeChanged` con el tamaño del área cliente. Al cambiar de modo se recolocan **los mismos** controles (no se crean otros), de modo que el estado visible (posición del divisor, video en reproducción, desplazamiento) se conserva.
 
@@ -351,7 +351,7 @@ Empieza cuando las tareas 1 y 2 están aceptadas.
 - `AutomationProperties.Name` en filas y botones de opción.
 - Argumentos de línea de órdenes: cada ruta existente se añade a la cola al arrancar.
 
-**Autoprueba.** `RtxEnhancer.exe --selftest --out <carpeta> <entrada> [<entrada>…] [--fps 60] [--scale 2|none]` construye servicio y `QueueViewModel` sin ventana, añade los archivos, aplica las opciones a todos, procesa la cola con esa carpeta de lote y sin abrir el Explorador, e imprime una línea por archivo (`Listo: <ruta>` o `Error: <archivo>: <motivo>`). Código de salida 0 si todos quedaron listos; 1 si alguno falló; 2 por uso incorrecto.
+**Autoprueba.** `GpuEnhancer.exe --selftest --out <carpeta> <entrada> [<entrada>…] [--fps 60] [--scale 2|none]` construye servicio y `QueueViewModel` sin ventana, añade los archivos, aplica las opciones a todos, procesa la cola con esa carpeta de lote y sin abrir el Explorador, e imprime una línea por archivo (`Listo: <ruta>` o `Error: <archivo>: <motivo>`). Código de salida 0 si todos quedaron listos; 1 si alguno falló; 2 por uso incorrecto.
 
 - [ ] **Step 1: Escribir las pruebas que fallan**
 
@@ -375,7 +375,7 @@ Empieza cuando las tareas 1 y 2 están aceptadas.
 
 - [ ] **Step 2: Comprobar que fallan.**
 - [ ] **Step 3: Implementar.**
-- [ ] **Step 4: Comprobar que pasan.** `dotnet test RtxEnhancer.sln -c Release -v minimal --blame-hang-timeout 5m`: todo en verde, incluidas las pruebas de motor y consola (sin cambios), 0 advertencias en la app.
+- [ ] **Step 4: Comprobar que pasan.** `dotnet test GpuEnhancer.sln -c Release -v minimal --blame-hang-timeout 5m`: todo en verde, incluidas las pruebas de motor y consola (sin cambios), 0 advertencias en la app.
 - [ ] **Step 5: Arranque manual.** Lanzar la app con dos archivos como argumentos; comprobar que sigue viva a los 10 s con ventana; cerrarla; código de salida 0.
 - [ ] **Step 6: Informe.** Archivos, recuentos, salida literal de una autoprueba de lote, desviaciones, y la lista concreta de lo que no se pudo comprobar sin mirar la ventana.
 

@@ -7,9 +7,9 @@ Diseño: `docs/superpowers/specs/2026-11-21-componentes-del-sistema-design.md`. 
 
 El paquete ya no lleva .NET ni ffmpeg. Cada uno se usa del sistema si está; si no, se descarga la primera vez con el progreso a la vista.
 
-- **Lanzador nativo** (`src\launcher`, C++): es el `RtxEnhancer.exe` de la raíz del paquete. Busca .NET 10 en el sistema, junto a él y en `%LOCALAPPDATA%\RtxEnhancer\dotnet`. Si lo hay, abre `app\RtxEnhancer.exe` sin mostrar nada. Si no, muestra una ventana de progreso, descarga los dos archivos de .NET 10.0.15 de Microsoft, comprueba su SHA-512, los descomprime y abre la app usando esa copia.
+- **Lanzador nativo** (`src\launcher`, C++): es el `GpuEnhancer.exe` de la raíz del paquete. Busca .NET 10 en el sistema, junto a él y en `%LOCALAPPDATA%\GpuEnhancer\dotnet`. Si lo hay, abre `app\GpuEnhancer.exe` sin mostrar nada. Si no, muestra una ventana de progreso, descarga los dos archivos de .NET 10.0.15 de Microsoft, comprueba su SHA-512, los descomprime y abre la app usando esa copia.
 - **Descargas verificadas en el motor:** tamaño con tope duro y SHA-256 comprobados antes de extraer nada; solo HTTPS; extracción por nombres fijos; un único acceso exclusivo al archivo desde la descarga hasta la extracción.
-- **Búsqueda de ffmpeg:** `PATH`, luego `ffmpeg\` junto a la app, luego `%LOCALAPPDATA%\RtxEnhancer\ffmpeg`. Solo cuenta si están `ffmpeg.exe` y `ffprobe.exe` y tiene NVENC y AAC.
+- **Búsqueda de ffmpeg:** `PATH`, luego `ffmpeg\` junto a la app, luego `%LOCALAPPDATA%\GpuEnhancer\ffmpeg`. Solo cuenta si están `ffmpeg.exe` y `ffprobe.exe` y tiene NVENC y AAC.
 - **Panel de descarga en la app:** si falta ffmpeg, un panel sobre toda la ventana lo descarga al momento, con progreso, **Cancelar**, y tras un fallo **Reintentar** y **Cerrar**. El resto de la ventana queda deshabilitado. `--selftest` y la consola no descargan nunca.
 - **Publicación:** la app se publica dependiente del sistema en `app\`, y el lanzador va en la raíz. `DirectML.dll` sigue incluido (decisión del usuario: el paquete de Microsoft del que habría que extraerlo pesa 192,9 MB).
 

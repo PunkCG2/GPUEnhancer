@@ -13,7 +13,7 @@
   <PropertyGroup Label="Globals">
     <VCProjectVersion>17.0</VCProjectVersion>
     <ProjectGuid>{8e4f2a10-3c7b-4d91-b6a2-7f1e0d9c8b24}</ProjectGuid>
-    <RootNamespace>RtxEnhancerLauncher</RootNamespace>
+    <RootNamespace>GpuEnhancerLauncher</RootNamespace>
     <Keyword>Win32Proj</Keyword>
     <WindowsTargetPlatformVersion>10.0.26100.0</WindowsTargetPlatformVersion>
   </PropertyGroup>
@@ -44,14 +44,14 @@
   <PropertyGroup Condition="'$(Configuration)|$(Platform)'=='Debug|x64'">
     <OutDir>$(ProjectDir)..\..\build\$(Configuration)\launcher\</OutDir>
     <IntDir>$(ProjectDir)..\..\build\obj\$(Configuration)\launcher\</IntDir>
-    <TargetName>RtxEnhancer</TargetName>
+    <TargetName>GpuEnhancer</TargetName>
     <!-- The manifest comes only from launcher.rc; a generated one would be a duplicate resource. -->
     <GenerateManifest>false</GenerateManifest>
   </PropertyGroup>
   <PropertyGroup Condition="'$(Configuration)|$(Platform)'=='Release|x64'">
     <OutDir>$(ProjectDir)..\..\build\$(Configuration)\launcher\</OutDir>
     <IntDir>$(ProjectDir)..\..\build\obj\$(Configuration)\launcher\</IntDir>
-    <TargetName>RtxEnhancer</TargetName>
+    <TargetName>GpuEnhancer</TargetName>
     <GenerateManifest>false</GenerateManifest>
   </PropertyGroup>
   <ItemDefinitionGroup Condition="'$(Configuration)|$(Platform)'=='Debug|x64'">

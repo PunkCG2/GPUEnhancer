@@ -19,7 +19,7 @@ La pestaña Editar abre un video, lo recorta, pone hasta 3 tramos a cámara lent
 | Exportación en el servicio; una sola GPU para la cola y Editar | `EnhancerService.EditAsync`, `GpuWorkGate` |
 | Controles de la línea de tiempo y del rectángulo de encuadre | `EditTimelineBar`, `CropOverlay` |
 | Modelo de vista y pestaña | `EditorViewModel`, `EditPanel` |
-| Prueba automática | `RtxEnhancer.exe --selftest --edit --out <carpeta> <video>` |
+| Prueba automática | `GpuEnhancer.exe --selftest --edit --out <carpeta> <video>` |
 
 ## Cambios respecto al diseño aprobado, tras ver y escuchar los clips
 

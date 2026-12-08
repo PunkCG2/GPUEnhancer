@@ -39,7 +39,7 @@ function Run([string]$name, [string]$folder, [string[]]$options) {
     $stdout = $p.StandardOutput.ReadToEndAsync(); $stderr = $p.StandardError.ReadToEndAsync()
     $peak = 0; $peakProcs = 0
     while (-not $p.WaitForExit(150)) {
-        $procs = @(Get-Process RtxEnhancer, ffmpeg, ffprobe -ErrorAction SilentlyContinue)
+        $procs = @(Get-Process GpuEnhancer, ffmpeg, ffprobe -ErrorAction SilentlyContinue)
         $ws = ($procs | Measure-Object WorkingSet64 -Sum).Sum
         if ($ws -gt $peak) { $peak = $ws }
         if ($procs.Count -gt $peakProcs) { $peakProcs = $procs.Count }

@@ -4,17 +4,17 @@ Fecha: 2026-11-20. Equipo: RTX 5070 Ti 16 GB, driver 621.14.
 
 ## Qué quedó hecho
 
-- `rtxenh.dll` (C++): sesión, capacidades y VSR, con el contrato `include/rtxenh.h` versión 1.
-- `RtxEnhancer.Engine` (C#): interoperabilidad con el núcleo, lectura y escritura de PNG/JPG/WebP con ffmpeg, cálculo de tamaño, proceso de imagen con conservación de transparencia.
-- `rtxenh.exe` (consola): órdenes `info` e `image`.
+- `gpuenh.dll` (C++): sesión, capacidades y VSR, con el contrato `include/gpuenh.h` versión 1.
+- `GpuEnhancer.Engine` (C#): interoperabilidad con el núcleo, lectura y escritura de PNG/JPG/WebP con ffmpeg, cálculo de tamaño, proceso de imagen con conservación de transparencia.
+- `gpuenh.exe` (consola): órdenes `info` e `image`.
 
 ```
-rtxenh info
-rtxenh image <entrada> [-o <salida>] [--scale 1|1.5|2|3|4 | --size <ancho>x<alto>]
+gpuenh info
+gpuenh image <entrada> [-o <salida>] [--scale 1|1.5|2|3|4 | --size <ancho>x<alto>]
              [--quality 1-4] [--format same|png|jpg|webp] [--compression 1-100] [--overwrite]
 ```
 
-Ejecutable: `src\RtxEnhancer.Cli\bin\Release\net10.0\win-x64\rtxenh.exe`.
+Ejecutable: `src\GpuEnhancer.Cli\bin\Release\net10.0\win-x64\gpuenh.exe`.
 
 ## Pruebas
 
@@ -23,8 +23,8 @@ Compilación limpia desde cero (borrados `build/`, `bin/`, `obj/`) y ejecución 
 | Conjunto | Resultado |
 |---|---|
 | Nativas del núcleo (`core_tests.exe`, GPU real) | 13 de 13 |
-| Motor (`RtxEnhancer.Engine.Tests`, sin GPU) | 40 de 40 |
-| Consola y extremo a extremo (`RtxEnhancer.Cli.Tests`, GPU real) | 31 de 31 |
+| Motor (`GpuEnhancer.Engine.Tests`, sin GPU) | 40 de 40 |
+| Consola y extremo a extremo (`GpuEnhancer.Cli.Tests`, GPU real) | 31 de 31 |
 
 0 advertencias de compilación en C++ y en C#.
 
@@ -43,7 +43,7 @@ Los tiempos son de la orden completa: arranque, lectura con ffmpeg, VSR y escrit
 
 ## Medición fina de VSR
 
-Pendiente de M0, donde los tiempos salieron cuantizados a 15,6 ms. Ahora: `rtxenh_vsr_process` con fotogramas en memoria de CPU, 200 iteraciones, `timeBeginPeriod(1)`. Cada cifra incluye subida a la GPU, evaluación y lectura de vuelta.
+Pendiente de M0, donde los tiempos salieron cuantizados a 15,6 ms. Ahora: `gpuenh_vsr_process` con fotogramas en memoria de CPU, 200 iteraciones, `timeBeginPeriod(1)`. Cada cifra incluye subida a la GPU, evaluación y lectura de vuelta.
 
 | Caso | Calidad 1 (mediana) | Calidad 4 (mediana) | fps en calidad 4 |
 |---|---|---|---|
@@ -60,10 +60,10 @@ Lectura para M2: VSR no es el freno. En 1080p → 4K el núcleo da 100 fps y la 
 
 ## Desviaciones aceptadas respecto al plan
 
-1. **`rtxenh.dll` nativo en subcarpeta `native\` en la consola.** El plan fijó `rtxenh` como nombre del ejecutable; .NET genera entonces un `rtxenh.dll` administrado que choca con el nativo. La consola carga el nativo desde `native\`. Error del plan. No afecta a la app WPF, que tendrá otro nombre.
+1. **`gpuenh.dll` nativo en subcarpeta `native\` en la consola.** El plan fijó `gpuenh` como nombre del ejecutable; .NET genera entonces un `gpuenh.dll` administrado que choca con el nativo. La consola carga el nativo desde `native\`. Error del plan. No afecta a la app WPF, que tendrá otro nombre.
 2. **Versión del driver** leída con `IDXGIDevice` en lugar de `ID3D11Device`: este último devuelve `DXGI_ERROR_UNSUPPORTED` en este driver.
 3. **`ImageIo`** es pública y sus métodos aceptan `CancellationToken`.
-4. **`rtxenh info`** informa `ffmpeg: no encontrado` y termina con código 0 si falta ffmpeg, en lugar de fallar.
+4. **`gpuenh info`** informa `ffmpeg: no encontrado` y termina con código 0 si falta ffmpeg, en lugar de fallar.
 5. El subagente del motor no ejecutó el estado "prueba en rojo" antes de implementar.
 
 ## Límites conocidos

@@ -4,14 +4,14 @@ Fecha: 2026-11-20. Equipo: RTX 5070 Ti 16 GB, driver 621.14.
 
 ## Qué quedó hecho
 
-- Núcleo: fotogramas NV12 con conversión de color NV12 ↔ RGBA dentro de la GPU (procesador de video de Direct3D 11), BT.709 y BT.601, rango limitado y completo. `rtxenh.h` solo creció.
+- Núcleo: fotogramas NV12 con conversión de color NV12 ↔ RGBA dentro de la GPU (procesador de video de Direct3D 11), BT.709 y BT.601, rango limitado y completo. `gpuenh.h` solo creció.
 - Motor: sondeo de video (`VideoProbe`) y tubería `FfmpegPipePipeline` detrás de `IVideoPipeline`: decodificador ffmpeg → VSR → codificador NVENC, tres etapas con colas acotadas y búferes reutilizados.
 - Consola: órdenes `video` y `probe`.
 
 ```
-rtxenh video <entrada> [-o <salida.mp4>] [--scale 1|1.5|2|3|4 | --size <ancho>x<alto>]
+gpuenh video <entrada> [-o <salida.mp4>] [--scale 1|1.5|2|3|4 | --size <ancho>x<alto>]
              [--quality 1-4] [--codec hevc|h264] [--start <segundos>] [--duration <segundos>] [--overwrite]
-rtxenh probe <entrada>
+gpuenh probe <entrada>
 ```
 
 Cubre: MP4, AVI, MKV y FLV de entrada; salida MP4 con HEVC o H.264; audio copiado o recodificado a AAC cuando el MP4 no admite el códec; video sin audio; video vertical de móvil; fotogramas por segundo variables normalizados a constantes; proceso de un tramo con inicio y duración; rechazo de HDR con mensaje.
@@ -28,7 +28,7 @@ Ejecutadas por el modelo principal tras recompilar:
 
 0 advertencias de compilación.
 
-Salvedad: el borrado previo de `tests\RtxEnhancer.Cli.Tests\bin` falló porque otro proceso tenía la carpeta abierta. El resto se borró y todo se recompiló, pero para ese proyecto la compilación no partió de carpeta vacía.
+Salvedad: el borrado previo de `tests\GpuEnhancer.Cli.Tests\bin` falló porque otro proceso tenía la carpeta abierta. El resto se borró y todo se recompiló, pero para ese proyecto la compilación no partió de carpeta vacía.
 
 ## Videos del usuario
 

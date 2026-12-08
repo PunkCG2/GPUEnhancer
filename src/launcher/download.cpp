@@ -13,7 +13,7 @@ namespace rl {
 
 namespace {
 
-constexpr wchar_t kUserAgent[] = L"RtxEnhancer/1.0.1";
+constexpr wchar_t kUserAgent[] = L"GpuEnhancer/1.1.0";
 constexpr int kMaxRedirects = 5;
 
 bool IsCancelled(const std::atomic<bool>* cancel)

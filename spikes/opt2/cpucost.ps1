@@ -1,5 +1,5 @@
 # CPU seconds used by a console job and its ffmpeg children (polled; a child's last reading is kept).
-# Usage: pwsh -File cpucost.ps1 <rtxenh.exe> <video> <label> -- <job options...>
+# Usage: pwsh -File cpucost.ps1 <gpuenh.exe> <video> <label> -- <job options...>
 param([string]$Exe, [string]$Video, [string]$Label, [Parameter(ValueFromRemainingArguments)] [string[]]$Options)
 $out = Join-Path (Split-Path $Video) 'cpucost_out.mp4'
 $psi = [Diagnostics.ProcessStartInfo]::new($Exe)

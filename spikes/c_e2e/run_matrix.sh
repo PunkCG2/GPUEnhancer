@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Measurement matrix for the c_e2e spike. Output: spikes/out/c_e2e/matrix.log
-E=/e/IA/RTX_Enhancer/spikes/c_e2e/bin/c_e2e.exe
-O=/e/IA/RTX_Enhancer/spikes/out/c_e2e
+E=/e/IA/GPU_Enhancer/spikes/c_e2e/bin/c_e2e.exe
+O=/e/IA/GPU_Enhancer/spikes/out/c_e2e
 cd "$O" || exit 1
 LOG="$O/matrix.log"
 : > "$LOG"

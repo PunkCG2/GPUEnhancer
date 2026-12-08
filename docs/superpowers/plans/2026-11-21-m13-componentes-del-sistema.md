@@ -2,7 +2,7 @@
 
 **Goal:** the package carries neither ffmpeg nor .NET. The app uses the system's ffmpeg or downloads it on first run behind a progress panel; a native launcher uses the system's .NET or downloads it behind its own progress window.
 
-**Architecture:** a verified downloader in the engine (size and SHA-256 checked before anything is extracted), a new ffmpeg search order with a usability check, a blocking download panel in the app, and a small native launcher (`RtxEnhancer.exe`) that finds or fetches .NET and then starts `app\RtxEnhancer.exe`.
+**Architecture:** a verified downloader in the engine (size and SHA-256 checked before anything is extracted), a new ffmpeg search order with a usability check, a blocking download panel in the app, and a small native launcher (`GpuEnhancer.exe`) that finds or fetches .NET and then starts `app\GpuEnhancer.exe`.
 
 **Spec:** `docs/superpowers/specs/2026-11-21-componentes-del-sistema-design.md` (approved 2026-11-21). `DirectML.dll` stays in the package: nothing about DirectML is built.
 
@@ -14,7 +14,7 @@
 - **Subagents download nothing from the internet.** Tests use a local HTTP server on `127.0.0.1` and small files made by the tests. The real downloads are done by the main model at the end.
 - HTTPS only in production code paths; certificate errors are never ignored; no URL comes from a file, an argument or an environment variable.
 - Nothing is extracted or executed before its size and hash match. Extraction never writes outside its destination folder.
-- No user data in any request. User-Agent `RtxEnhancer/<version>`.
+- No user data in any request. User-Agent `GpuEnhancer/<version>`.
 - Tests with `--blame-hang-timeout 5m`; one GPU suite at a time. No git commands by subagents. `tests\media`, `third_party\` and `dist\` untouched.
 - Texts of the app in the three catalogues with the same keys; XAML holds no literal text.
 
@@ -23,12 +23,12 @@
 1. A download that is cut, stalls, is too long, or has the wrong hash leaves nothing usable behind and can be retried.
 2. Cancelling at any moment leaves no partial file and a responsive program.
 3. An archive with entries that escape the destination (`..\`, absolute paths, drive letters) writes nothing outside it.
-4. Folders with spaces and non-ASCII characters; a folder that cannot be written (falls back to `%LOCALAPPDATA%\RtxEnhancer\`).
+4. Folders with spaces and non-ASCII characters; a folder that cannot be written (falls back to `%LOCALAPPDATA%\GpuEnhancer\`).
 5. With everything already in the system, nothing is downloaded and no window or panel appears.
 
 ## Task 1 — Engine: verified downloads and the ffmpeg search (parallel with Task 3)
 
-**Files:** create `src/RtxEnhancer.Engine/Components/VerifiedDownload.cs`, `FfmpegProvider.cs`; modify `Ffmpeg/FfmpegLocator.cs`, `Text/EngineText.{Es,En,PtBr}.cs`; tests in `tests/RtxEnhancer.Engine.Tests`.
+**Files:** create `src/GpuEnhancer.Engine/Components/VerifiedDownload.cs`, `FfmpegProvider.cs`; modify `Ffmpeg/FfmpegLocator.cs`, `Text/EngineText.{Es,En,PtBr}.cs`; tests in `tests/GpuEnhancer.Engine.Tests`.
 
 **Produces:**
 ```csharp
@@ -53,11 +53,11 @@ public sealed record FfmpegLocation(string Directory, string FfmpegPath, string 
 public static class FfmpegProvider
 {
     public static DownloadSpec Spec { get; }                       // the gyan.dev 9.1 archive
-    /// PATH first, then "<appDirectory>\ffmpeg", then "%LOCALAPPDATA%\RtxEnhancer\ffmpeg". A place counts only when
+    /// PATH first, then "<appDirectory>\ffmpeg", then "%LOCALAPPDATA%\GpuEnhancer\ffmpeg". A place counts only when
     /// ffmpeg.exe and ffprobe.exe are both there and "ffmpeg -hide_banner -encoders" lists h264_nvenc, hevc_nvenc
     /// and aac. null when none is usable.
     public static FfmpegLocation? FindUsable(string appDirectory, string? pathValue, string localAppData);
-    /// "<appDirectory>\ffmpeg" when that folder can be created and written, else "%LOCALAPPDATA%\RtxEnhancer\ffmpeg".
+    /// "<appDirectory>\ffmpeg" when that folder can be created and written, else "%LOCALAPPDATA%\GpuEnhancer\ffmpeg".
     public static string InstallDirectory(string appDirectory, string localAppData);
     public static Task<FfmpegLocation> DownloadAsync(string appDirectory, string localAppData,
         IProgress<DownloadProgress>? progress, CancellationToken cancel);
@@ -76,19 +76,19 @@ public static class FfmpegProvider
 **Files:** create `src/launcher/` (`launcher_lib` static library: `dotnet_locator.{h,cpp}`, `download.{h,cpp}`, `hashing.{h,cpp}`, `extract.{h,cpp}`, `paths.{h,cpp}`; `launcher.vcxproj` for the exe: `main.cpp`, `progress_window.{h,cpp}`, `texts.{h,cpp}`, `launcher.rc`, manifest) and `tests/launcher/` (`launcher_tests.cpp`, `launcher_tests.vcxproj`, `run_tests.ps1` with the local server).
 
 **Behaviour:** as in the spec, section ".NET y el lanzador nativo".
-- .NET is "present" in a root when `<root>\dotnet.exe`, `<root>\host\fxr\<10.x.y>\hostfxr.dll`, `<root>\shared\Microsoft.NETCore.App\<10.x.y>\` and `<root>\shared\Microsoft.WindowsDesktop.App\<10.x.y>\` exist with major version 10. Roots, in order: the system (`%ProgramFiles%\dotnet`, and the `DOTNET_ROOT` already in the environment if any), `<launcher folder>\dotnet`, `%LOCALAPPDATA%\RtxEnhancer\dotnet`.
-- System .NET: start `app\RtxEnhancer.exe` leaving the environment alone. Private .NET: set `DOTNET_ROOT` to that root for the child. Arguments are passed on unchanged (the raw tail of `GetCommandLineW`). `lpApplicationName` is the full path; the command line quotes it.
+- .NET is "present" in a root when `<root>\dotnet.exe`, `<root>\host\fxr\<10.x.y>\hostfxr.dll`, `<root>\shared\Microsoft.NETCore.App\<10.x.y>\` and `<root>\shared\Microsoft.WindowsDesktop.App\<10.x.y>\` exist with major version 10. Roots, in order: the system (`%ProgramFiles%\dotnet`, and the `DOTNET_ROOT` already in the environment if any), `<launcher folder>\dotnet`, `%LOCALAPPDATA%\GpuEnhancer\dotnet`.
+- System .NET: start `app\GpuEnhancer.exe` leaving the environment alone. Private .NET: set `DOTNET_ROOT` to that root for the child. Arguments are passed on unchanged (the raw tail of `GetCommandLineW`). `lpApplicationName` is the full path; the command line quotes it.
 - Download: WinHTTP, HTTPS only, default certificate checks, hard cap at the expected size, SHA-512 with BCrypt computed on the downloaded file through a handle kept open without write or delete sharing until extraction ends.
 - Extraction: `%SystemRoot%\System32\tar.exe` by its full path (never searched in PATH), via `CreateProcessW` without a shell, into `<target>.partial`; then check the four presence conditions above and rename to `<target>`. Any failure removes `<target>.partial`.
 - Hardening: `SetDefaultDllDirectories(LOAD_LIBRARY_SEARCH_SYSTEM32)` first thing; static CRT (`/MT`); manifest `asInvoker`, DPI aware; Control Flow Guard, `/DYNAMICBASE`, `/NXCOMPAT`, `/GS`, `/sdl`, warnings level 4 as errors; no `system()`, no shell, no temp files outside the target's parent folder.
 - One download at a time per machine user: a named mutex; a second launcher waits for the first and then starts the app.
-- The only test hooks: environment variable `RTXENH_LAUNCHER_FORCE_PRIVATE=1` (ignore the system's .NET, so the download path can be exercised on a machine that has .NET) and `RTXENH_LAUNCHER_NO_START=1` (do everything but start the app; exit 0). Neither changes a URL, a hash or a destination outside the two allowed roots.
+- The only test hooks: environment variable `GPUENH_LAUNCHER_FORCE_PRIVATE=1` (ignore the system's .NET, so the download path can be exercised on a machine that has .NET) and `GPUENH_LAUNCHER_NO_START=1` (do everything but start the app; exit 0). Neither changes a URL, a hash or a destination outside the two allowed roots.
 - Window: native dialog with what is downloaded, from where, a progress bar, megabytes, Cancel; on failure the reason, Retry and Close. Texts in Spanish, English and Brazilian Portuguese by the Windows UI language.
-- Exit codes: 0 app started (or `NO_START`), 1 failure shown to the user, 2 cancelled, 3 `app\RtxEnhancer.exe` missing.
+- Exit codes: 0 app started (or `NO_START`), 1 failure shown to the user, 2 cancelled, 3 `app\GpuEnhancer.exe` missing.
 
 **Tests — security:** a file with a wrong SHA-512 is rejected and deleted; a body one byte longer than expected is rejected at the cap; `http://` and a redirect from https to http are refused by the pinned-download function; the tar step is given an archive with `..\x`, `C:\x` and a symlink entry and nothing appears outside the destination; a `tar.exe` planted in the launcher's folder and at the front of PATH is not the one run; a `DirectML`-style planted DLL next to the launcher (`winhttp.dll`, `bcrypt.dll` named dummies) is not loaded; the downloaded file cannot be opened for writing by another process while it is hashed and extracted; the command line built for the child round-trips arguments with spaces, quotes, trailing backslashes and non-ASCII text; an app path with spaces is not started through an unquoted prefix (plant `C:\...\Rtx.exe`-style prefix file in the test folder).
 
-**Tests — stability:** server closes mid-body, server stalls (timeout fires, error shown, no hang), 404, 500, no server at all: each ends with exit 1 semantics from the library, no `.partial` left, and a retry against a good server succeeds; cancel before, during and right at the end of the download leaves nothing; a half-written `dotnet` folder (missing `hostfxr.dll`) counts as absent and is replaced; a target folder that cannot be written falls back to LOCALAPPDATA (use an injected root, never the real profile); two launchers at once produce one download; launcher folder with spaces, `ñ`, an emoji and a path over 260 characters; `app\RtxEnhancer.exe` missing gives exit 3 and a message; with .NET present the launcher shows no window, starts the app in under 200 ms and passes the arguments; 50 consecutive runs with .NET present leave no launcher process behind.
+**Tests — stability:** server closes mid-body, server stalls (timeout fires, error shown, no hang), 404, 500, no server at all: each ends with exit 1 semantics from the library, no `.partial` left, and a retry against a good server succeeds; cancel before, during and right at the end of the download leaves nothing; a half-written `dotnet` folder (missing `hostfxr.dll`) counts as absent and is replaced; a target folder that cannot be written falls back to LOCALAPPDATA (use an injected root, never the real profile); two launchers at once produce one download; launcher folder with spaces, `ñ`, an emoji and a path over 260 characters; `app\GpuEnhancer.exe` missing gives exit 3 and a message; with .NET present the launcher shows no window, starts the app in under 200 ms and passes the arguments; 50 consecutive runs with .NET present leave no launcher process behind.
 
 The library takes URLs, sizes, hashes and roots as parameters so the tests can point it at `http://127.0.0.1:<port>`; the production `main.cpp` passes only the compiled-in HTTPS constants.
 
@@ -104,8 +104,8 @@ The library takes URLs, sizes, hashes and roots as parameters so the tests can p
 
 ## Task 4 — Publish script and licences (after Tasks 2 and 3)
 
-- `tools\publicar.ps1`: builds the launcher; publishes the app framework-dependent (`--self-contained false`) into `dist\RtxEnhancer\app\`; copies the launcher to `dist\RtxEnhancer\RtxEnhancer.exe`; removes every ffmpeg step and the `-SinFfmpeg` switch; keeps the model, licence and debug-file steps; `LICENCIAS.txt` at the root with a section "se descargan si hacen falta" for ffmpeg and .NET; checks `app\RtxEnhancer.exe fruc-worker --probe` and that the launcher with `RTXENH_LAUNCHER_NO_START=1` exits 0; ZIP and summary as before.
+- `tools\publicar.ps1`: builds the launcher; publishes the app framework-dependent (`--self-contained false`) into `dist\GpuEnhancer\app\`; copies the launcher to `dist\GpuEnhancer\GpuEnhancer.exe`; removes every ffmpeg step and the `-SinFfmpeg` switch; keeps the model, licence and debug-file steps; `LICENCIAS.txt` at the root with a section "se descargan si hacen falta" for ffmpeg and .NET; checks `app\GpuEnhancer.exe fruc-worker --probe` and that the launcher with `GPUENH_LAUNCHER_NO_START=1` exits 0; ZIP and summary as before.
 
 ## After the tasks (main model)
 
-Review every diff, the launcher line by line for the security list above. Run all suites and the launcher tests. Real downloads, each announced: ffmpeg from the published folder with ffmpeg removed from `PATH`, then an image and a video; .NET with `RTXENH_LAUNCHER_FORCE_PRIVATE=1`, then check the app loaded its runtime from `dotnet\` and a 120 fps video works. Measure the package. Write `docs/m13-cierre.md`.
+Review every diff, the launcher line by line for the security list above. Run all suites and the launcher tests. Real downloads, each announced: ffmpeg from the published folder with ffmpeg removed from `PATH`, then an image and a video; .NET with `GPUENH_LAUNCHER_FORCE_PRIVATE=1`, then check the app loaded its runtime from `dotnet\` and a 120 fps video works. Measure the package. Write `docs/m13-cierre.md`.

@@ -26,7 +26,7 @@
 
 ## Task 1 — Engine
 
-**Files:** create `src/RtxEnhancer.Engine/Upscaling/UpscaleMethod.cs`, `GenerativeUpscaler.cs`, `FrameConvert.cs`, `AreaResampler.cs`, `Upscalers.cs`; modify `RtxEnhancer.Engine.csproj`, `Imaging/ImageJob.cs`, `Imaging/ImageProcessor.cs`, `Video/VideoJob.cs`, `Video/FfmpegPipePipeline.cs`, `Text/EngineText.{Es,En,PtBr}.cs`; tests in `tests/RtxEnhancer.Engine.Tests`.
+**Files:** create `src/GpuEnhancer.Engine/Upscaling/UpscaleMethod.cs`, `GenerativeUpscaler.cs`, `FrameConvert.cs`, `AreaResampler.cs`, `Upscalers.cs`; modify `GpuEnhancer.Engine.csproj`, `Imaging/ImageJob.cs`, `Imaging/ImageProcessor.cs`, `Video/VideoJob.cs`, `Video/FfmpegPipePipeline.cs`, `Text/EngineText.{Es,En,PtBr}.cs`; tests in `tests/GpuEnhancer.Engine.Tests`.
 
 **Produces:**
 ```csharp
@@ -57,18 +57,18 @@ public static class GenerativeUpscaler
 
 ## Task 2 — Console
 
-**Files:** `src/RtxEnhancer.Cli/CliOptions.cs`, `Program.cs`, the usage text; tests in `tests/RtxEnhancer.Cli.Tests`.
+**Files:** `src/GpuEnhancer.Cli/CliOptions.cs`, `Program.cs`, the usage text; tests in `tests/GpuEnhancer.Cli.Tests`.
 
 - `--method vsr|generative` for `image` and `video`; default `vsr`; invalid value is a usage error.
 - With `generative`, the core is created without VSR (`enableVsr: false`) and `--quality` is ignored.
-- `rtxenh info` prints one more line: whether the generative method is available and, if not, why.
+- `gpuenh info` prints one more line: whether the generative method is available and, if not, why.
 - The console copies the model folder and the ONNX Runtime libraries to its output (it is also the app's FRUC worker: the app must leave them out of `worker\`).
 
 **Tests:** end to end with the real GPU: `image --method generative --scale 2` and `video --method generative --scale 2 --start 0 --duration 1` give outputs of the right size; unknown method fails with the usage message; `info` shows the line.
 
 ## Task 3 — App
 
-**Files:** `Services/ServiceTypes.cs` (`JobRequest` gets `MethodChoice Method`), `Services/EnhancerService.cs`, `IEnhancerService` (startup info: generative available + reason), `ViewModels/QueueItemViewModel*.cs`, `QueueViewModel.cs`, `Controls/SettingsPanel.xaml`, `Controls/Glyphs.cs`, `Strings.*.cs`, `RtxEnhancer.App.csproj` (copy `models\`, skip `DirectML.Debug.dll`, keep ONNX files out of `worker\`), fakes and tests.
+**Files:** `Services/ServiceTypes.cs` (`JobRequest` gets `MethodChoice Method`), `Services/EnhancerService.cs`, `IEnhancerService` (startup info: generative available + reason), `ViewModels/QueueItemViewModel*.cs`, `QueueViewModel.cs`, `Controls/SettingsPanel.xaml`, `Controls/Glyphs.cs`, `Strings.*.cs`, `GpuEnhancer.App.csproj` (copy `models\`, skip `DirectML.Debug.dll`, keep ONNX files out of `worker\`), fakes and tests.
 
 - Settings panel, above "Escala": title "Método" and two choice buttons, `RTX VSR` and `Generativo` (same `ChoiceItem` style as the scale buttons). Unavailable → disabled with its reason as tooltip.
 - A warning icon (`0xE7BA`) beside the selector, visible only when `Generativo` is selected; tooltip from `Settings_MethodGenerativeTip`.

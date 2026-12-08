@@ -8,15 +8,15 @@
 
 **Tech Stack:** C++17 (núcleo), C# / .NET 10 (motor), xUnit.
 
-**Spec:** `docs/superpowers/specs/2026-11-20-rtx-enhancer-design.md` secciones 10 y 11; mediciones de abajo.
+**Spec:** `docs/superpowers/specs/2026-11-20-gpu-enhancer-design.md` secciones 10 y 11; mediciones de abajo.
 
 ## Mediciones que motivan el plan (2026-11-20, RTX 5070 Ti)
 
 | Medida | Valor |
 |---|---|
-| `rtxenh_session_create` (Direct3D 11 + NGX/VSR) | 2686 ms |
-| `rtxenh_fruc_create` | 119 ms |
-| `rtxenh fruc-worker --probe`, total | 2,9 a 3,5 s |
+| `gpuenh_session_create` (Direct3D 11 + NGX/VSR) | 2686 ms |
+| `gpuenh_fruc_create` | 119 ms |
+| `gpuenh fruc-worker --probe`, total | 2,9 a 3,5 s |
 | Arranque de .NET + ffprobe, sin GPU | 0,14 s |
 
 Hoy un trabajo a 60 fps lanza un proceso de comprobación (≈3 s) y un carril (≈3 s); a 120 fps, comprobación más tres carriles en serie (≈12 s). Casi todo ese tiempo es NGX/VSR, que el auxiliar no usa.
@@ -34,7 +34,7 @@ En 4K a 60 fps, descontado el arranque, cada fotograma de origen cuesta unos 38 
 ## Global Constraints
 
 - Las de hitos anteriores siguen vigentes (x64, `/MT`, `/W4`, 0 advertencias en producto, español al usuario, inglés en código, `InvariantCulture`, pruebas con `--blame-hang-timeout 5m`, sin ejecuciones colgadas, no escribir en `tests/media`).
-- `include/rtxenh.h` solo crece; `RTXENH_ABI_VERSION` sigue en 1.
+- `include/gpuenh.h` solo crece; `GPUENH_ABI_VERSION` sigue en 1.
 - Las firmas públicas existentes del motor no cambian; solo se añade.
 - Una sola instancia de FRUC por proceso (hecho medido en M3). El carril interno usa esa única instancia.
 - El resultado de video no cambia: mismos fotogramas, misma tasa, misma duración que antes de este hito.
@@ -54,36 +54,36 @@ En 4K a 60 fps, descontado el arranque, cada fotograma de origen cuesta unos 38 
 ### Task 1: Núcleo — sesión sin VSR
 
 **Files:**
-- Modify: `include/rtxenh.h` (solo añadir), `src/core/session.h`, `src/core/session.cpp`, `src/core/vsr.cpp` (solo si hace falta), `tests/core/core_tests.cpp` (añadir)
+- Modify: `include/gpuenh.h` (solo añadir), `src/core/session.h`, `src/core/session.cpp`, `src/core/vsr.cpp` (solo si hace falta), `tests/core/core_tests.cpp` (añadir)
 
-**Interfaces — Produces**, añadido a `include/rtxenh.h` antes del cierre de `extern "C"`:
+**Interfaces — Produces**, añadido a `include/gpuenh.h` antes del cierre de `extern "C"`:
 
 ```c
-#define RTXENH_SESSION_NO_VSR 0x1u   /* do not initialise NGX / VSR; the session can only do FRUC */
+#define GPUENH_SESSION_NO_VSR 0x1u   /* do not initialise NGX / VSR; the session can only do FRUC */
 
-/* Like rtxenh_session_create, with flags. flags == 0 behaves exactly like rtxenh_session_create. */
-RTXENH_API rtxenh_status rtxenh_session_create_ex(const wchar_t* nvidia_dll_dir, uint32_t flags,
-                                                  rtxenh_session** out_session);
+/* Like gpuenh_session_create, with flags. flags == 0 behaves exactly like gpuenh_session_create. */
+GPUENH_API gpuenh_status gpuenh_session_create_ex(const wchar_t* nvidia_dll_dir, uint32_t flags,
+                                                  gpuenh_session** out_session);
 ```
 
 Semántica:
-- Con `RTXENH_SESSION_NO_VSR`: no se llama a ninguna función de NGX ni se exige que exista `nvngx_vsr.dll`. `rtxenh_query_capabilities` informa `vsr_available = 0` y `vsr_min_driver_* = 0`; el resto igual. `rtxenh_vsr_create` devuelve `RTXENH_ERR_VSR_UNAVAILABLE` con un mensaje que dice que la sesión se creó sin VSR. FRUC funciona igual que en una sesión normal.
-- Bits de `flags` desconocidos → `RTXENH_ERR_INVALID_ARG`.
-- `rtxenh_session_create(dir, out)` pasa a ser `rtxenh_session_create_ex(dir, 0, out)`; su comportamiento no cambia.
+- Con `GPUENH_SESSION_NO_VSR`: no se llama a ninguna función de NGX ni se exige que exista `nvngx_vsr.dll`. `gpuenh_query_capabilities` informa `vsr_available = 0` y `vsr_min_driver_* = 0`; el resto igual. `gpuenh_vsr_create` devuelve `GPUENH_ERR_VSR_UNAVAILABLE` con un mensaje que dice que la sesión se creó sin VSR. FRUC funciona igual que en una sesión normal.
+- Bits de `flags` desconocidos → `GPUENH_ERR_INVALID_ARG`.
+- `gpuenh_session_create(dir, out)` pasa a ser `gpuenh_session_create_ex(dir, 0, out)`; su comportamiento no cambia.
 
 - [ ] **Step 1: Añadir las declaraciones al encabezado.**
 - [ ] **Step 2: Pruebas que fallan** (añadir a `core_tests.cpp`; las 41 existentes no se tocan):
 
 ```cpp
-// session_ex_zero_flags: create_ex(nullptr, 0, &s) == RTXENH_OK and caps.vsr_available == 1
-// session_ex_bad_flags: create_ex(nullptr, 0x80, &s) == RTXENH_ERR_INVALID_ARG; create_ex(nullptr, 1, nullptr) == RTXENH_ERR_INVALID_ARG
-// session_no_vsr_caps: create_ex(nullptr, RTXENH_SESSION_NO_VSR, &s) == RTXENH_OK; caps.vsr_available == 0;
+// session_ex_zero_flags: create_ex(nullptr, 0, &s) == GPUENH_OK and caps.vsr_available == 1
+// session_ex_bad_flags: create_ex(nullptr, 0x80, &s) == GPUENH_ERR_INVALID_ARG; create_ex(nullptr, 1, nullptr) == GPUENH_ERR_INVALID_ARG
+// session_no_vsr_caps: create_ex(nullptr, GPUENH_SESSION_NO_VSR, &s) == GPUENH_OK; caps.vsr_available == 0;
 //     caps.fruc_available == 1; gpu_name not empty; driver_major >= 550
-// session_no_vsr_rejects_vsr: vsr_create on that session == RTXENH_ERR_VSR_UNAVAILABLE, message not empty
+// session_no_vsr_rejects_vsr: vsr_create on that session == GPUENH_ERR_VSR_UNAVAILABLE, message not empty
 // session_no_vsr_fruc_works: the fruc_midpoint check (interpolated frame closer to its own truth than to
 //     either neighbour, repeated == 0) passes on a NO_VSR session
 // session_no_vsr_without_vsr_dll: a folder holding NvOFFRUC.dll and cudart64_110.dll but NOT nvngx_vsr.dll:
-//     create_ex(folder, RTXENH_SESSION_NO_VSR, &s) == RTXENH_OK and fruc works; create_ex(folder, 0, &s) == RTXENH_ERR_MISSING_DLL
+//     create_ex(folder, GPUENH_SESSION_NO_VSR, &s) == GPUENH_OK and fruc works; create_ex(folder, 0, &s) == GPUENH_ERR_MISSING_DLL
 // session_no_vsr_is_fast: print "info: create_ex NO_VSR <ms> ms, create <ms> ms" (three samples each, median);
 //     CHECK that the NO_VSR median is under 1000 ms and under half of the normal median
 ```
@@ -98,17 +98,17 @@ Semántica:
 ### Task 2: Motor — carril interno, carriles en paralelo, sin comprobación por trabajo
 
 **Files:**
-- Modify: `src/RtxEnhancer.Engine/Core/NativeMethods.cs`, `NativeCore.cs` (añadir)
-- Create: `src/RtxEnhancer.Engine/Interpolation/InProcessFrameInterpolator.cs`
-- Modify: `src/RtxEnhancer.Engine/Interpolation/FrucLaneInterpolator.cs`, `src/RtxEnhancer.Engine/Video/FfmpegPipePipeline.cs`
-- Create: `tests/RtxEnhancer.Engine.Tests/InProcessFrameInterpolatorTests.cs`
-- Modify: `tests/RtxEnhancer.Engine.Tests/InterpolationPipelineTests.cs`, `FrucLaneInterpolatorTests.cs` (añadir; adaptar solo lo que se indica)
+- Modify: `src/GpuEnhancer.Engine/Core/NativeMethods.cs`, `NativeCore.cs` (añadir)
+- Create: `src/GpuEnhancer.Engine/Interpolation/InProcessFrameInterpolator.cs`
+- Modify: `src/GpuEnhancer.Engine/Interpolation/FrucLaneInterpolator.cs`, `src/GpuEnhancer.Engine/Video/FfmpegPipePipeline.cs`
+- Create: `tests/GpuEnhancer.Engine.Tests/InProcessFrameInterpolatorTests.cs`
+- Modify: `tests/GpuEnhancer.Engine.Tests/InterpolationPipelineTests.cs`, `FrucLaneInterpolatorTests.cs` (añadir; adaptar solo lo que se indica)
 
 **Interfaces — Produces:**
 
 ```csharp
 // NativeCore: new overload. The existing constructor keeps its behaviour (VSR enabled).
-public NativeCore(string? nvidiaDllDir, bool enableVsr);      // false -> rtxenh_session_create_ex(dir, NO_VSR)
+public NativeCore(string? nvidiaDllDir, bool enableVsr);      // false -> gpuenh_session_create_ex(dir, NO_VSR)
 
 // Single-instance FRUC inside the calling process. At most one phase per Push.
 public sealed class InProcessFrameInterpolator : IFrameInterpolator
@@ -166,8 +166,8 @@ Reglas:
 //                          all processes exited
 ```
 
-- [ ] **Step 2: Comprobar que fallan.** `dotnet test tests\RtxEnhancer.Engine.Tests -c Release -v minimal --blame-hang-timeout 5m`
-- [ ] **Step 3: Implementar.** `tests\RtxEnhancer.FakeWorker` se puede ampliar con las opciones nuevas.
+- [ ] **Step 2: Comprobar que fallan.** `dotnet test tests\GpuEnhancer.Engine.Tests -c Release -v minimal --blame-hang-timeout 5m`
+- [ ] **Step 3: Implementar.** `tests\GpuEnhancer.FakeWorker` se puede ampliar con las opciones nuevas.
 - [ ] **Step 4: Comprobar que pasan**, tres veces seguidas, 0 advertencias. Las 207 anteriores intactas salvo las adaptadas, listadas en el informe.
 - [ ] **Step 5: Informe.**
 

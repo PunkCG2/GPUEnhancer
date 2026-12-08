@@ -16,7 +16,7 @@
 
 namespace {
 
-constexpr wchar_t kClassName[] = L"RtxEnhancerLauncherWindow";
+constexpr wchar_t kClassName[] = L"GpuEnhancerLauncherWindow";
 constexpr UINT kMsgProgress = WM_APP + 1;
 constexpr UINT kMsgDone = WM_APP + 2;
 constexpr int kIdCancel = 1001;
@@ -293,5 +293,5 @@ void ReportError(const Texts& texts, const std::wstring& text)
             return;
         }
     }
-    MessageBoxW(nullptr, text.c_str(), L"RtxEnhancer", MB_OK | MB_ICONERROR);
+    MessageBoxW(nullptr, text.c_str(), L"GPU Enhancer", MB_OK | MB_ICONERROR);
 }

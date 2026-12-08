@@ -1,0 +1,40 @@
+<Window x:Class="GpuEnhancer.App.AboutWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:loc="clr-namespace:GpuEnhancer.App.Localization"
+        Width="520" SizeToContent="Height"
+        ResizeMode="NoResize" WindowStartupLocation="CenterOwner" ShowInTaskbar="False"
+        Title="{Binding Path=[About_Title], Mode=OneWay, Source={x:Static loc:Loc.Source}}">
+    <StackPanel Margin="24">
+        <TextBlock Text="{Binding Path=[Header_AppName], Mode=OneWay, Source={x:Static loc:Loc.Source}}"
+                   FontSize="20" FontWeight="SemiBold"/>
+        <TextBlock x:Name="VersionText" Margin="0,4,0,0"/>
+        <TextBlock Margin="0,12,0,0" TextWrapping="Wrap"
+                   Text="{Binding Path=[About_Copyright], Mode=OneWay, Source={x:Static loc:Loc.Source}}"/>
+        <TextBlock Style="{StaticResource Secondary}" Margin="0,4,0,0" TextWrapping="Wrap"
+                   Text="{Binding Path=[About_License], Mode=OneWay, Source={x:Static loc:Loc.Source}}"/>
+
+        <TextBlock Margin="0,16,0,4" FontWeight="SemiBold"
+                   Text="{Binding Path=[About_NvidiaTitle], Mode=OneWay, Source={x:Static loc:Loc.Source}}"/>
+        <TextBlock TextWrapping="Wrap"
+                   Text="{Binding Path=[About_Nvidia], Mode=OneWay, Source={x:Static loc:Loc.Source}}"/>
+
+        <TextBlock Margin="0,16,0,4" FontWeight="SemiBold"
+                   Text="{Binding Path=[About_ThirdPartyTitle], Mode=OneWay, Source={x:Static loc:Loc.Source}}"/>
+        <TextBlock TextWrapping="Wrap"
+                   Text="{Binding Path=[About_ThirdParty], Mode=OneWay, Source={x:Static loc:Loc.Source}}"/>
+
+        <!-- The buttons open the licence files next to the application; each one is enabled only if its file exists. -->
+        <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Margin="0,20,0,0">
+            <Button x:Name="OpenLicensesButton" Padding="12,4" Margin="0,0,8,0" Click="OpenLicenses_Click"
+                    Content="{Binding Path=[About_OpenLicenses], Mode=OneWay, Source={x:Static loc:Loc.Source}}"/>
+            <Button x:Name="OpenNvidiaButton" Padding="12,4" Margin="0,0,8,0" Click="OpenNvidia_Click"
+                    Content="{Binding Path=[About_OpenNvidiaTerms], Mode=OneWay, Source={x:Static loc:Loc.Source}}"/>
+            <Button Padding="12,4" IsCancel="True" IsDefault="True" Click="Close_Click"
+                    Content="{Binding Path=[About_Close], Mode=OneWay, Source={x:Static loc:Loc.Source}}"/>
+        </StackPanel>
+
+        <TextBlock x:Name="FilesMissingText" Style="{StaticResource Secondary}" Margin="0,12,0,0" Visibility="Collapsed" TextWrapping="Wrap"
+                   Text="{Binding Path=[About_FilesMissing], Mode=OneWay, Source={x:Static loc:Loc.Source}}"/>
+    </StackPanel>
+</Window>

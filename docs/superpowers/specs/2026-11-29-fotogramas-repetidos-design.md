@@ -79,7 +79,7 @@ Los carriles por par crecen con el hueco: `g × (fases por intervalo + 1) − 1`
 ### Resultado y consola
 
 - `VideoResult` cuenta las copias sustituidas, aparte de `RepeatedFrames` (los fotogramas que FRUC repitió por baja confianza). El aviso de fluidez (más del 10 % repetidos) no cuenta las copias.
-- La consola añade la cuenta a su línea de fotogramas interpolados. Texto en las tres tablas de `RtxEnhancer.Engine\Text` o en la tabla de la consola, según dónde está hoy esa línea.
+- La consola añade la cuenta a su línea de fotogramas interpolados. Texto en las tres tablas de `GpuEnhancer.Engine\Text` o en la tabla de la consola, según dónde está hoy esa línea.
 
 ## Comprobaciones
 

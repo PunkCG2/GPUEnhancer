@@ -103,7 +103,7 @@ copy /Y "$(ProjectDir)..\..\third_party\optical_flow_sdk\NvOFFRUC\NvOFFRUCSample
     <ClCompile Include="core_tests.cpp" />
   </ItemGroup>
   <ItemGroup>
-    <ProjectReference Include="..\..\src\core\rtxenh.vcxproj">
+    <ProjectReference Include="..\..\src\core\gpuenh.vcxproj">
       <Project>{7a1e4c0d-3b52-4f8e-9d6a-1c2b3e4f5a61}</Project>
     </ProjectReference>
   </ItemGroup>

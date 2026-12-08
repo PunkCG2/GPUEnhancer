@@ -9,7 +9,7 @@ Origen: bloque 1 del análisis general de optimización. Sin plan aparte: cambio
 |---|---|---|
 | S2 | `FfmpegLocator` ignora las entradas de `PATH` que no son rutas absolutas (`.` o carpetas relativas). | Un `ffmpeg.exe` puesto junto a un archivo de medios ya no puede ejecutarse por estar en la carpeta actual. |
 | P5 | `FfmpegLocator` guarda la ruta encontrada en `PATH`. La copia propia en `ffmpeg\` se comprueba siempre primero. | Un trabajo ya no recorre `PATH` varias veces. |
-| S3 | Vistas previas en `%TEMP%\RtxEnhancer\preview\<id de proceso>`. Al arrancar se borran las carpetas de procesos que ya no existen. | Dos apps abiertas a la vez ya no se borran las vistas previas entre sí. |
+| S3 | Vistas previas en `%TEMP%\GpuEnhancer\preview\<id de proceso>`. Al arrancar se borran las carpetas de procesos que ya no existen. | Dos apps abiertas a la vez ya no se borran las vistas previas entre sí. |
 | S4 | Núcleo nativo con Control Flow Guard. La biblioteca nativa se carga solo desde la carpeta del ensamblado. | Endurecimiento. |
 | P1 | Al arrancar, el núcleo y la comprobación de FRUC se crean a la vez, no uno tras otro. | Estimado: unos 0,4 s menos hasta "lista". No medido. |
 | C1 | La carpeta `worker\` ya no lleva `nvngx_vsr.dll`. | Carpeta de la app: de 41 MB a 23 MB. |

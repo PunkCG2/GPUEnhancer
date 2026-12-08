@@ -28,7 +28,7 @@
 - Edit accepts videos only. Its open dialog filter lists only the video extensions of `Queue_MediaFileFilter`: `*.mp4;*.mkv;*.mov;*.avi;*.webm;*.m4v;*.wmv;*.flv`.
 - The texts of the app and of the engine go in their three catalogues, with the same keys. XAML holds no literal text. Code comments are in English.
 - Subagents run no git commands, download nothing, and never write under `tests\media`, `third_party\` or `dist\`.
-- Tests run with `--blame-hang-timeout 5m`, one GPU suite at a time. Build: `dotnet build RtxEnhancer.sln -c Release`.
+- Tests run with `--blame-hang-timeout 5m`, one GPU suite at a time. Build: `dotnet build GpuEnhancer.sln -c Release`.
 
 ## Review focus
 
@@ -42,7 +42,7 @@
 
 ## Task 1 — Engine: edit types and the variable-speed schedule
 
-**Files:** create `src/RtxEnhancer.Engine/Video/EditTypes.cs` and `src/RtxEnhancer.Engine/Interpolation/SpeedSchedule.cs`. Create `src/RtxEnhancer.Engine/Interpolation/IFrameSchedule.cs`. Modify `FrameSchedule.cs` so that it implements the interface (no behaviour change). Test: `tests/RtxEnhancer.Engine.Tests/SpeedScheduleTests.cs`.
+**Files:** create `src/GpuEnhancer.Engine/Video/EditTypes.cs` and `src/GpuEnhancer.Engine/Interpolation/SpeedSchedule.cs`. Create `src/GpuEnhancer.Engine/Interpolation/IFrameSchedule.cs`. Modify `FrameSchedule.cs` so that it implements the interface (no behaviour change). Test: `tests/GpuEnhancer.Engine.Tests/SpeedScheduleTests.cs`.
 
 **Produces:**
 ```csharp
@@ -77,7 +77,7 @@ Out rate = `srcNum/srcDen`. For source frame k inside a range of factor f, `ForS
   - `Sections_are_relative_to_segment_start`: segmentStart 10 s, section 11 s–12 s → `Ranges[0].StartFrame == 30`.
   - `Overlap_more_than_three_and_bad_factor_throw`.
   - `Snapping_29_97`: 30000/1001, section 1 s–2 s → frames 30..60.
-- [ ] Run `dotnet test tests/RtxEnhancer.Engine.Tests --filter SpeedSchedule`: the new tests fail.
+- [ ] Run `dotnet test tests/GpuEnhancer.Engine.Tests --filter SpeedSchedule`: the new tests fail.
 - [ ] Implement. `EngineText` keys `Err_SlowTooMany`, `Err_SlowFactor`, `Err_SlowOverlap` and `Err_SlowEmpty`, in all three languages.
 - [ ] The tests pass, and so does `FrameScheduleTests`.
 
@@ -85,7 +85,7 @@ Out rate = `srcNum/srcDen`. For source frame k inside a range of factor f, `ForS
 
 **Consumes:** Task 1 types.
 
-**Files:** modify `Video/VideoJob.cs` and `Video/FfmpegArguments.cs`. Create `Video/EditAudioGraph.cs`. Test: `tests/RtxEnhancer.Engine.Tests/EditArgumentsTests.cs`.
+**Files:** modify `Video/VideoJob.cs` and `Video/FfmpegArguments.cs`. Create `Video/EditAudioGraph.cs`. Test: `tests/GpuEnhancer.Engine.Tests/EditArgumentsTests.cs`.
 
 **Produces:**
 - New `VideoJob` members, added at the end: `CropRect? Crop = null`, `IReadOnlyList<SlowSection>? Slow = null`, `int Volume = 100`, `SlowAudio SlowAudio = SlowAudio.Silence`.
@@ -133,7 +133,7 @@ Out rate = `srcNum/srcDen`. For source frame k inside a range of factor f, `ForS
 
 **Consumes:** Task 3.
 
-**Files:** modify `src/RtxEnhancer.Cli/CliOptions.cs` (and the help text and the place where it builds `VideoJob`). Test: `tests/RtxEnhancer.Cli.Tests/CliOptionsTests.cs`.
+**Files:** modify `src/GpuEnhancer.Cli/CliOptions.cs` (and the help text and the place where it builds `VideoJob`). Test: `tests/GpuEnhancer.Cli.Tests/CliOptionsTests.cs`.
 
 - Flags:
   - `--crop x,y,w,h`
@@ -147,7 +147,7 @@ Out rate = `srcNum/srcDen`. For source frame k inside a range of factor f, `ForS
 
 **Why:** the user heard and watched the checkpoint clips. FRUC deforms text, and ffmpeg's `minterpolate` (mci) handles it better. `atempo` sounds bad. The tape-style mode (`Pitch`) and `rubberband` were the ones the user picked. Spec section "Cambios tras escuchar y ver los clips de prueba".
 
-**Files:** `Video/EditTypes.cs`, `Interpolation/SpeedSchedule.cs`, `Video/EditAudioGraph.cs`, `Video/FfmpegArguments.cs`, `Video/FfmpegPipePipeline.cs`, `src/RtxEnhancer.Cli/CliOptions.cs` (+ help in `Program.cs`). Tests: `SpeedScheduleTests.cs`, `EditArgumentsTests.cs`, `EditPipelineTests.cs`, `CliOptionsTests.cs`.
+**Files:** `Video/EditTypes.cs`, `Interpolation/SpeedSchedule.cs`, `Video/EditAudioGraph.cs`, `Video/FfmpegArguments.cs`, `Video/FfmpegPipePipeline.cs`, `src/GpuEnhancer.Cli/CliOptions.cs` (+ help in `Program.cs`). Tests: `SpeedScheduleTests.cs`, `EditArgumentsTests.cs`, `EditPipelineTests.cs`, `CliOptionsTests.cs`.
 
 **Produces:**
 ```csharp
@@ -182,7 +182,7 @@ public IFrameSchedule ForDecodedFrames();
 
 ## Task 5 — App: shared video export control (**parallel** with 6 and 7)
 
-**Files:** create `src/RtxEnhancer.App/Controls/VideoExportControls.xaml(.cs)` and `src/RtxEnhancer.App/ViewModels/CodecRules.cs`. Modify `SettingsPanel.xaml` (its video codec, quality and audio block is replaced by `<controls:VideoExportControls/>`, which inherits the row's DataContext) and `QueueItemViewModel.Rules.cs` (`RefreshCodecOptions` calls `CodecRules`).
+**Files:** create `src/GpuEnhancer.App/Controls/VideoExportControls.xaml(.cs)` and `src/GpuEnhancer.App/ViewModels/CodecRules.cs`. Modify `SettingsPanel.xaml` (its video codec, quality and audio block is replaced by `<controls:VideoExportControls/>`, which inherits the row's DataContext) and `QueueItemViewModel.Rules.cs` (`RefreshCodecOptions` calls `CodecRules`).
 
 - `VideoExportControls` binds to these property names: `CodecOptions`, `SelectedCodec`, `CodecTip`, `EncodeQuality`, `AudioOptions`, `SelectedAudio`, `IsAudioVisible`, `AudioBitrateOptions`, `SelectedAudioBitrate`, `IsAudioBitrateVisible`, `IsEditable`. It keeps the element names `VideoQualitySlider`, `AudioCombo` and the rest that tests look up.
 - `public static string? CodecRules.H264Block(int width, int height, bool hdr, ILocalizer L)`: the reason why H.264 is off, or null.
@@ -190,7 +190,7 @@ public IFrameSchedule ForDecodedFrames();
 
 ## Task 6 — App.Logic: edit timeline and crop frame (**parallel** with 5 and 7)
 
-**Files:** create `src/RtxEnhancer.App.Logic/EditTimeline.cs` and `src/RtxEnhancer.App.Logic/CropFrame.cs`. Tests: `tests/RtxEnhancer.App.Logic.Tests/EditTimelineTests.cs` and `CropFrameTests.cs`.
+**Files:** create `src/GpuEnhancer.App.Logic/EditTimeline.cs` and `src/GpuEnhancer.App.Logic/CropFrame.cs`. Tests: `tests/GpuEnhancer.App.Logic.Tests/EditTimelineTests.cs` and `CropFrameTests.cs`.
 
 **Produces:**
 ```csharp
@@ -231,9 +231,9 @@ public static class CropFrame
 ## Task 7 — App service: edit request and GPU gate (**parallel** with 5 and 6)
 
 **Files:**
-- Modify `Services/ServiceTypes.cs`, `IEnhancerService.cs`, `EnhancerService.cs`, `tests/RtxEnhancer.App.Tests/FakeEnhancerService.cs` and `ViewModels/QueueViewModel.cs` (`RunAsync` only).
-- Create `src/RtxEnhancer.App.Logic/GpuWorkGate.cs`.
-- Tests: `tests/RtxEnhancer.App.Logic.Tests/GpuWorkGateTests.cs`, plus a case in `EnhancerServiceTests.cs` and one in `QueueViewModelTests.cs`.
+- Modify `Services/ServiceTypes.cs`, `IEnhancerService.cs`, `EnhancerService.cs`, `tests/GpuEnhancer.App.Tests/FakeEnhancerService.cs` and `ViewModels/QueueViewModel.cs` (`RunAsync` only).
+- Create `src/GpuEnhancer.App.Logic/GpuWorkGate.cs`.
+- Tests: `tests/GpuEnhancer.App.Logic.Tests/GpuWorkGateTests.cs`, plus a case in `EnhancerServiceTests.cs` and one in `QueueViewModelTests.cs`.
 
 **Produces:**
 ```csharp
@@ -267,7 +267,7 @@ public sealed class GpuWorkGate                 // shared by the queue and the e
 
 **Consumes:** Task 6 types.
 
-**Files:** create `src/RtxEnhancer.App/Controls/EditTimelineBar.xaml(.cs)` and `CropOverlay.xaml(.cs)`. Test: `tests/RtxEnhancer.App.Tests/EditControlsTests.cs`.
+**Files:** create `src/GpuEnhancer.App/Controls/EditTimelineBar.xaml(.cs)` and `CropOverlay.xaml(.cs)`. Test: `tests/GpuEnhancer.App.Tests/EditControlsTests.cs`.
 
 - `EditTimelineBar` dependency properties:
   - `RangeStart`, `RangeEnd`, `Cursor` (two-way) and `MarkIn`/`MarkOut` (two-way, nullable), all in seconds.
@@ -285,7 +285,7 @@ public sealed class GpuWorkGate                 // shared by the queue and the e
 
 **Consumes:** Tasks 5–7.
 
-**Files:** create `src/RtxEnhancer.App/ViewModels/EditorViewModel.cs`. Test: `tests/RtxEnhancer.App.Tests/EditorViewModelTests.cs`, with `FakeEnhancerService`.
+**Files:** create `src/GpuEnhancer.App/ViewModels/EditorViewModel.cs`. Test: `tests/GpuEnhancer.App.Tests/EditorViewModelTests.cs`, with `FakeEnhancerService`.
 
 - Constructor: `EditorViewModel(IEnhancerService service, GpuWorkGate gate, Func<string, TimeSpan, Task<string>> frameAt, Func<string, bool> confirm)`. `frameAt` is `EnhancerService.ExtractFrameAsync` (it returns the path of a PNG), as `MainWindow` already receives it. `confirm` shows a yes/no message box in the app and is a fake in the tests.
 - Members:

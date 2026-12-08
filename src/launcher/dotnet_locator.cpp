@@ -44,6 +44,8 @@ std::optional<FoundDotnet> LocateDotnet(const DotnetRoots& roots, bool forcePriv
     }
     if (DotnetPresent(roots.beside)) return FoundDotnet{roots.beside, true};
     if (DotnetPresent(roots.privateRoot)) return FoundDotnet{roots.privateRoot, true};
+    // An empty legacyRoot is not a path: skip it, or a relative "dotnet.exe" in the working folder would match.
+    if (!roots.legacyRoot.empty() && DotnetPresent(roots.legacyRoot)) return FoundDotnet{roots.legacyRoot, true};
     return std::nullopt;
 }
 
@@ -65,7 +67,8 @@ std::optional<DotnetRoots> DefaultRoots(const std::wstring& launcherDir)
         roots.system.push_back(JoinPath(*programFiles, L"dotnet"));
     }
     roots.beside = JoinPath(launcherDir, L"dotnet");
-    roots.privateRoot = JoinPath(JoinPath(*localAppData, L"RtxEnhancer"), L"dotnet");
+    roots.privateRoot = JoinPath(JoinPath(*localAppData, L"GpuEnhancer"), L"dotnet");
+    roots.legacyRoot = JoinPath(JoinPath(*localAppData, L"RtxEnhancer"), L"dotnet");
     return roots;
 }
 

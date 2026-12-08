@@ -9,9 +9,9 @@
 #include <string>
 
 struct LaunchPlan {
-    std::wstring appPath;  // full path of app\RtxEnhancer.exe
+    std::wstring appPath;  // full path of app\GpuEnhancer.exe
     std::wstring tail;     // raw argument tail for the app
-    bool noStart = false;  // test hook RTXENH_LAUNCHER_NO_START
+    bool noStart = false;  // test hook GPUENH_LAUNCHER_NO_START
     rl::EnsureRequest request;
 };
 

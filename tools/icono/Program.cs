@@ -1,4 +1,4 @@
-// Draws the RTX Enhancer icon and writes assets\RtxEnhancer.ico (16 to 256 px, PNG frames) and assets\RtxEnhancer.png (256 px).
+// Draws the GPU Enhancer icon and writes assets\GpuEnhancer.ico (16 to 256 px, PNG frames) and assets\GpuEnhancer.png (256 px).
 // Usage: dotnet run --project tools\icono -- assets [folder for one PNG per size]
 //
 // The design, on a 64-unit square: a dark rounded tile, a green GPU die with pins on its four sides, and a dark play
@@ -27,17 +27,17 @@ internal static class Program
             return 2;
         }
         string folder = Path.GetFullPath(args[0]);
-        string preview = Path.GetFullPath(args.Length == 2 ? args[1] : Path.Combine(Path.GetTempPath(), "rtxenh_icono"));
+        string preview = Path.GetFullPath(args.Length == 2 ? args[1] : Path.Combine(Path.GetTempPath(), "gpuenh_icono"));
         Directory.CreateDirectory(folder);
 
         var frames = Sizes.Select(size => (size, png: Png(Render(size)))).ToList();
-        File.WriteAllBytes(Path.Combine(folder, "RtxEnhancer.png"), frames.Single(f => f.size == 256).png);
-        WriteIco(Path.Combine(folder, "RtxEnhancer.ico"), frames);
+        File.WriteAllBytes(Path.Combine(folder, "GpuEnhancer.png"), frames.Single(f => f.size == 256).png);
+        WriteIco(Path.Combine(folder, "GpuEnhancer.ico"), frames);
         foreach (var (size, png) in frames)
         {
             File.WriteAllBytes(Path.Combine(preview, $"icon_{size}.png").EnsureFolder(), png);
         }
-        Console.WriteLine($"Escrito: {Path.Combine(folder, "RtxEnhancer.ico")} ({frames.Count} tamaños)");
+        Console.WriteLine($"Escrito: {Path.Combine(folder, "GpuEnhancer.ico")} ({frames.Count} tamaños)");
         return 0;
     }
 

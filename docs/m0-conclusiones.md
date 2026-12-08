@@ -94,7 +94,7 @@ Lectura:
 
 Confirma lo que el usuario ya declaró: **el paso al camino C es crucial** para trabajar en 4K.
 
-## 5. Formato de píxel que debe fijar `rtxenh.h`
+## 5. Formato de píxel que debe fijar `gpuenh.h`
 
 **RGBA de 8 bits (`DXGI_FORMAT_R8G8B8A8_UNORM`, `-pix_fmt rgba` en ffmpeg), no BGRA.**
 

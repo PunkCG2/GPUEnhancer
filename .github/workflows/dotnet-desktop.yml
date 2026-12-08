@@ -1,8 +1,8 @@
-# CI for RTX Enhancer on GitHub-hosted runners.
+# CI for GPU Enhancer on GitHub-hosted runners.
 #
 # The runners have no NVIDIA GPU and the NVIDIA SDKs are not in the repository (they must never be
 # committed), so the native core (src\core), the console and the WPF app cannot be built here: their
-# projects stop the build when build\<Config>\rtxenh.dll is missing. This workflow builds and tests the
+# projects stop the build when build\<Config>\gpuenh.dll is missing. This workflow builds and tests the
 # parts that need neither: the app logic and the engine. GPU tests stay on a machine with an RTX card.
 
 name: CI
@@ -42,12 +42,12 @@ jobs:
 
     - name: Build app logic and engine
       run: |
-        dotnet build tests\RtxEnhancer.App.Logic.Tests\RtxEnhancer.App.Logic.Tests.csproj -c $env:Configuration
-        dotnet build tests\RtxEnhancer.Engine.Tests\RtxEnhancer.Engine.Tests.csproj -c $env:Configuration
+        dotnet build tests\GpuEnhancer.App.Logic.Tests\GpuEnhancer.App.Logic.Tests.csproj -c $env:Configuration
+        dotnet build tests\GpuEnhancer.Engine.Tests\GpuEnhancer.Engine.Tests.csproj -c $env:Configuration
 
     - name: Test app logic
       run: >
-        dotnet test tests\RtxEnhancer.App.Logic.Tests\RtxEnhancer.App.Logic.Tests.csproj
+        dotnet test tests\GpuEnhancer.App.Logic.Tests\GpuEnhancer.App.Logic.Tests.csproj
         -c $env:Configuration --no-build
         --logger "trx;LogFileName=app-logic.trx" --results-directory TestResults
 

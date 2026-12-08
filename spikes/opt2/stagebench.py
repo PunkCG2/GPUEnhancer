@@ -1,8 +1,8 @@
 """Per-stage timing of the video pipeline (needs the temporarily instrumented build). Reads tests/media only."""
 import os, re, subprocess, sys, threading, time
 
-ROOT = r"E:\IA\RTX_Enhancer"
-EXE = ROOT + r"\src\RtxEnhancer.Cli\bin\Release\net10.0\win-x64\rtxenh.exe"
+ROOT = r"E:\IA\GPU_Enhancer"
+EXE = ROOT + r"\src\GpuEnhancer.Cli\bin\Release\net10.0\win-x64\gpuenh.exe"
 MEDIA = ROOT + r"\tests\media"
 OUT = ROOT + r"\spikes\out\stage"
 os.makedirs(OUT, exist_ok=True)
@@ -20,7 +20,7 @@ CASES = [
 ]
 VIDEOS = [("ivaaaaaa.mp4", ["--start", "0", "--duration", "10"]), ("Fortnite.mp4", [])]
 only = sys.argv[1:] or None
-queue = os.environ.get("RTXENH_QUEUE", "")
+queue = os.environ.get("GPUENH_QUEUE", "")
 
 
 def sample(stop, acc):
@@ -42,7 +42,7 @@ for video, seg in VIDEOS:
         if only and tag not in only:
             continue
         out = os.path.join(OUT, f"{video[:6]}_{tag}.mp4")
-        env = dict(os.environ, RTXENH_TIMING="1")
+        env = dict(os.environ, GPUENH_TIMING="1")
         acc, stop = [], threading.Event()
         t = threading.Thread(target=sample, args=(stop, acc), daemon=True)
         t.start()

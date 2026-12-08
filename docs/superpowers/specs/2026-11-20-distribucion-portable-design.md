@@ -4,7 +4,7 @@ Fecha: 2026-11-20. Revisado: 2026-11-21, tras M11 (escalado generativo). Estado:
 
 ## Qué se quiere y por qué
 
-Entregar RTX Enhancer como un archivo que se descomprime y se ejecuta, sin instalador y sin instalar nada antes. Un instalador no aporta nada que se necesite ahora (solo "Abrir con" y accesos directos).
+Entregar GPU Enhancer como un archivo que se descomprime y se ejecuta, sin instalador y sin instalar nada antes. Un instalador no aporta nada que se necesite ahora (solo "Abrir con" y accesos directos).
 
 ## Decisiones del usuario
 
@@ -22,7 +22,7 @@ Entregar RTX Enhancer como un archivo que se descomprime y se ejecuta, sin insta
 
 ## Diseño
 
-**Resultado:** `dist\RtxEnhancer-<versión>-win-x64.zip`. Dentro, una carpeta `RtxEnhancer\` con `RtxEnhancer.exe`.
+**Resultado:** `dist\GpuEnhancer-<versión>-win-x64.zip`. Dentro, una carpeta `GpuEnhancer\` con `GpuEnhancer.exe`.
 
 **Cómo se genera:** un script `tools\publicar.ps1` que compila el núcleo nativo, publica la app con .NET incluido, copia ffmpeg y el modelo generativo, comprueba el resultado y comprime. Un solo comando. Publica en una carpeta de salida propia, nunca sobre las carpetas `bin` de los proyectos (una publicación anterior sobre ellas rompió el auxiliar de desarrollo).
 
@@ -30,8 +30,8 @@ Entregar RTX Enhancer como un archivo que se descomprime y se ejecuta, sin insta
 
 | Parte | Origen |
 |---|---|
-| `RtxEnhancer.exe` y .NET | `dotnet publish` autocontenido, win-x64 |
-| `rtxenh.dll`, `nvngx_vsr.dll`, `NvOFFRUC.dll`, `cudart64_110.dll` | Compilación nativa |
+| `GpuEnhancer.exe` y .NET | `dotnet publish` autocontenido, win-x64 |
+| `gpuenh.dll`, `nvngx_vsr.dll`, `NvOFFRUC.dll`, `cudart64_110.dll` | Compilación nativa |
 | `onnxruntime.dll`, `onnxruntime_providers_shared.dll`, `DirectML.dll`, `Microsoft.ML.OnnxRuntime.dll` | Paquete NuGet `Microsoft.ML.OnnxRuntime.DirectML` 1.24.4 |
 | `models\real_esrgan_general_x4v3.onnx` y `.data` | `third_party\realesrgan_model\prepared\` (fuera de git) |
 | `ffmpeg\ffmpeg.exe`, `ffmpeg\ffprobe.exe` y sus bibliotecas | `third_party\ffmpeg\` (lo aporta el usuario; fuera de git) |
@@ -40,16 +40,16 @@ Entregar RTX Enhancer como un archivo que se descomprime y se ejecuta, sin insta
 **Detección de componentes del método generativo** (pedido por el usuario el 2026-11-21). Hoy el motor solo comprueba los dos archivos del modelo. Pasa a comprobar todo lo que el método necesita, y si falta algo la opción "Generativo" aparece deshabilitada con el motivo; el resto de la app funciona igual.
 
 - Al arrancar se comprueba que existen: `models\real_esrgan_general_x4v3.onnx`, `models\real_esrgan_general_x4v3.data`, `onnxruntime.dll`, `onnxruntime_providers_shared.dll`, `DirectML.dll` y `Microsoft.ML.OnnxRuntime.dll`. Solo existencia de archivos: no cuesta tiempo de arranque.
-- El motivo nombra el archivo que falta (tooltip de la opción, y `rtxenh info`).
+- El motivo nombra el archivo que falta (tooltip de la opción, y `gpuenh info`).
 - La comprobación vive en código que no toca ningún tipo de ONNX Runtime. Si no, la falta de `Microsoft.ML.OnnxRuntime.dll` daría una excepción al comprobar en vez de un "no disponible".
 - No se abre el modelo al arrancar (cuesta unos 0,4 s). Si los archivos están pero DirectML no puede abrirlo (archivo dañado, tarjeta o controlador sin soporte), el primer trabajo falla con su mensaje y la opción queda deshabilitada con ese motivo hasta cerrar la app. Las filas que la tenían elegida vuelven a VSR, como ya hace "Aplicar a todos" con un archivo que no puede usarla. Propuesta mía.
 - El script de publicación no falla si falta el modelo: avisa y deja escrito en su resumen "Generativo: no incluido". Sustituye a mi propuesta anterior de tratarlo como error.
 
-**El auxiliar de FRUC pasa a ser el propio `RtxEnhancer.exe`.** Hoy es `worker\rtxenh.exe`, otro programa .NET. Con .NET incluido habría que duplicar .NET para él (unos 70 MB más) o mezclar dos programas en una carpeta. En su lugar, `RtxEnhancer.exe fruc-worker` hace de auxiliar: se decide al principio del programa, antes de crear ninguna ventana. Desaparece la carpeta `worker\`, y con ella las reglas que hoy excluyen de esa carpeta el modelo y las bibliotecas de ONNX Runtime. El modo auxiliar no crea ningún escalador generativo, así que nunca carga esas bibliotecas. La consola `rtxenh.exe` sigue existiendo para desarrollo y pruebas, pero no va en el ZIP.
+**El auxiliar de FRUC pasa a ser el propio `GpuEnhancer.exe`.** Hoy es `worker\gpuenh.exe`, otro programa .NET. Con .NET incluido habría que duplicar .NET para él (unos 70 MB más) o mezclar dos programas en una carpeta. En su lugar, `GpuEnhancer.exe fruc-worker` hace de auxiliar: se decide al principio del programa, antes de crear ninguna ventana. Desaparece la carpeta `worker\`, y con ella las reglas que hoy excluyen de esa carpeta el modelo y las bibliotecas de ONNX Runtime. El modo auxiliar no crea ningún escalador generativo, así que nunca carga esas bibliotecas. La consola `gpuenh.exe` sigue existiendo para desarrollo y pruebas, pero no va en el ZIP.
 
 **Instancia única:** el modo auxiliar no participa (igual que `--selftest`).
 
-**Ajustes:** siguen en `%APPDATA%\RtxEnhancer\settings.json`. No se guardan junto al ejecutable: la carpeta puede estar en un sitio sin permiso de escritura.
+**Ajustes:** siguen en `%APPDATA%\GpuEnhancer\settings.json`. No se guardan junto al ejecutable: la carpeta puede estar en un sitio sin permiso de escritura.
 
 **Versión:** se añade un número de versión a la app, empezando en 1.0.0. Aparece en el nombre del ZIP.
 

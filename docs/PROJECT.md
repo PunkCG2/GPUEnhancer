@@ -1,6 +1,6 @@
-# RTX Enhancer: project document
+# GPU Enhancer: project document
 
-Version 1.0.0 (tag `v1.0.0`), December 2026.
+Version 1.1.0 (tag `v1.1.0`), December 2026. Called RTX Enhancer until version 1.0.1.
 
 This document describes the whole project in English: what it does, how it is built, how its parts fit together, what was measured, and what is still open. The working documents in `docs/` (design, plans, milestone reports) are in Spanish; this document summarizes them. Every number below was measured on one machine: an RTX 5070 Ti 16 GB, driver 621.14, Windows 11, 16 logical CPUs.
 
@@ -28,7 +28,7 @@ This document describes the whole project in English: what it does, how it is bu
 
 ## 1. Purpose
 
-RTX Enhancer is a Windows desktop application that uses an NVIDIA RTX graphics card to:
+GPU Enhancer is a Windows desktop application that uses an NVIDIA RTX graphics card to:
 
 1. Enlarge and sharpen PNG, JPG and WebP images without losing detail.
 2. Enlarge and improve video (mainly MP4, also MKV, AVI, FLV and others).
@@ -36,7 +36,7 @@ RTX Enhancer is a Windows desktop application that uses an NVIDIA RTX graphics c
 
 Later milestones added a generative upscaler, a mixed method, SDR-to-HDR10 conversion, a video edit tab, a processing queue, three languages and a portable package that installs its own dependencies.
 
-It is meant for anyone with a compatible RTX card, not only its author. It ships as a desktop app (`RtxEnhancer.exe`) and a console tool (`rtxenh.exe`) with the same engine.
+It is meant for anyone with a compatible RTX card, not only its author. It ships as a desktop app (`GpuEnhancer.exe`) and a console tool (`gpuenh.exe`) with the same engine.
 
 ## 2. Features
 
@@ -125,20 +125,20 @@ HDR conversion needs `nvngx_truehdr.dll` and a driver that supports it; the mini
 ## 4. Architecture
 
 ```
-RtxEnhancer.exe (native launcher)
+GpuEnhancer.exe (native launcher)
         |
         v
-RtxEnhancer.App (WPF)            rtxenh.exe (console)
-  RtxEnhancer.App.Logic                |
+GpuEnhancer.App (WPF)            gpuenh.exe (console)
+  GpuEnhancer.App.Logic                |
            \                          /
-            RtxEnhancer.Engine (C#, net10.0)
+            GpuEnhancer.Engine (C#, net10.0)
             - jobs, progress, cancellation
             - FFmpeg processes (decode / encode / probe)
             - upscalers: VSR, Generative (ONNX + DirectML), Mixed
             - interpolation: FRUC lanes behind IFrameInterpolator
             - P/Invoke
                      |
-              rtxenh.dll (C++)
+              gpuenh.dll (C++)
               - D3D11 device, NGX session
               - VSR, TrueHDR, FRUC
               - NV12 / RGBA / P010 conversion on the GPU
@@ -146,10 +146,10 @@ RtxEnhancer.App (WPF)            rtxenh.exe (console)
 
 Key decisions:
 
-- **Native core with a pure C API.** All NVIDIA SDKs are C/C++, so `rtxenh.dll` wraps them behind `include/rtxenh.h`. The API is frozen: since M1 it only grows (new functions, new fields at the end of structures with `struct_size`).
+- **Native core with a pure C API.** All NVIDIA SDKs are C/C++, so `gpuenh.dll` wraps them behind `include/gpuenh.h`. The API is frozen: since M1 it only grows (new functions, new fields at the end of structures with `struct_size`).
 - **FFmpeg as external processes.** One `ffmpeg.exe` decodes to raw frames on stdout, the engine processes them, and a second `ffmpeg.exe` encodes with NVENC from stdin and takes audio from the original file. Frames travel GPU → CPU → GPU. This is simple, easy to debug, and covers every container. A zero-copy path (NVDEC → VSR → NVENC) was built as a spike and measured slower; see section 14.
-- **Layered UI.** The WPF app talks only to `IEnhancerService`; `EnhancerService` is the only class that uses the engine. Logic that does not need WPF lives in `RtxEnhancer.App.Logic` and is tested without a window.
-- **One FRUC per process.** Two FRUC instances in one process do not work, so extra interpolation runs in helper processes ("lanes"), started as `RtxEnhancer.exe fruc-worker` (or `rtxenh.exe fruc-worker`). When one generated frame per pair is enough (30 → 60, 60 → 120) the lane runs in process.
+- **Layered UI.** The WPF app talks only to `IEnhancerService`; `EnhancerService` is the only class that uses the engine. Logic that does not need WPF lives in `GpuEnhancer.App.Logic` and is tested without a window.
+- **One FRUC per process.** Two FRUC instances in one process do not work, so extra interpolation runs in helper processes ("lanes"), started as `GpuEnhancer.exe fruc-worker` (or `gpuenh.exe fruc-worker`). When one generated frame per pair is enough (30 → 60, 60 → 120) the lane runs in process.
 - **NGX limits.** NGX allows one init per process and one VSR instance per process. GPU work is serialized through gates (`GpuWorkGate`, `WeightedGate`) shared by the queue and the Edit tab.
 - **DirectML calls serialized.** Concurrent calls on one DirectML session crashed the process; VSR and DirectML coexist in one process.
 
@@ -171,20 +171,20 @@ Key decisions:
 
 ## 6. The native core API
 
-`include/rtxenh.h`, `RTXENH_ABI_VERSION 1`. Every function returns an `rtxenh_status`; `rtxenh_last_error_message()` gives readable text.
+`include/gpuenh.h`, `GPUENH_ABI_VERSION 1`. Every function returns an `gpuenh_status`; `gpuenh_last_error_message()` gives readable text.
 
 - **Status codes**: OK, INVALID_ARG, NO_NVIDIA_GPU, DEVICE, MISSING_DLL, DRIVER_TOO_OLD, VSR_UNAVAILABLE, OUT_OF_MEMORY, NOT_IMPLEMENTED, FRUC_UNAVAILABLE, HDR_UNAVAILABLE, INTERNAL.
-- **Frame descriptor** `rtxenh_frame`: `struct_size`, memory type (`CPU` or `D3D11`), format (`RGBA8`, `NV12`, `P010` for HDR output), width, height, stride, data pointer (CPU buffer or `ID3D11Texture2D*`), timestamp in ms. The D3D11 memory type is declared to keep a zero-copy path open; the product uses CPU frames.
-- **Session**: `rtxenh_session_create(nvidia_dll_dir, &s)`, `rtxenh_session_create_ex(dir, flags, &s)` (`RTXENH_SESSION_NO_VSR` skips NGX for FRUC-only jobs: 26-28 ms instead of 2.2-3.3 s), `rtxenh_session_destroy`, `rtxenh_query_capabilities` (GPU name, driver, VSR/FRUC availability, quality range 1-4, max scale 4.0, max dimension 16384), `rtxenh_nvidia_adapter_index` (matches the DirectML device id).
-- **VSR**: `rtxenh_vsr_create(session, in_w, in_h, out_w, out_h, quality, &vsr)`, `rtxenh_vsr_set_colorspace(matrix, full_range)`, `rtxenh_vsr_process(in, out)`, `rtxenh_vsr_destroy`.
-- **FRUC**: `rtxenh_fruc_create(session, w, h, &f)`, `rtxenh_fruc_set_colorspace`, `rtxenh_fruc_process(frame, out_timestamp_ms, out_frame, &out_repeated)` with strictly increasing timestamps, `rtxenh_fruc_destroy`. One per process.
-- **HDR**: `rtxenh_hdr_query`, `rtxenh_hdr_create(session, w, h)`, `rtxenh_hdr_set_colorspace`, `rtxenh_hdr_set_settings(contrast, saturation, middle_gray, max_luminance)`, `rtxenh_hdr_process` (NV12 in, P010 out), `rtxenh_hdr_destroy`.
+- **Frame descriptor** `gpuenh_frame`: `struct_size`, memory type (`CPU` or `D3D11`), format (`RGBA8`, `NV12`, `P010` for HDR output), width, height, stride, data pointer (CPU buffer or `ID3D11Texture2D*`), timestamp in ms. The D3D11 memory type is declared to keep a zero-copy path open; the product uses CPU frames.
+- **Session**: `gpuenh_session_create(nvidia_dll_dir, &s)`, `gpuenh_session_create_ex(dir, flags, &s)` (`GPUENH_SESSION_NO_VSR` skips NGX for FRUC-only jobs: 26-28 ms instead of 2.2-3.3 s), `gpuenh_session_destroy`, `gpuenh_query_capabilities` (GPU name, driver, VSR/FRUC availability, quality range 1-4, max scale 4.0, max dimension 16384), `gpuenh_nvidia_adapter_index` (matches the DirectML device id).
+- **VSR**: `gpuenh_vsr_create(session, in_w, in_h, out_w, out_h, quality, &vsr)`, `gpuenh_vsr_set_colorspace(matrix, full_range)`, `gpuenh_vsr_process(in, out)`, `gpuenh_vsr_destroy`.
+- **FRUC**: `gpuenh_fruc_create(session, w, h, &f)`, `gpuenh_fruc_set_colorspace`, `gpuenh_fruc_process(frame, out_timestamp_ms, out_frame, &out_repeated)` with strictly increasing timestamps, `gpuenh_fruc_destroy`. One per process.
+- **HDR**: `gpuenh_hdr_query`, `gpuenh_hdr_create(session, w, h)`, `gpuenh_hdr_set_colorspace`, `gpuenh_hdr_set_settings(contrast, saturation, middle_gray, max_luminance)`, `gpuenh_hdr_process` (NV12 in, P010 out), `gpuenh_hdr_destroy`.
 
-Rules: one thread per session; destroy VSR objects before their session. The core is built with the static CRT (`/MT`, required by `nvsdk_ngx_s.lib`), Control Flow Guard and LTCG, and takes the folder of the NVIDIA DLLs as a parameter. `RTXENH_NGX_LOG` turns on NGX logging.
+Rules: one thread per session; destroy VSR objects before their session. The core is built with the static CRT (`/MT`, required by `nvsdk_ngx_s.lib`), Control Flow Guard and LTCG, and takes the folder of the NVIDIA DLLs as a parameter. `GPUENH_NGX_LOG` turns on NGX logging.
 
 ## 7. Command-line tool
 
-`rtxenh.exe` (net10.0). Exit codes: 0 success, 1 failure, 2 usage error. Progress goes to stderr. Ctrl+C cancels. Messages are in Spanish.
+`gpuenh.exe` (net10.0). Exit codes: 0 success, 1 failure, 2 usage error. Progress goes to stderr. Ctrl+C cancels. Messages are in Spanish.
 
 ### Commands
 
@@ -241,10 +241,10 @@ Rules: one thread per session; destroy VSR objects before their session. The cor
 ### Examples
 
 ```powershell
-rtxenh image photo.jpg --scale 4 --format png --preset quality
-rtxenh video clip.mp4 --scale 2 --fps 60 --codec av1 --encode-quality 90 --audio aac --audio-bitrate 160
-rtxenh video clip.mp4 --no-upscale --hdr --hdr-max-nits 1000 --start 10 --duration 20 -o clip_hdr.mp4
-rtxenh video in.mp4 --no-upscale --crop 0,0,608,1080 --slow 3.5-5:4:cpu --slow-audio stretch --volume 150
+gpuenh image photo.jpg --scale 4 --format png --preset quality
+gpuenh video clip.mp4 --scale 2 --fps 60 --codec av1 --encode-quality 90 --audio aac --audio-bitrate 160
+gpuenh video clip.mp4 --no-upscale --hdr --hdr-max-nits 1000 --start 10 --duration 20 -o clip_hdr.mp4
+gpuenh video in.mp4 --no-upscale --crop 0,0,608,1080 --slow 3.5-5:4:cpu --slow-audio stretch --volume 150
 ```
 
 ## 8. Desktop app
@@ -253,17 +253,17 @@ rtxenh video in.mp4 --no-upscale --crop 0,0,608,1080 --slow 3.5-5:4:cpu --slow-a
 - Two tabs: **Enhance** (queue, settings, preview) and **Edit** (one video).
 - Three layouts chosen by window shape: horizontal, ultrawide and vertical, with 5 % hysteresis.
 - Header shows the detected GPU and available features; unavailable options are disabled with their reason.
-- Settings are stored in `%APPDATA%\RtxEnhancer\settings.json`; crash logs in `%LOCALAPPDATA%\RtxEnhancer\logs`; previews in `%TEMP%\RtxEnhancer\preview\<pid>`.
+- Settings are stored in `%APPDATA%\GpuEnhancer\settings.json`; crash logs in `%LOCALAPPDATA%\GpuEnhancer\logs`; previews in `%TEMP%\GpuEnhancer\preview\<pid>`.
 - Single instance through a per-user mutex and named pipe.
-- Self-test mode for automation: `RtxEnhancer.exe --selftest --out <dir> <inputs...>` and `--selftest --edit --out <dir> <video>`.
+- Self-test mode for automation: `GpuEnhancer.exe --selftest --out <dir> <inputs...>` and `--selftest --edit --out <dir> <video>`.
 
 ## 9. Distribution and first run
 
 `tools\publicar.ps1` builds a framework-dependent portable package:
 
 ```
-RtxEnhancer\
-  RtxEnhancer.exe        native launcher (245 KB)
+GpuEnhancer\
+  GpuEnhancer.exe        native launcher (245 KB)
   app\                   WPF app, engine, core, RTX Video DLLs, ONNX Runtime, DirectML, models\
   LICENCIAS.txt          third-party licence list (Spanish)
   NVIDIA-EULA.txt        end-user terms for the NVIDIA components
@@ -273,15 +273,15 @@ RtxEnhancer\
 
 v1.0.0: 72 MB folder, 43.2 MB ZIP, 28 files.
 
-**FRUC libraries (from v1.0.1).** NVIDIA's Optical Flow licence does not allow shipping `NvOFFRUC.dll` and `cudart64_110.dll`, so the package leaves them out. `publicar.ps1` still runs `fruc-worker --probe` with them, then deletes them and fails if either is left. At start the app looks for both next to `app\RtxEnhancer.exe` (`FrucDlls.Missing`). If one is missing it skips the FRUC probe, and the 60/120 fps options and GPU slow-motion frames are disabled with a message that names the files, the folder and `FRUC-SETUP.txt`. The user downloads Optical Flow SDK 5.0.7 from NVIDIA (free NVIDIA Developer Program account), copies the two files from `NvOFFRUC\NvOFFRUCSample\bin\win64\` into `app\` and restarts. The steps are in the README and in `FRUC-SETUP.txt`.
+**FRUC libraries (from v1.0.1).** NVIDIA's Optical Flow licence does not allow shipping `NvOFFRUC.dll` and `cudart64_110.dll`, so the package leaves them out. `publicar.ps1` still runs `fruc-worker --probe` with them, then deletes them and fails if either is left. At start the app looks for both next to `app\GpuEnhancer.exe` (`FrucDlls.Missing`). If one is missing it skips the FRUC probe, and the 60/120 fps options and GPU slow-motion frames are disabled with a message that names the files, the folder and `FRUC-SETUP.txt`. The user downloads Optical Flow SDK 5.0.7 from NVIDIA (free NVIDIA Developer Program account), copies the two files from `NvOFFRUC\NvOFFRUCSample\bin\win64\` into `app\` and restarts. The steps are in the README and in `FRUC-SETUP.txt`.
 
 **Launcher** (`src/launcher`, C++):
 1. Restricts DLL loading to System32.
-2. Looks for .NET 10 on the system, next to itself, or in `%LOCALAPPDATA%\RtxEnhancer\dotnet`.
-3. If found, starts `app\RtxEnhancer.exe` (152 ms) and forwards the arguments.
+2. Looks for .NET 10 on the system, next to itself, or in `%LOCALAPPDATA%\GpuEnhancer\dotnet`.
+3. If found, starts `app\GpuEnhancer.exe` (152 ms) and forwards the arguments.
 4. If not, shows a progress window, downloads .NET 10.0.15 Runtime and Desktop Runtime from Microsoft over HTTPS, checks size and SHA-512 (pinned in `pinned.h`), extracts with System32 `tar.exe`, and starts the app.
 
-**FFmpeg**: the app looks on PATH, in an `ffmpeg\` folder next to the app, and in `%LOCALAPPDATA%\RtxEnhancer\ffmpeg`. A location counts only if `ffmpeg.exe` and `ffprobe.exe` both exist and list NVENC and AAC. Otherwise an in-app panel downloads FFmpeg 9.1 essentials (gyan.dev) with pinned size and SHA-256, and extracts only the two executables and the licence. The console and self-test never download.
+**FFmpeg**: the app looks on PATH, in an `ffmpeg\` folder next to the app, and in `%LOCALAPPDATA%\GpuEnhancer\ffmpeg`. A location counts only if `ffmpeg.exe` and `ffprobe.exe` both exist and list NVENC and AAC. Otherwise an in-app panel downloads FFmpeg 9.1 essentials (gyan.dev) with pinned size and SHA-256, and extracts only the two executables and the licence. The console and self-test never download.
 
 All engine downloads use HTTPS only, a hard size cap, a hash check before extraction, fixed entry names, and an exclusive file lock.
 
@@ -322,12 +322,12 @@ The second script writes the five FP16 files (4x, 2x, NV12 4x, NV12 2x, NV12 any
 
 ### Build
 
-The solution holds only the C# projects. Build the native core first; the App and CLI projects fail with a clear message if `build\<Config>\rtxenh.dll` or the NVIDIA DLLs are missing.
+The solution holds only the C# projects. Build the native core first; the App and CLI projects fail with a clear message if `build\<Config>\gpuenh.dll` or the NVIDIA DLLs are missing.
 
 ```powershell
-msbuild src\core\rtxenh.vcxproj -p:Configuration=Release -p:Platform=x64
+msbuild src\core\gpuenh.vcxproj -p:Configuration=Release -p:Platform=x64
 msbuild src\launcher\launcher.vcxproj -p:Configuration=Release -p:Platform=x64
-dotnet build RtxEnhancer.sln -c Release
+dotnet build GpuEnhancer.sln -c Release
 ```
 
 ### Package
@@ -336,7 +336,7 @@ dotnet build RtxEnhancer.sln -c Release
 pwsh -File tools\publicar.ps1
 ```
 
-The script finds MSBuild with vswhere, builds the core and launcher, publishes the app framework-dependent for win-x64, writes the licence files, removes debug files, checks the required files, runs `fruc-worker --probe` and the launcher in no-start mode, and zips the result to `dist\RtxEnhancer-<version>-win-x64.zip`. It refuses to package FFmpeg or a self-contained runtime.
+The script finds MSBuild with vswhere, builds the core and launcher, publishes the app framework-dependent for win-x64, writes the licence files, removes debug files, checks the required files, runs `fruc-worker --probe` and the launcher in no-start mode, and zips the result to `dist\GpuEnhancer-<version>-win-x64.zip`. It refuses to package FFmpeg or a self-contained runtime.
 
 ## 11. Tests
 
@@ -344,17 +344,17 @@ The script finds MSBuild with vswhere, builds the core and launcher, publishes t
 |---|---|---|
 | `tests/core` (`core_tests.exe`) | native core: session, VSR, FRUC, HDR on synthetic frames | yes |
 | `tests/launcher` (`launcher_tests.exe`, `run_tests.ps1`) | downloads against a local HTTP server, bad hash, oversize body, redirect downgrade, path traversal, binary hardening | no |
-| `tests/RtxEnhancer.Engine.Tests` | engine with a fake core and synthetic media made by FFmpeg | mostly no; GPU tests carry `[Trait("Gpu","true")]` |
-| `tests/RtxEnhancer.Cli.Tests` | console and end-to-end checks with `ffprobe` | yes |
-| `tests/RtxEnhancer.App.Logic.Tests` | app logic without WPF | no |
-| `tests/RtxEnhancer.App.Tests` | view models, real service, self-test | some |
-| `tests/RtxEnhancer.FakeWorker` | fake FRUC helper used by tests | — |
+| `tests/GpuEnhancer.Engine.Tests` | engine with a fake core and synthetic media made by FFmpeg | mostly no; GPU tests carry `[Trait("Gpu","true")]` |
+| `tests/GpuEnhancer.Cli.Tests` | console and end-to-end checks with `ffprobe` | yes |
+| `tests/GpuEnhancer.App.Logic.Tests` | app logic without WPF | no |
+| `tests/GpuEnhancer.App.Tests` | view models, real service, self-test | some |
+| `tests/GpuEnhancer.FakeWorker` | fake FRUC helper used by tests | — |
 
 Latest counts: logic 179, engine 699, app 430, CLI 230, core 55, launcher 35.
 
 ```powershell
 build\Release\core_tests.exe
-dotnet test RtxEnhancer.sln -c Release --blame-hang-timeout 5m
+dotnet test GpuEnhancer.sln -c Release --blame-hang-timeout 5m
 pwsh -File tests\launcher\run_tests.ps1
 ```
 
@@ -413,6 +413,8 @@ The project was built in milestones. Each one ended with a report in `docs/mN-ci
 | M22 | Duplicate source frames detected and skipped |
 | M23 | Quality presets Fast, Balanced, Quality |
 | M24 | Application icon, tag `v1.0.0` |
+| 1.0.1 | NVIDIA Optical Flow FRUC libraries left out of the package; About window, NVIDIA end-user terms |
+| 1.1.0 | Renamed from RTX Enhancer to GPU Enhancer (`RtxEnhancer` → `GpuEnhancer`, `rtxenh` → `gpuenh`), so the name does not use NVIDIA's RTX trademark; data in the old `RtxEnhancer` folders is reused |
 
 The design (`docs/superpowers/specs/`) and plans (`docs/superpowers/plans/`) record each decision and who made it.
 
@@ -444,7 +446,7 @@ Each spike in `spikes/` has a written conclusion in `docs/*-conclusiones.md`.
 
 ## 16. Licensing
 
-RTX Enhancer's own code is released under the [MIT License](../LICENSE). The MIT License covers only this repository's code, not the third-party components below.
+GPU Enhancer's own code is released under the [MIT License](../LICENSE). The MIT License covers only this repository's code, not the third-party components below.
 
 Third-party components (from `tools/LICENCIAS.plantilla.txt`; informative, not legal advice):
 
@@ -460,25 +462,25 @@ Third-party components (from `tools/LICENCIAS.plantilla.txt`; informative, not l
 
 The NVIDIA SDK archives and headers are never stored in this repository.
 
-**NVIDIA components.** The package ships the RTX Video runtime libraries with end-user terms, `NVIDIA-EULA.txt` (source: `tools/NVIDIA-EULA.txt`), which pass on the protections the NVIDIA licences require: NVIDIA ownership, use only inside RTX Enhancer, no reverse engineering or separate redistribution, no critical-use applications, no warranty, export rules, and NVIDIA as third-party beneficiary. The app's About window (the info button in the header) attributes the RTX Video SDK and the Optical Flow SDK, states NVIDIA's trademarks, and opens `LICENCIAS.txt` and `NVIDIA-EULA.txt`.
+**NVIDIA components.** The package ships the RTX Video runtime libraries with end-user terms, `NVIDIA-EULA.txt` (source: `tools/NVIDIA-EULA.txt`), which pass on the protections the NVIDIA licences require: NVIDIA ownership, use only inside GPU Enhancer, no reverse engineering or separate redistribution, no critical-use applications, no warranty, export rules, and NVIDIA as third-party beneficiary. The app's About window (the info button in the header) attributes the RTX Video SDK and the Optical Flow SDK, states NVIDIA's trademarks, and opens `LICENCIAS.txt` and `NVIDIA-EULA.txt`.
 
 Open licensing points, from a reading of the NVIDIA licences (not legal advice):
 - The NVIDIA DesignWorks SDK License of the Optical Flow SDK grants distribution of sample source code only. It does not cover `NvOFFRUC.dll` and `cudart64_110.dll`, so the v1.0.0 download was withdrawn and from v1.0.1 the package leaves them out (section 9).
-- The RTX supplement asks for notice to NVIDIA before a commercial release that uses NGX, and for NVIDIA's approval of uses of its marks. "RTX" in the product name is one of them.
+- The RTX supplement asks for notice to NVIDIA before a commercial release that uses NGX, and for NVIDIA's approval of uses of its marks. The product was called RTX Enhancer until 1.0.1; from 1.1.0 it is GPU Enhancer, so its name no longer uses the RTX mark. NVIDIA product names (RTX Video, NVIDIA RTX) appear only to describe what the app uses.
 
-RTX Enhancer is not sponsored or endorsed by NVIDIA; the icon avoids the NVIDIA logo and brand color on purpose.
+GPU Enhancer is not sponsored or endorsed by NVIDIA; the icon avoids the NVIDIA logo and brand color on purpose.
 
 ## 17. Repository map
 
 | Path | Content |
 |---|---|
-| `assets/` | `RtxEnhancer.ico` and `RtxEnhancer.png` |
-| `include/rtxenh.h` | C API of the native core |
-| `src/core/` | `rtxenh.dll`: session, VSR, FRUC, HDR, color conversion, errors |
-| `src/RtxEnhancer.Engine/` | Components (downloads), Core (interop), Ffmpeg, Imaging, Interpolation, Media, Text (messages), Upscaling, Video |
-| `src/RtxEnhancer.App/` | WPF app: Controls, ViewModels, Services, Localization, SelfTest |
-| `src/RtxEnhancer.App.Logic/` | Batch planner, crop, edit timeline, GPU gates, settings, layouts, strings, crash log |
-| `src/RtxEnhancer.Cli/` | `rtxenh.exe` |
+| `assets/` | `GpuEnhancer.ico` and `GpuEnhancer.png` |
+| `include/gpuenh.h` | C API of the native core |
+| `src/core/` | `gpuenh.dll`: session, VSR, FRUC, HDR, color conversion, errors |
+| `src/GpuEnhancer.Engine/` | Components (downloads), Core (interop), Ffmpeg, Imaging, Interpolation, Media, Text (messages), Upscaling, Video |
+| `src/GpuEnhancer.App/` | WPF app: Controls, ViewModels, Services, Localization, SelfTest |
+| `src/GpuEnhancer.App.Logic/` | Batch planner, crop, edit timeline, GPU gates, settings, layouts, strings, crash log |
+| `src/GpuEnhancer.Cli/` | `gpuenh.exe` |
 | `src/launcher/` | Native launcher: .NET lookup, download, hash check, extraction, progress window |
 | `tests/` | Test projects listed in section 11 |
 | `tools/publicar.ps1` | Packaging script |

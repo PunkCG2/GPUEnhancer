@@ -4,7 +4,7 @@ Fecha: 2026-11-20. Equipo: RTX 5070 Ti 16 GB, driver 621.14, Windows 11 en tema 
 
 ## Qué quedó hecho
 
-`RtxEnhancer.exe`: una ventana WPF con tema Fluent desde la que se usan las tres funciones del proyecto.
+`GpuEnhancer.exe`: una ventana WPF con tema Fluent desde la que se usan las tres funciones del proyecto.
 
 - Abrir por arrastre, por botón, o pasando el archivo como argumento ("Abrir con").
 - Detecta si es imagen o video y muestra solo las opciones que aplican.
@@ -15,14 +15,14 @@ Fecha: 2026-11-20. Equipo: RTX 5070 Ti 16 GB, driver 621.14, Windows 11 en tema 
 - Progreso con porcentaje, contadores y tiempo restante; cancelación.
 - Opciones no disponibles desactivadas con su motivo.
 
-Ejecutable: `src\RtxEnhancer.App\bin\Release\net10.0-windows\win-x64\RtxEnhancer.exe`.
+Ejecutable: `src\GpuEnhancer.App\bin\Release\net10.0-windows\win-x64\GpuEnhancer.exe`.
 
 ## Arquitectura
 
 - `MainViewModel` contiene toda la lógica de la ventana, sin depender de WPF ni del motor. Habla con `IEnhancerService`.
-- `EnhancerService` es la única clase que usa `RtxEnhancer.Engine`.
-- El proceso auxiliar de FRUC es el `rtxenh.exe` de la consola, copiado en `worker\`.
-- `RtxEnhancer.exe --selftest` recorre abrir, opciones, vista previa y proceso contra motor y GPU reales sin mostrar ventana.
+- `EnhancerService` es la única clase que usa `GpuEnhancer.Engine`.
+- El proceso auxiliar de FRUC es el `gpuenh.exe` de la consola, copiado en `worker\`.
+- `GpuEnhancer.exe --selftest` recorre abrir, opciones, vista previa y proceso contra motor y GPU reales sin mostrar ventana.
 
 ## Pruebas
 
@@ -35,7 +35,7 @@ Ejecutadas por el modelo principal tras los últimos cambios:
 | Consola, extremo a extremo (GPU real) | 87 de 87 |
 | App: modelos de vista, servicio real y autoprueba (GPU real) | 72 de 72 |
 
-Total: 407. Sin procesos `rtxenh`, `ffmpeg`, `RtxEnhancer` ni `testhost` vivos al terminar.
+Total: 407. Sin procesos `gpuenh`, `ffmpeg`, `GpuEnhancer` ni `testhost` vivos al terminar.
 
 ## Verificación visual
 
@@ -53,7 +53,7 @@ Con capturas de la ventana real, automatizando pulsaciones por UI Automation. Ca
 
 Recorrido de los puntos de revisión:
 - **Archivo no válido:** mensaje claro, sin excepción. La conservación del medio anterior está cubierta por prueba del modelo de vista.
-- **Cerrar durante un proceso:** probado dos veces, con 3 y 4 procesos hijos vivos. Código de salida 0; cero procesos `ffmpeg` o `rtxenh` a los 3 s; ningún archivo parcial ni temporal; carpeta de vistas previas borrada.
+- **Cerrar durante un proceso:** probado dos veces, con 3 y 4 procesos hijos vivos. Código de salida 0; cero procesos `ffmpeg` o `gpuenh` a los 3 s; ningún archivo parcial ni temporal; carpeta de vistas previas borrada.
 - **Cambiar opciones durante la vista previa** y **ruta de salida editada o existente:** cubiertos por pruebas del modelo de vista, no por la pasada visual.
 
 ## Correcciones durante el hito
@@ -90,7 +90,7 @@ Las correcciones 2 a 6 salieron de la pasada visual y las hizo el modelo princip
 ## Deuda conocida
 
 - `UiCommands.cs`: rodeo de la capa de ventana para el defecto 1. Ya no hace falta; se puede retirar.
-- En la carpeta de la app quedan copias sueltas de `rtxenh.exe` y sus archivos de configuración, además de las de `worker\`. Inofensivas.
+- En la carpeta de la app quedan copias sueltas de `gpuenh.exe` y sus archivos de configuración, además de las de `worker\`. Inofensivas.
 - La lógica de nombres de salida está duplicada entre la consola (`CliOptions`) y el motor (`OutputNaming`).
 - Una sola instancia de la app a la vez: una segunda vaciaría la carpeta de vistas previas de la primera.
 - Arranque de los procesos auxiliares de FRUC: unos 3 s cada uno, en serie (ver `docs/m3-cierre.md`).
@@ -101,7 +101,7 @@ Las correcciones 2 a 6 salieron de la pasada visual y las hizo el modelo princip
 
 MVP completo: las tres funciones del encargo, desde ventana y desde consola.
 
-Siguiente etapa acordada: camino C, todo en GPU sin copias (`NativeGpuPipeline` detrás de `IVideoPipeline`, y `RTXENH_MEM_D3D11` en el núcleo). Es donde más se gana: 4K → 8K va hoy a 29 fps, y el video de alta resolución sin escalar a 34 fps.
+Siguiente etapa acordada: camino C, todo en GPU sin copias (`NativeGpuPipeline` detrás de `IVideoPipeline`, y `GPUENH_MEM_D3D11` en el núcleo). Es donde más se gana: 4K → 8K va hoy a 29 fps, y el video de alta resolución sin escalar a 34 fps.
 
 ## Proceso
 

@@ -44,7 +44,7 @@ El paquete no debe llevar lo que el equipo ya tiene. La app detecta cada compone
 **Dónde se busca, en este orden:**
 1. En el `PATH` del sistema.
 2. En `ffmpeg\` junto a la app (descarga anterior).
-3. En `%LOCALAPPDATA%\RtxEnhancer\ffmpeg\` (descarga anterior, cuando la carpeta de la app no admite escritura).
+3. En `%LOCALAPPDATA%\GpuEnhancer\ffmpeg\` (descarga anterior, cuando la carpeta de la app no admite escritura).
 
 El orden cambia respecto a hoy (hoy gana la copia junto a la app): lo pide el usuario, el del sistema primero.
 
@@ -52,7 +52,7 @@ El orden cambia respecto a hoy (hoy gana la copia junto a la app): lo pide el us
 
 **Si ninguno sirve:** la app descarga el archivo elegido, sin preguntar. Pasos: descargar a un archivo temporal, comprobar tamaño y SHA-256, extraer solo `ffmpeg.exe`, `ffprobe.exe` y el archivo de licencia, comprobar los codificadores, y dejarlo listo. Hasta que la huella coincide no se extrae ni se ejecuta nada. Se extrae por nombres de entrada exactos, nunca "todo el ZIP".
 
-**Dónde queda:** `ffmpeg\` junto a la app. Si esa carpeta no admite escritura (por ejemplo, bajo `Archivos de programa`), en `%LOCALAPPDATA%\RtxEnhancer\ffmpeg\`. Propuesta mía; sin ella la descarga fallaría en esas carpetas.
+**Dónde queda:** `ffmpeg\` junto a la app. Si esa carpeta no admite escritura (por ejemplo, bajo `Archivos de programa`), en `%LOCALAPPDATA%\GpuEnhancer\ffmpeg\`. Propuesta mía; sin ella la descarga fallaría en esas carpetas.
 
 **En disco:** unos 190 MB (dos ejecutables estáticos). Estimado; se medirá.
 
@@ -62,19 +62,19 @@ El orden cambia respecto a hoy (hoy gana la copia junto a la app): lo pide el us
 
 ### .NET y el lanzador nativo
 
-La app es un programa .NET: sin .NET no arranca y no puede mostrar nada. Por eso el `RtxEnhancer.exe` de la carpeta pasa a ser un **lanzador nativo** (C++, sin dependencias), y la app queda en una subcarpeta.
+La app es un programa .NET: sin .NET no arranca y no puede mostrar nada. Por eso el `GpuEnhancer.exe` de la carpeta pasa a ser un **lanzador nativo** (C++, sin dependencias), y la app queda en una subcarpeta.
 
 ```
-RtxEnhancer\
-  RtxEnhancer.exe      lanzador nativo
+GpuEnhancer\
+  GpuEnhancer.exe      lanzador nativo
   LICENCIAS.txt
-  app\                 la app .NET y sus bibliotecas (su ejecutable sigue llamándose RtxEnhancer.exe)
+  app\                 la app .NET y sus bibliotecas (su ejecutable sigue llamándose GpuEnhancer.exe)
   dotnet\              solo si se descargó .NET
 ```
 
 **Qué hace el lanzador:**
-1. Busca .NET 10 Desktop Runtime: primero el del sistema, luego `dotnet\` junto a él, luego `%LOCALAPPDATA%\RtxEnhancer\dotnet\`.
-2. Si lo encuentra, abre `app\RtxEnhancer.exe` con los mismos argumentos y termina. No muestra nada.
+1. Busca .NET 10 Desktop Runtime: primero el del sistema, luego `dotnet\` junto a él, luego `%LOCALAPPDATA%\GpuEnhancer\dotnet\`.
+2. Si lo encuentra, abre `app\GpuEnhancer.exe` con los mismos argumentos y termina. No muestra nada.
 3. Si no, muestra una ventana con el progreso y descarga de Microsoft los dos archivos de .NET 10.0.15 en su versión de archivos sueltos (no el instalador):
    - `dotnet-runtime-10.0.15-win-x64.zip`, 35,3 MB.
    - `windowsdesktop-runtime-10.0.15-win-x64.zip`, 37,4 MB.
@@ -82,10 +82,10 @@ RtxEnhancer\
 4. Comprueba las huellas, descomprime los dos en `dotnet\` y abre la app indicándole que use esa copia (variable de entorno `DOTNET_ROOT`, que heredan también los procesos auxiliares de FRUC).
 
 - Sin instalador y sin permisos de administrador. Nada se instala en el sistema.
-- Si la carpeta no admite escritura: `%LOCALAPPDATA%\RtxEnhancer\dotnet\`.
+- Si la carpeta no admite escritura: `%LOCALAPPDATA%\GpuEnhancer\dotnet\`.
 - La ventana del lanzador es una ventana nativa de Windows: barra de progreso, megabytes, origen y **Cancelar**. Se parece al panel de la app pero no es el mismo: no puede usar la interfaz de la app. Idioma: el de Windows (español, inglés o portugués; inglés en otro caso), porque aún no puede leer el de la app.
 - Fallo o cancelación: mensaje con el motivo, **Reintentar** y **Cerrar**. El texto dice la alternativa: instalar .NET 10 Desktop Runtime.
-- El lanzador no espera a que la app termine. Las pruebas y la automatización usan `app\RtxEnhancer.exe` directamente.
+- El lanzador no espera a que la app termine. Las pruebas y la automatización usan `app\GpuEnhancer.exe` directamente.
 - Lo que la app descarga (ffmpeg, DirectML) queda dentro de `app\`.
 - En disco: unos 170 MB. Estimado; se medirá.
 
@@ -99,12 +99,12 @@ RtxEnhancer\
 ### Red y privacidad
 
 - Solo cuatro descargas HTTPS posibles, a direcciones fijas en el código: la versión 9.1 de `GyanD/codexffmpeg` en GitHub, el paquete 1.15.4 de `Microsoft.AI.DirectML` en nuget.org, y los dos archivos de .NET 10.0.15 en `builds.dotnet.microsoft.com`.
-- No se envía ningún dato del usuario. La petición se identifica como `RtxEnhancer/<versión>`.
+- No se envía ningún dato del usuario. La petición se identifica como `GpuEnhancer/<versión>`.
 - No hay búsqueda de actualizaciones ni ninguna otra conexión.
 
 ### Consola y modo de prueba
 
-- `rtxenh.exe` y `RtxEnhancer.exe --selftest` no descargan nada: si falta un componente, lo dicen y terminan.
+- `gpuenh.exe` y `GpuEnhancer.exe --selftest` no descargan nada: si falta un componente, lo dicen y terminan.
 
 ### Paquete y script de publicación
 

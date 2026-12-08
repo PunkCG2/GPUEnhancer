@@ -1,0 +1,42 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <RuntimeIdentifier>win-x64</RuntimeIdentifier>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <IsPackable>false</IsPackable>
+    <IsTestProject>true</IsTestProject>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Microsoft.NET.Test.Sdk" Version="17.12.0" />
+    <PackageReference Include="xunit" Version="2.9.2" />
+    <PackageReference Include="xunit.runner.visualstudio" Version="2.8.2" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\..\src\GpuEnhancer.Engine\GpuEnhancer.Engine.csproj" />
+    <ProjectReference Include="..\GpuEnhancer.FakeWorker\GpuEnhancer.FakeWorker.csproj" />
+  </ItemGroup>
+
+  <!-- The GPU tests (HdrNativeTests) load the real core from the test folder, as the CLI does. Missing files do not
+       fail the build: the tests that need them then fail, the others do not use them. -->
+  <PropertyGroup>
+    <NativeBuildDir>$(MSBuildThisFileDirectory)..\..\build\$(Configuration)\</NativeBuildDir>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <Content Include="$(NativeBuildDir)gpuenh.dll" Link="gpuenh.dll" CopyToOutputDirectory="PreserveNewest"
+             Condition="Exists('$(NativeBuildDir)gpuenh.dll')" />
+    <Content Include="$(NativeBuildDir)nvngx_vsr.dll" Link="nvngx_vsr.dll" CopyToOutputDirectory="PreserveNewest"
+             Condition="Exists('$(NativeBuildDir)nvngx_vsr.dll')" />
+    <Content Include="$(NativeBuildDir)nvngx_truehdr.dll" Link="nvngx_truehdr.dll" CopyToOutputDirectory="PreserveNewest"
+             Condition="Exists('$(NativeBuildDir)nvngx_truehdr.dll')" />
+    <Content Include="$(NativeBuildDir)NvOFFRUC.dll" Link="NvOFFRUC.dll" CopyToOutputDirectory="PreserveNewest"
+             Condition="Exists('$(NativeBuildDir)NvOFFRUC.dll')" />
+    <Content Include="$(NativeBuildDir)cudart64_110.dll" Link="cudart64_110.dll" CopyToOutputDirectory="PreserveNewest"
+             Condition="Exists('$(NativeBuildDir)cudart64_110.dll')" />
+  </ItemGroup>
+
+</Project>

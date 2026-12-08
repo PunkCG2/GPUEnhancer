@@ -20,7 +20,7 @@ Piezas: `WeightedGate` (puerta con cupos, lógica pura), `EnhancerService` (vide
 
 ## Lotes reales en la app
 
-Tiempo total de `RtxEnhancer.exe --selftest`, que incluye unos 3,5 s de arranque.
+Tiempo total de `GpuEnhancer.exe --selftest`, que incluye unos 3,5 s de arranque.
 
 | Lote | Antes | Ahora | Mejora | Memoria máxima antes | ahora |
 |---|---|---|---|---|---|
@@ -153,5 +153,5 @@ Nuevas: puerta con cupos (9); cola con varias imágenes a la vez (7: arranque co
 - Memoria con 8 imágenes muy grandes a la vez: lo más pesado medido fueron 12 de 1024×1536 a 4x (2,9 GB). Los cupos por tamaño no se ejercitaron con imágenes reales de más de 32 megapíxeles.
 - La cola con imágenes y videos mezclados en la app real: solo en pruebas con el servicio simulado.
 - La interfaz durante un lote en paralelo (varias filas "en proceso" a la vez): no vista en pantalla.
-- La consola (`rtxenh`) procesa un archivo por orden: no cambia.
+- La consola (`gpuenh`) procesa un archivo por orden: no cambia.
 - La comprobación de filas añadidas cada 100 ms: funciona en la prueba; su coste no se midió.

@@ -50,8 +50,8 @@ VSR da poco más que nitidez en parte del material del usuario. La prueba mostr�
 
 ### Consola
 
-- `rtxenh image` y `rtxenh video` aceptan `--method vsr|generative` (por defecto `vsr`). Sirve para pruebas y para automatizar.
-- `rtxenh info` informa de si el método generativo está disponible.
+- `gpuenh image` y `gpuenh video` aceptan `--method vsr|generative` (por defecto `vsr`). Sirve para pruebas y para automatizar.
+- `gpuenh info` informa de si el método generativo está disponible.
 
 ### Interfaz
 

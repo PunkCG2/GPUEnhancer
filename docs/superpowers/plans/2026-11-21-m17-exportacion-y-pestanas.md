@@ -19,7 +19,7 @@
 - None of the new options changes a preview.
 - Texts of the app in the three catalogues (`Strings.Es/En/PtBr.cs`) with the same keys; engine texts in `EngineText.Es/En/PtBr.cs`; XAML holds no literal text. Code comments in English.
 - Subagents run no git commands, download nothing, and never write under `tests\media`, `third_party\` or `dist\`.
-- Tests with `--blame-hang-timeout 5m`; one GPU suite at a time. Build: `dotnet build RtxEnhancer.sln -c Release`.
+- Tests with `--blame-hang-timeout 5m`; one GPU suite at a time. Build: `dotnet build GpuEnhancer.sln -c Release`.
 
 ## Review focus
 
@@ -43,7 +43,7 @@
 
 ## Task 2 — Engine: video quality, AV1 and audio (after Task 1)
 
-**Files:** create `src/RtxEnhancer.Engine/Video/EncoderQuality.cs`, `src/RtxEnhancer.Engine/Video/EncoderProbe.cs`; modify `Video/VideoInfo.cs`, `Video/VideoJob.cs`, `Video/FfmpegArguments.cs`, `Video/FfmpegPipePipeline.cs`, `Components/FfmpegProvider.cs`, `Text/EngineText.{Es,En,PtBr}.cs`; tests in `tests/RtxEnhancer.Engine.Tests` (`FfmpegArgumentsTests.cs`, new `EncoderQualityTests.cs`, `EncoderProbeTests.cs`, `FfmpegPipePipelineTests.cs`).
+**Files:** create `src/GpuEnhancer.Engine/Video/EncoderQuality.cs`, `src/GpuEnhancer.Engine/Video/EncoderProbe.cs`; modify `Video/VideoInfo.cs`, `Video/VideoJob.cs`, `Video/FfmpegArguments.cs`, `Video/FfmpegPipePipeline.cs`, `Components/FfmpegProvider.cs`, `Text/EngineText.{Es,En,PtBr}.cs`; tests in `tests/GpuEnhancer.Engine.Tests` (`FfmpegArgumentsTests.cs`, new `EncoderQualityTests.cs`, `EncoderProbeTests.cs`, `FfmpegPipePipelineTests.cs`).
 
 **Produces:**
 ```csharp
@@ -84,11 +84,11 @@ public static class AudioBitrates { public static IReadOnlyList<int> Allowed { g
 - `Audio_original_copies_what_is_copyable_and_encodes_the_rest_at_192k`; `Audio_aac_always_encodes_at_the_given_rate` (source `aac`, 128 → `-c:a aac -b:a 128k`); `Audio_none_writes_an`; `Bitrate_outside_the_list_is_rejected` (100).
 - GPU: `Av1_output_is_av1` (ffprobe says `av1`, frame count equal to the HEVC run; skipped when `EncoderProbe.Av1Available` is false); `Audio_none_output_has_no_audio_stream`; `Probe_is_false_for_an_ffmpeg_that_does_not_list_av1` (a fake encoder list via a stub exe is not needed: call the internal overload `Av1Available(string? encoders, Func<bool> testEncode)` with a list lacking `av1_nvenc` and assert `testEncode` is never called).
 
-Run: `dotnet test tests/RtxEnhancer.Engine.Tests -c Release --blame-hang-timeout 5m` → all pass.
+Run: `dotnet test tests/GpuEnhancer.Engine.Tests -c Release --blame-hang-timeout 5m` → all pass.
 
 ## Task 3 — Engine: lossless WebP (parallel with Task 2)
 
-**Files:** modify `src/RtxEnhancer.Engine/Imaging/ImageJob.cs`, `Imaging/ImageIo.cs`, `Imaging/ImageProcessor.cs`; tests in `tests/RtxEnhancer.Engine.Tests` (`ImageIoTests` or the file that tests `EncodeArguments`).
+**Files:** modify `src/GpuEnhancer.Engine/Imaging/ImageJob.cs`, `Imaging/ImageIo.cs`, `Imaging/ImageProcessor.cs`; tests in `tests/GpuEnhancer.Engine.Tests` (`ImageIoTests` or the file that tests `EncodeArguments`).
 
 **Produces:** `ImageJob` gains `bool Lossless = false` (last member). `ImageIo.Encode` and its argument builder gain `bool lossless = false`.
 - Applies only when the effective output format is WebP: arguments `-c:v libwebp -lossless 1 -pix_fmt <rgba | rgb24>` and no `-quality`. For JPG and PNG the flag is ignored.
@@ -101,7 +101,7 @@ Run: `dotnet test tests/RtxEnhancer.Engine.Tests -c Release --blame-hang-timeout
 
 ## Task 4 — Console: the new options (after Tasks 2 and 3)
 
-**Files:** modify `src/RtxEnhancer.Cli/CliOptions.cs`, `Program.cs` (job construction and the help text); tests in `tests/RtxEnhancer.Cli.Tests`.
+**Files:** modify `src/GpuEnhancer.Cli/CliOptions.cs`, `Program.cs` (job construction and the help text); tests in `tests/GpuEnhancer.Cli.Tests`.
 
 - `video` only: `--encode-quality <10..100, multiple of 10>` (default 80), `--audio <original|aac|none>` (default original), `--audio-bitrate <96|128|160|192|256|320>` (default 192; an error without `--audio aac`), `--codec` also takes `av1`.
 - `image` only: `--lossless` (an error when `--format` is given and is not `webp`).
@@ -111,7 +111,7 @@ Run: `dotnet test tests/RtxEnhancer.Engine.Tests -c Release --blame-hang-timeout
 
 ## Task 5 — App service: pass-through and the AV1 check (after Tasks 2 and 3)
 
-**Files:** modify `src/RtxEnhancer.App/Services/ServiceTypes.cs`, `IEnhancerService.cs`, `EnhancerService.cs`; `tests/RtxEnhancer.App.Tests/FakeEnhancerService.cs`, `EnhancerServiceTests.cs`.
+**Files:** modify `src/GpuEnhancer.App/Services/ServiceTypes.cs`, `IEnhancerService.cs`, `EnhancerService.cs`; `tests/GpuEnhancer.App.Tests/FakeEnhancerService.cs`, `EnhancerServiceTests.cs`.
 
 **Produces:**
 ```csharp
@@ -134,7 +134,7 @@ Task<bool> Av1AvailableAsync(CancellationToken cancel);
 
 ## Task 6 — Row view model: the options and their rules (after Task 5)
 
-**Files:** modify `src/RtxEnhancer.App/ViewModels/QueueItemViewModel.cs`, `.Options.cs`, `.Rules.cs`, `.Queue.cs`, `QueueViewModel.cs` (the AV1 flag on the host), `src/RtxEnhancer.App.Logic/Localization/Strings.{Es,En,PtBr}.cs`; tests in `tests/RtxEnhancer.App.Tests/QueueItemViewModelTests.cs`, `QueueViewModelTests.cs`.
+**Files:** modify `src/GpuEnhancer.App/ViewModels/QueueItemViewModel.cs`, `.Options.cs`, `.Rules.cs`, `.Queue.cs`, `QueueViewModel.cs` (the AV1 flag on the host), `src/GpuEnhancer.App.Logic/Localization/Strings.{Es,En,PtBr}.cs`; tests in `tests/GpuEnhancer.App.Tests/QueueItemViewModelTests.cs`, `QueueViewModelTests.cs`.
 
 **Produces (bound by Task 7):**
 ```csharp
@@ -168,7 +168,7 @@ public bool IsAudioBitrateVisible { get; }             // IsAudioVisible and AAC
 
 ## Task 7 — Settings panel: the controls (after Task 6)
 
-**Files:** modify `src/RtxEnhancer.App/Controls/SettingsPanel.xaml`; tests in `tests/RtxEnhancer.App.Tests` (a new `ExportControlsTests.cs`, window shown off screen like `LayoutPlacementTests`).
+**Files:** modify `src/GpuEnhancer.App/Controls/SettingsPanel.xaml`; tests in `tests/GpuEnhancer.App.Tests` (a new `ExportControlsTests.cs`, window shown off screen like `LayoutPlacementTests`).
 
 - Video block, under the codec: the quality slider (`Minimum=10 Maximum=100 TickFrequency=10 IsSnapToTickEnabled=True SmallChange=10 LargeChange=10`, value at its right as today), then the audio selector (a `ComboBox` like the codec's) and, under it, the bitrate selector.
 - Image block: the existing slider bound to `ImageQuality` with the same tick settings and the `Settings_Quality` title; a `CheckBox` `Settings_Lossless` above it, visible with `IsLosslessVisible`.
@@ -178,11 +178,11 @@ public bool IsAudioBitrateVisible { get; }             // IsAudioVisible and AAC
 
 ## Task 8 — The tab bar (parallel with Tasks 2–7: touches only the window)
 
-**Files:** create `src/RtxEnhancer.App/Controls/EditPanel.xaml` (+ `.cs`), `src/RtxEnhancer.App.Logic/AppTab.cs`; modify `src/RtxEnhancer.App/MainWindow.xaml`, `MainWindow.xaml.cs`, `Strings.{Es,En,PtBr}.cs`; tests in `tests/RtxEnhancer.App.Tests/TabsTests.cs`.
+**Files:** create `src/GpuEnhancer.App/Controls/EditPanel.xaml` (+ `.cs`), `src/GpuEnhancer.App.Logic/AppTab.cs`; modify `src/GpuEnhancer.App/MainWindow.xaml`, `MainWindow.xaml.cs`, `Strings.{Es,En,PtBr}.cs`; tests in `tests/GpuEnhancer.App.Tests/TabsTests.cs`.
 
 **Produces:**
 ```csharp
-public enum AppTab { Enhance, Edit }          // RtxEnhancer.App.Logic
+public enum AppTab { Enhance, Edit }          // GpuEnhancer.App.Logic
 
 // MainWindow
 public AppTab SelectedTab { get; set; }       // default Enhance; setting it re-places the panels

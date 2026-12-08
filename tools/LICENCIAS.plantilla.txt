@@ -1,15 +1,15 @@
-LICENCIAS DE TERCEROS - RTX Enhancer
+LICENCIAS DE TERCEROS - GPU Enhancer
 
 Esta lista es informativa. Los textos de las licencias no han sido revisados legalmente, y cumplirlas al distribuir el programa es responsabilidad de quien lo distribuya.
 
-El código propio de RTX Enhancer se publica bajo la licencia MIT. Esa licencia no cubre los componentes de terceros de esta lista.
-NVIDIA y NVIDIA RTX son marcas comerciales o marcas registradas de NVIDIA Corporation en EE. UU. y otros países. RTX Enhancer no está patrocinado ni respaldado por NVIDIA.
+El código propio de GPU Enhancer se publica bajo la licencia MIT. Esa licencia no cubre los componentes de terceros de esta lista.
+NVIDIA y NVIDIA RTX son marcas comerciales o marcas registradas de NVIDIA Corporation en EE. UU. y otros países. GPU Enhancer no está patrocinado ni respaldado por NVIDIA.
 
 A. COMPONENTES INCLUIDOS EN ESTE PAQUETE
 
 1. NVIDIA RTX Video SDK: app\nvngx_vsr.dll, app\nvngx_truehdr.dll
    Publicador: NVIDIA.
-   Licencia: propiedad de NVIDIA Corporation. Se distribuyen solo como parte de RTX Enhancer y se usan bajo los términos de NVIDIA-EULA.txt (junto a este archivo). El autor los recibió bajo la NVIDIA RTX SDKs License.
+   Licencia: propiedad de NVIDIA Corporation. Se distribuyen solo como parte de GPU Enhancer y se usan bajo los términos de NVIDIA-EULA.txt (junto a este archivo). El autor los recibió bajo la NVIDIA RTX SDKs License.
    Enlace: https://developer.nvidia.com/
 
 2. ONNX Runtime: app\onnxruntime.dll, app\onnxruntime_providers_shared.dll, app\Microsoft.ML.OnnxRuntime.dll
@@ -38,14 +38,14 @@ El programa usa los que ya estén instalados en el equipo. Si faltan, los descar
    Publicador: Microsoft.
    Licencia: MIT.
    Origen de la descarga: https://builds.dotnet.microsoft.com/ (versión 10.0.15, archivos sueltos para Windows x64).
-   Dónde queda: carpeta dotnet\ junto al programa, o %LOCALAPPDATA%\RtxEnhancer\dotnet\.
+   Dónde queda: carpeta dotnet\ junto al programa, o %LOCALAPPDATA%\GpuEnhancer\dotnet\.
    Enlace: https://github.com/dotnet/runtime
 
 6. ffmpeg y ffprobe
    Publicador: FFmpeg Project. Compilación de gyan.dev (versión 9.1, "essentials").
    Licencia: GPL versión 3. Su texto se guarda junto a los ejecutables descargados (LICENSE.txt).
    Origen de la descarga: https://github.com/GyanD/codexffmpeg/releases/tag/9.1
-   Dónde queda: carpeta app\ffmpeg\, o %LOCALAPPDATA%\RtxEnhancer\ffmpeg\.
+   Dónde queda: carpeta app\ffmpeg\, o %LOCALAPPDATA%\GpuEnhancer\ffmpeg\.
    Enlace: https://ffmpeg.org/legal.html
 
 C. COMPONENTES QUE AÑADE EL USUARIO (OPCIONALES)

@@ -5,7 +5,7 @@ Origen: petición de instancia única y bloque 2 del análisis general de optimi
 
 ## 1. Una sola instancia de la app
 
-- La primera app toma un nombre (`Local\RtxEnhancer-<usuario>`) y escucha en una tubería con nombre, abierta solo al usuario actual.
+- La primera app toma un nombre (`Local\GpuEnhancer-<usuario>`) y escucha en una tubería con nombre, abierta solo al usuario actual.
 - Una segunda app envía sus archivos a la primera y termina. La primera pasa al frente y los añade a la cola.
 - Las rutas recibidas se vuelven a comprobar: solo entran archivos y carpetas que existen.
 - `--selftest` no participa (no abre ventana). `--lang` de la segunda app se ignora.

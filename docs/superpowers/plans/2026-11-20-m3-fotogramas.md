@@ -8,7 +8,7 @@
 
 **Tech Stack:** C++17 (MSVC v145, `/MT`), Direct3D 11, `NvOFFRUC.dll` (Optical Flow SDK 5.0.7), C# / .NET 10, xUnit, ffmpeg.
 
-**Spec:** `docs/superpowers/specs/2026-11-20-rtx-enhancer-design.md` (sección 10). Apoyo: `docs/m0-conclusiones.md`, `docs/m2-cierre.md`.
+**Spec:** `docs/superpowers/specs/2026-11-20-gpu-enhancer-design.md` (sección 10). Apoyo: `docs/m0-conclusiones.md`, `docs/m2-cierre.md`.
 
 ## Hechos medidos que fijan este diseño (2026-11-20, RTX 5070 Ti)
 
@@ -26,12 +26,12 @@ Consecuencia: para más de un fotograma interpolado por par (30 → 120, 24 → 
 ## Global Constraints
 
 - Las de M1 y M2 siguen vigentes (x64, v145, `/MT`, `/W4`, `/utf-8`, 0 advertencias, español al usuario, inglés en código, `InvariantCulture`, nunca sobrescribir la entrada, no escribir en `tests/media`).
-- `include/rtxenh.h` solo crece. `RTXENH_ABI_VERSION` sigue en 1. Única excepción permitida a "no tocar lo existente": el comentario `/* always 0 until M3 */` de `fruc_available` pasa a `/* 0 or 1 */`.
+- `include/gpuenh.h` solo crece. `GPUENH_ABI_VERSION` sigue en 1. Única excepción permitida a "no tocar lo existente": el comentario `/* always 0 until M3 */` de `fruc_available` pasa a `/* 0 or 1 */`.
 - Las firmas públicas del motor de M1 y M2 no cambian, salvo `VideoJob`, que crece como se indica.
 - DLL de FRUC: `third_party/optical_flow_sdk/NvOFFRUC/NvOFFRUCSample/bin/win64/NvOFFRUC.dll` y `cudart64_110.dll`. Fuera de git. Deben quedar junto a `nvngx_vsr.dll`.
 - Una sola instancia de FRUC por proceso.
 - Objetivos de fps admitidos: 60 y 120.
-- Las pruebas del motor no usan GPU ni `rtxenh.dll`.
+- Las pruebas del motor no usan GPU ni `gpuenh.dll`.
 
 **Reglas de ejecución (fijadas por el usuario)**
 - Subagentes Haiku. Tareas 1 y 2 en paralelo; tarea 3 después de ambas.
@@ -52,53 +52,53 @@ Consecuencia: para más de un fotograma interpolado por par (30 → 120, 24 → 
 ### Task 1: Núcleo — FRUC
 
 **Files:**
-- Modify: `include/rtxenh.h` (solo añadir)
+- Modify: `include/gpuenh.h` (solo añadir)
 - Create: `src/core/fruc.cpp`
-- Modify: `src/core/session.h`, `src/core/session.cpp`, `src/core/convert.h`, `src/core/convert.cpp`, `src/core/rtxenh.vcxproj`
+- Modify: `src/core/session.h`, `src/core/session.cpp`, `src/core/convert.h`, `src/core/convert.cpp`, `src/core/gpuenh.vcxproj`
 - Modify: `tests/core/core_tests.cpp` (añadir; las 25 existentes no se tocan), `tests/core/core_tests.vcxproj`
 
 **Referencias (solo lectura):** `spikes/fruc/fruc_spike.cpp` (secuencia de FRUC que funciona en este equipo: `ID3D11Device5`, `ID3D11Fence` compartido, tres texturas `R8G8B8A8_UNORM` con `SHARED | SHARED_NTHANDLE`, carga dinámica, marcas de tiempo en ms), `spikes/fruc_multi/fruc_multi.cpp` (esperas de fence y `Flush` tras cada `Signal`), `third_party/optical_flow_sdk/NvOFFRUC/Interface/NvOFFRUC.h`.
 
 **Interfaces:**
-- Produces: estas adiciones a `include/rtxenh.h`, exactamente así.
+- Produces: estas adiciones a `include/gpuenh.h`, exactamente así.
 
-En `rtxenh_status`, antes de `RTXENH_ERR_INTERNAL`:
+En `gpuenh_status`, antes de `GPUENH_ERR_INTERNAL`:
 
 ```c
-    RTXENH_ERR_FRUC_UNAVAILABLE = 9,
+    GPUENH_ERR_FRUC_UNAVAILABLE = 9,
 ```
 
 Antes del cierre de `extern "C"`:
 
 ```c
-typedef struct rtxenh_fruc rtxenh_fruc;
+typedef struct gpuenh_fruc gpuenh_fruc;
 
 /* One FRUC instance per process. Frames are RGBA8 or NV12 in CPU memory. */
-RTXENH_API rtxenh_status rtxenh_fruc_create(rtxenh_session* session, uint32_t width, uint32_t height,
-                                            rtxenh_fruc** out_fruc);
-RTXENH_API rtxenh_status rtxenh_fruc_set_colorspace(rtxenh_fruc* fruc, int32_t matrix, int32_t full_range);
+GPUENH_API gpuenh_status gpuenh_fruc_create(gpuenh_session* session, uint32_t width, uint32_t height,
+                                            gpuenh_fruc** out_fruc);
+GPUENH_API gpuenh_status gpuenh_fruc_set_colorspace(gpuenh_fruc* fruc, int32_t matrix, int32_t full_range);
 
 /* Feeds the next source frame; its time is frame->timestamp_ms and must increase strictly.
    out_frame != NULL: receives the frame interpolated at out_timestamp_ms, which must lie strictly
    between the previous frame's timestamp and this one. *out_repeated is set to 1 when the library
    returned the previous frame instead of an interpolation, else 0.
    out_frame == NULL: only advances the state. The first frame must be fed this way. */
-RTXENH_API rtxenh_status rtxenh_fruc_process(rtxenh_fruc* fruc, const rtxenh_frame* frame,
-                                             double out_timestamp_ms, rtxenh_frame* out_frame,
+GPUENH_API gpuenh_status gpuenh_fruc_process(gpuenh_fruc* fruc, const gpuenh_frame* frame,
+                                             double out_timestamp_ms, gpuenh_frame* out_frame,
                                              int32_t* out_repeated);
-RTXENH_API void          rtxenh_fruc_destroy(rtxenh_fruc* fruc);
+GPUENH_API void          gpuenh_fruc_destroy(gpuenh_fruc* fruc);
 ```
 
 Semántica:
-- `rtxenh_query_capabilities`: `fruc_available = 1` si `NvOFFRUC.dll` y `cudart64_110.dll` están en la carpeta de DLL de la sesión; no crea ninguna instancia.
-- `rtxenh_fruc_create`: `RTXENH_ERR_MISSING_DLL` si falta alguna de las dos DLL (el mensaje nombra cuál). `RTXENH_ERR_FRUC_UNAVAILABLE` si ya hay una instancia viva en el proceso, si la GPU no tiene Optical Flow (`NvOFFRUC_ERR_NvOFFRUC_NOT_SUPPORTED`), o si la creación o el registro fallan; el mensaje incluye el valor numérico de `NvOFFRUC_STATUS`. `RTXENH_ERR_INVALID_ARG` con dimensiones 0, mayores de 16384, o punteros nulos. `RTXENH_ERR_DEVICE` si el dispositivo no ofrece `ID3D11Device5` o no se puede crear el fence.
-- `rtxenh_fruc_process`: `RTXENH_ERR_INVALID_ARG` si el fotograma no coincide en tamaño, si la marca de tiempo no crece, si `out_frame != NULL` en la primera llamada, si `out_timestamp_ms` no está estrictamente entre las dos marcas, o si `out_frame != NULL` y `out_repeated == NULL`. NV12 con lado impar → `RTXENH_ERR_INVALID_ARG`. Con `out_frame == NULL` se llama a la biblioteca con `bSkipWarp = 1`.
+- `gpuenh_query_capabilities`: `fruc_available = 1` si `NvOFFRUC.dll` y `cudart64_110.dll` están en la carpeta de DLL de la sesión; no crea ninguna instancia.
+- `gpuenh_fruc_create`: `GPUENH_ERR_MISSING_DLL` si falta alguna de las dos DLL (el mensaje nombra cuál). `GPUENH_ERR_FRUC_UNAVAILABLE` si ya hay una instancia viva en el proceso, si la GPU no tiene Optical Flow (`NvOFFRUC_ERR_NvOFFRUC_NOT_SUPPORTED`), o si la creación o el registro fallan; el mensaje incluye el valor numérico de `NvOFFRUC_STATUS`. `GPUENH_ERR_INVALID_ARG` con dimensiones 0, mayores de 16384, o punteros nulos. `GPUENH_ERR_DEVICE` si el dispositivo no ofrece `ID3D11Device5` o no se puede crear el fence.
+- `gpuenh_fruc_process`: `GPUENH_ERR_INVALID_ARG` si el fotograma no coincide en tamaño, si la marca de tiempo no crece, si `out_frame != NULL` en la primera llamada, si `out_timestamp_ms` no está estrictamente entre las dos marcas, o si `out_frame != NULL` y `out_repeated == NULL`. NV12 con lado impar → `GPUENH_ERR_INVALID_ARG`. Con `out_frame == NULL` se llama a la biblioteca con `bSkipWarp = 1`.
 - Tras destruir la instancia se puede crear otra en el mismo proceso.
 - La conversión NV12 ↔ RGBA reutiliza `ColorConverter` de M2, que hoy está ligado a un objeto VSR; se generaliza lo justo para que FRUC lo use con texturas del mismo tamaño en ambos sentidos. El comportamiento de VSR no cambia.
 
 **Contenido de prueba.** FRUC repite fotogramas con bordes duros (hecho 6). Las pruebas generan en código una textura suave que se desplaza: suma de tres o cuatro sinusoides bidimensionales de periodos entre 60 y 400 píxeles, con fases distintas por canal, desplazada `dx` píxeles por fotograma. `pattern(t)` da el fotograma exacto en cualquier instante, real o intermedio, y sirve de verdad de referencia. Si con ese patrón la biblioteca marca repetición, se ajusta el patrón (más o menos frecuencias, menos desplazamiento), nunca los umbrales ni las comprobaciones.
 
-- [ ] **Step 1: Añadir a `include/rtxenh.h`** las adiciones de arriba. Añadir al `.vcxproj` del núcleo y al de pruebas la copia de `NvOFFRUC.dll` y `cudart64_110.dll` a `build/<Configuración>/`.
+- [ ] **Step 1: Añadir a `include/gpuenh.h`** las adiciones de arriba. Añadir al `.vcxproj` del núcleo y al de pruebas la copia de `NvOFFRUC.dll` y `cudart64_110.dll` a `build/<Configuración>/`.
 
 - [ ] **Step 2: Escribir las pruebas que fallan**
 
@@ -107,44 +107,44 @@ Semántica:
 ```cpp
 // fruc_caps: capabilities.fruc_available == 1
 // fruc_null_args: create(nullptr,...), create(s,0,360,&f), create(s,640,360,nullptr),
-//     process(nullptr,...), set_colorspace(nullptr,0,0) == RTXENH_ERR_INVALID_ARG; destroy(nullptr) does not crash
+//     process(nullptr,...), set_colorspace(nullptr,0,0) == GPUENH_ERR_INVALID_ARG; destroy(nullptr) does not crash
 // fruc_missing_dll: a session created on a folder that has nvngx_vsr.dll but not NvOFFRUC.dll
 //     (copy nvngx_vsr.dll to a temp folder): capabilities.fruc_available == 0;
-//     create == RTXENH_ERR_MISSING_DLL and the message contains "NvOFFRUC.dll"
-// fruc_midpoint: feed pattern(0) with out NULL, feed pattern(40) asking 20 -> RTXENH_OK, repeated == 0,
+//     create == GPUENH_ERR_MISSING_DLL and the message contains "NvOFFRUC.dll"
+// fruc_midpoint: feed pattern(0) with out NULL, feed pattern(40) asking 20 -> GPUENH_OK, repeated == 0,
 //     mse(out, pattern(20)) < mse(out, pattern(0)) and < mse(out, pattern(40))
 // fruc_fractions: for fractions 0.25 and 0.75 between pattern(0) and pattern(40), repeated == 0 and the
 //     output is closer (mse) to pattern at that instant than to pattern at the other fraction
 //     (out(0.25) closer to pattern(10) than to pattern(30); out(0.75) the reverse)
-// fruc_sequence: feed 10 frames in a row asking the midpoint each time (from the second on): all RTXENH_OK;
+// fruc_sequence: feed 10 frames in a row asking the midpoint each time (from the second on): all GPUENH_OK;
 //     at least 8 of 9 have repeated == 0 and are closer to their own midpoint truth than to either neighbour
 // fruc_skip_advances: feed pattern(0) NULL, pattern(40) NULL (skip), pattern(80) asking 60 ->
 //     mse(out, pattern(60)) < mse(out, pattern(20)): the skipped frame became the previous frame
-// fruc_first_must_skip: first process with out_frame != NULL == RTXENH_ERR_INVALID_ARG
-// fruc_bad_timestamps: second frame with the same or a smaller timestamp == RTXENH_ERR_INVALID_ARG;
-//     out_timestamp equal to either end or outside the pair == RTXENH_ERR_INVALID_ARG;
-//     out_frame != NULL with out_repeated == NULL == RTXENH_ERR_INVALID_ARG
-// fruc_size_mismatch: frame 320x240 on a 640x360 instance == RTXENH_ERR_INVALID_ARG
-// fruc_single_instance: second create while one is alive == RTXENH_ERR_FRUC_UNAVAILABLE;
+// fruc_first_must_skip: first process with out_frame != NULL == GPUENH_ERR_INVALID_ARG
+// fruc_bad_timestamps: second frame with the same or a smaller timestamp == GPUENH_ERR_INVALID_ARG;
+//     out_timestamp equal to either end or outside the pair == GPUENH_ERR_INVALID_ARG;
+//     out_frame != NULL with out_repeated == NULL == GPUENH_ERR_INVALID_ARG
+// fruc_size_mismatch: frame 320x240 on a 640x360 instance == GPUENH_ERR_INVALID_ARG
+// fruc_single_instance: second create while one is alive == GPUENH_ERR_FRUC_UNAVAILABLE;
 //     after destroying the first, create succeeds and fruc_midpoint behaviour holds on the new one
-// fruc_nv12: the same as fruc_midpoint with NV12 frames (BT.709 limited) in and out: RTXENH_OK,
+// fruc_nv12: the same as fruc_midpoint with NV12 frames (BT.709 limited) in and out: GPUENH_OK,
 //     repeated == 0, luma mse against truth smaller than against either neighbour;
 //     mean Cb and Cr of the output within 4 of those of the truth frame
-// fruc_repeat_reported: feed two frames of unrelated random noise asking the midpoint -> RTXENH_OK and
+// fruc_repeat_reported: feed two frames of unrelated random noise asking the midpoint -> GPUENH_OK and
 //     repeated == 1 (the status is success; the flag carries the information)
 // fruc_with_vsr: on one session, a vsr and a fruc alive together: vsr_process and fruc_process
-//     alternate 5 times, all RTXENH_OK
-// fruc_reuse: create/process 3 frames/destroy, 3 times in a row on one session: all RTXENH_OK
+//     alternate 5 times, all GPUENH_OK
+// fruc_reuse: create/process 3 frames/destroy, 3 times in a row on one session: all GPUENH_OK
 ```
 
 - [ ] **Step 3: Comprobar que fallan**
 
 Run: `& "C:\Program Files\Microsoft Visual Studio\18\Community\MSBuild\Current\Bin\MSBuild.exe" tests\core\core_tests.vcxproj /p:Configuration=Release /p:Platform=x64 /v:minimal; build\Release\core_tests.exe`
-Expected: las 25 anteriores `PASS`; las nuevas `FAIL`; salida 1. (Definiciones provisionales que devuelvan `RTXENH_ERR_NOT_IMPLEMENTED` para que enlace.)
+Expected: las 25 anteriores `PASS`; las nuevas `FAIL`; salida 1. (Definiciones provisionales que devuelvan `GPUENH_ERR_NOT_IMPLEMENTED` para que enlace.)
 
 - [ ] **Step 4: Implementar `fruc.cpp`** y los cambios de sesión y conversión.
 
-Toda espera sobre el fence tiene un tiempo máximo de 10 s; al vencer, `RTXENH_ERR_INTERNAL` con mensaje, nunca un bloqueo indefinido.
+Toda espera sobre el fence tiene un tiempo máximo de 10 s; al vencer, `GPUENH_ERR_INTERNAL` con mensaje, nunca un bloqueo indefinido.
 
 - [ ] **Step 5: Comprobar que pasan**
 
@@ -160,15 +160,15 @@ Archivos tocados; salida de los pasos 3 y 5; los valores de `mse` medidos en `fr
 ### Task 2: Motor — planificación de fotogramas, carriles y tubería
 
 **Files:**
-- Create: `src/RtxEnhancer.Engine/Interpolation/FrameSchedule.cs`, `IFrameInterpolator.cs`, `FrucWorkerProtocol.cs`, `FrucWorkerHost.cs`, `FrucLaneInterpolator.cs`
-- Modify: `src/RtxEnhancer.Engine/Core/ICore.cs`, `NativeMethods.cs`, `NativeCore.cs` (añadir), `Video/VideoJob.cs`, `Video/FfmpegPipePipeline.cs`, `Video/FfmpegArguments.cs`
-- Create: `tests/RtxEnhancer.FakeWorker/RtxEnhancer.FakeWorker.csproj`, `Program.cs` (ejecutable auxiliar falso para pruebas)
-- Modify: `tests/RtxEnhancer.Engine.Tests/RtxEnhancer.Engine.Tests.csproj`, `FakeCore.cs`
-- Create: `tests/RtxEnhancer.Engine.Tests/FrameScheduleTests.cs`, `FrucWorkerProtocolTests.cs`, `FrucLaneInterpolatorTests.cs`, `InterpolationPipelineTests.cs`
+- Create: `src/GpuEnhancer.Engine/Interpolation/FrameSchedule.cs`, `IFrameInterpolator.cs`, `FrucWorkerProtocol.cs`, `FrucWorkerHost.cs`, `FrucLaneInterpolator.cs`
+- Modify: `src/GpuEnhancer.Engine/Core/ICore.cs`, `NativeMethods.cs`, `NativeCore.cs` (añadir), `Video/VideoJob.cs`, `Video/FfmpegPipePipeline.cs`, `Video/FfmpegArguments.cs`
+- Create: `tests/GpuEnhancer.FakeWorker/GpuEnhancer.FakeWorker.csproj`, `Program.cs` (ejecutable auxiliar falso para pruebas)
+- Modify: `tests/GpuEnhancer.Engine.Tests/GpuEnhancer.Engine.Tests.csproj`, `FakeCore.cs`
+- Create: `tests/GpuEnhancer.Engine.Tests/FrameScheduleTests.cs`, `FrucWorkerProtocolTests.cs`, `FrucLaneInterpolatorTests.cs`, `InterpolationPipelineTests.cs`
 
 **Interfaces:**
-- Consumes: el motor de M2; las adiciones a `rtxenh.h` de la tarea 1 (leer ese bloque).
-- Produces (espacio de nombres `RtxEnhancer.Engine`):
+- Consumes: el motor de M2; las adiciones a `gpuenh.h` de la tarea 1 (leer ese bloque).
+- Produces (espacio de nombres `GpuEnhancer.Engine`):
 
 ```csharp
 // --- Core access (added to ICore) ---
@@ -236,7 +236,7 @@ Reglas:
 - **Tubería** (`FfmpegPipePipeline`), cuando `TargetFps != null`: valida que `Worker` no sea nulo y que `FrucLaneInterpolator.IsAvailable` sea verdadero (si no, `EngineException` con el motivo); crea el `FrameSchedule` con los fps constantes de la fuente; el codificador recibe `-r OutNum/OutDen`. Orden `InterpolateFirst`: decodificar → interpolar al tamaño de entrada → VSR sobre cada fotograma de salida (si `Scale != null`) → codificar. Orden `UpscaleFirst`: decodificar → VSR → interpolar al tamaño de salida → codificar. `Scale == null`: sin VSR en ningún orden; el tamaño de salida es el de entrada redondeado a par. `Scale == null` y `TargetFps == null` → `EngineException` ("nada que hacer"). Los fotogramas se emiten en orden de índice de salida. `FramesTotal` del progreso son fotogramas de salida. `VideoResult.Frames` son fotogramas de salida.
 - **Límite de segmento**: con `Duration`, la cuenta de fotogramas reales se toma de los realmente decodificados, no de la estimación.
 - **`FakeCore.CreateFruc`**: devuelve un `IFruc` falso que mezcla linealmente los dos fotogramas según la fracción y nunca marca repetición, salvo que se le programe repetir.
-- **`RtxEnhancer.FakeWorker`**: ejecutable de consola que llama a `FrucWorkerHost.Run` con el FRUC falso; con `--probe` sale con 0; con `--fail-at N` devuelve error en el fotograma N; con `--hang-at N` deja de responder en el fotograma N; con `--probe-fail` sale con 1 escribiendo un motivo. El proyecto de pruebas lo referencia y lo copia a su carpeta de salida.
+- **`GpuEnhancer.FakeWorker`**: ejecutable de consola que llama a `FrucWorkerHost.Run` con el FRUC falso; con `--probe` sale con 0; con `--fail-at N` devuelve error en el fotograma N; con `--hang-at N` deja de responder en el fotograma N; con `--probe-fail` sale con 1 escribiendo un motivo. El proyecto de pruebas lo referencia y lo copia a su carpeta de salida.
 - **`NativeCore.CreateFruc`**: refleja la API nativa. Sin pruebas en esta tarea.
 
 - [ ] **Step 1: Escribir las pruebas que fallan**
@@ -309,14 +309,14 @@ Reglas:
 
 - [ ] **Step 2: Comprobar que fallan**
 
-Run: `dotnet test tests\RtxEnhancer.Engine.Tests -c Release -v minimal`
+Run: `dotnet test tests\GpuEnhancer.Engine.Tests -c Release -v minimal`
 Expected: no compila o las nuevas en rojo; las 102 anteriores intactas.
 
 - [ ] **Step 3: Implementar.**
 
 - [ ] **Step 4: Comprobar que pasan**
 
-Run: `dotnet test tests\RtxEnhancer.Engine.Tests -c Release -v minimal`, tres veces seguidas.
+Run: `dotnet test tests\GpuEnhancer.Engine.Tests -c Release -v minimal`, tres veces seguidas.
 Expected: todo en verde las tres veces, 0 advertencias.
 
 - [ ] **Step 5: Informe**
@@ -330,25 +330,25 @@ Archivos tocados, recuento de las tres ejecuciones, y cada desviación con su mo
 Empieza cuando las tareas 1 y 2 están aceptadas.
 
 **Files:**
-- Modify: `src/RtxEnhancer.Cli/Program.cs`, `CliOptions.cs`, `RtxEnhancer.Cli.csproj`
-- Modify: `tests/RtxEnhancer.Cli.Tests/CliOptionsTests.cs`
-- Create: `tests/RtxEnhancer.Cli.Tests/FpsEndToEndTests.cs`
+- Modify: `src/GpuEnhancer.Cli/Program.cs`, `CliOptions.cs`, `GpuEnhancer.Cli.csproj`
+- Modify: `tests/GpuEnhancer.Cli.Tests/CliOptionsTests.cs`
+- Create: `tests/GpuEnhancer.Cli.Tests/FpsEndToEndTests.cs`
 
 **Interfaces:**
 
 ```
-rtxenh video <entrada> [...opciones de M2...] [--fps 60|120] [--order interp-first|upscale-first] [--no-upscale]
-rtxenh info        (la línea FRUC pasa a reflejar la disponibilidad real)
-rtxenh fruc-worker [--probe]      (uso interno; no aparece en la ayuda)
+gpuenh video <entrada> [...opciones de M2...] [--fps 60|120] [--order interp-first|upscale-first] [--no-upscale]
+gpuenh info        (la línea FRUC pasa a reflejar la disponibilidad real)
+gpuenh fruc-worker [--probe]      (uso interno; no aparece en la ayuda)
 ```
 
 - `--fps`: objetivo. `--no-upscale`: sin VSR (`Scale = null`); incompatible con `--scale`, `--size` y `--quality`. `--no-upscale` sin `--fps` → error de uso. `--order` sin `--fps` → error de uso. Sin `--no-upscale`, el comportamiento de escala de M2 no cambia (2x por defecto).
 - Nombre por defecto: se añade `_<fps>fps` a la etiqueta (`clip_2x_60fps.mp4`; con `--no-upscale`, `clip_60fps.mp4`; con salida 59,94, `clip_2x_59.94fps.mp4`).
 - `fruc-worker`: crea `NativeCore` con la carpeta del ejecutable y ejecuta `FrucWorkerHost.Run` sobre la entrada y salida estándar en binario. No escribe nada más en stdout. `--probe`: intenta crear y destruir una instancia de FRUC de 640×360; sale con 0, o con 1 y el motivo en stderr.
-- El motor recibe como `WorkerCommand` el propio `rtxenh.exe` con el argumento `fruc-worker`.
+- El motor recibe como `WorkerCommand` el propio `gpuenh.exe` con el argumento `fruc-worker`.
 - `info`: `FRUC: disponible` / `FRUC: no disponible (<motivo>)`, usando `FrucLaneInterpolator.IsAvailable`.
 - Salida al terminar: la línea `Listo:` de M2 informa los fps de salida. Línea previa `Fotogramas interpolados: <n> (<r> repetidos por baja confianza)`. Si los repetidos superan el 10 % de los interpolados: `Aviso: FRUC repitió muchos fotogramas; el movimiento puede verse menos fluido en este material.`
-- El `.csproj` copia también `NvOFFRUC.dll` y `cudart64_110.dll` junto a `rtxenh.exe`.
+- El `.csproj` copia también `NvOFFRUC.dll` y `cudart64_110.dll` junto a `gpuenh.exe`.
 
 - [ ] **Step 1: Escribir las pruebas que fallan**
 
@@ -364,7 +364,7 @@ rtxenh fruc-worker [--probe]      (uso interno; no aparece en la ayuda)
 // Default_names:       2x + 60 -> "clip_2x_60fps.mp4"; no-upscale + 120 -> "clip_120fps.mp4";
 //                      2x + 60000/1001 -> "clip_2x_59.94fps.mp4"
 
-// FpsEndToEndTests: rtxenh.exe against the real DLLs and GPU. Clips of 2 s at 640x360 made from a smooth
+// FpsEndToEndTests: gpuenh.exe against the real DLLs and GPU. Clips of 2 s at 640x360 made from a smooth
 // moving pattern (ffmpeg: a scrolling blurred gradient or "mandelbrot"), not testsrc, so FRUC does not repeat.
 // Info_fruc:           "info" has the line "FRUC: disponible"
 // Worker_probe:        "fruc-worker --probe" exits 0
@@ -383,17 +383,17 @@ rtxenh fruc-worker [--probe]      (uso interno; no aparece en la ayuda)
 //                      and the exit code is still 0
 // Already_60:          a 60 fps clip with "--fps 60" -> exit 1, stderr says it already has 60 fps, no output
 // Segment:             "--fps 60 --no-upscale --start 0.5 --duration 1" -> frame count within 2 of 60
-// No_orphans:          after each run above, no rtxenh.exe child of the test is left (track by parent process id)
+// No_orphans:          after each run above, no gpuenh.exe child of the test is left (track by parent process id)
 // M2_still_works:      one M2 video test (mp4 2x without --fps) and one M1 image test repeated here
 ```
 
-- [ ] **Step 2: Comprobar que fallan.** Run: `dotnet test tests\RtxEnhancer.Cli.Tests -c Release -v minimal`.
+- [ ] **Step 2: Comprobar que fallan.** Run: `dotnet test tests\GpuEnhancer.Cli.Tests -c Release -v minimal`.
 
 - [ ] **Step 3: Implementar.**
 
 - [ ] **Step 4: Comprobar que pasan**
 
-Run: `dotnet test RtxEnhancer.sln -c Release -v minimal`
+Run: `dotnet test GpuEnhancer.sln -c Release -v minimal`
 Expected: todo en verde, 0 advertencias. Si `Really_interpolated` o `Low_repeats` fallan, el defecto está en el núcleo o en el motor: no ajustar la prueba; informar los valores medidos.
 
 - [ ] **Step 5: Informe.** Archivos tocados, recuento, salida literal de una ejecución `--fps 120`, valores medidos de `Really_interpolated`, desviaciones. Sin commit.
@@ -409,8 +409,8 @@ Expected: todo en verde, 0 advertencias. Si `Really_interpolated` o `Low_repeats
 
 ```bash
 git add include src/core tests/core && git commit -m "feat(core): FRUC frame interpolation"
-git add src/RtxEnhancer.Engine tests/RtxEnhancer.Engine.Tests tests/RtxEnhancer.FakeWorker RtxEnhancer.sln && git commit -m "feat(engine): frame schedule, FRUC lanes and interpolation pipeline"
-git add src/RtxEnhancer.Cli tests/RtxEnhancer.Cli.Tests && git commit -m "feat(cli): --fps with FRUC worker processes"
+git add src/GpuEnhancer.Engine tests/GpuEnhancer.Engine.Tests tests/GpuEnhancer.FakeWorker GpuEnhancer.sln && git commit -m "feat(engine): frame schedule, FRUC lanes and interpolation pipeline"
+git add src/GpuEnhancer.Cli tests/GpuEnhancer.Cli.Tests && git commit -m "feat(cli): --fps with FRUC worker processes"
 git add spikes/fruc_multi spikes/fruc_frac && git commit -m "spike: FRUC multi-instance and fractional timestamps"
 ```
 

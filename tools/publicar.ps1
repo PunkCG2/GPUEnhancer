@@ -1,21 +1,21 @@
-# Publica RTX Enhancer como carpeta portable (dist\RtxEnhancer) y ZIP.
+# Publica GPU Enhancer como carpeta portable (dist\GpuEnhancer) y ZIP.
 # Uso: pwsh -File tools\publicar.ps1
 #
-# El paquete no lleva .NET ni ffmpeg: el lanzador (RtxEnhancer.exe) usa el .NET del sistema o lo descarga, y la
-# aplicación (app\RtxEnhancer.exe) usa el ffmpeg del sistema o lo descarga.
+# El paquete no lleva .NET ni ffmpeg: el lanzador (GpuEnhancer.exe) usa el .NET del sistema o lo descarga, y la
+# aplicación (app\GpuEnhancer.exe) usa el ffmpeg del sistema o lo descarga.
 
 $ErrorActionPreference = 'Stop'
 
 # All paths come from the script location, so the folder it is run from does not matter.
 $raiz      = [System.IO.Path]::GetFullPath((Join-Path $PSScriptRoot '..'))
 $dist      = Join-Path $raiz 'dist'
-$salida    = Join-Path $dist 'RtxEnhancer'
+$salida    = Join-Path $dist 'GpuEnhancer'
 $appDir    = Join-Path $salida 'app'
 $obj       = Join-Path $dist 'obj'
-$appProj   = Join-Path $raiz 'src\RtxEnhancer.App\RtxEnhancer.App.csproj'
-$nativo    = Join-Path $raiz 'src\core\rtxenh.vcxproj'
+$appProj   = Join-Path $raiz 'src\GpuEnhancer.App\GpuEnhancer.App.csproj'
+$nativo    = Join-Path $raiz 'src\core\gpuenh.vcxproj'
 $lanzProj  = Join-Path $raiz 'src\launcher\launcher.vcxproj'
-$lanzExe   = Join-Path $raiz 'build\Release\launcher\RtxEnhancer.exe'
+$lanzExe   = Join-Path $raiz 'build\Release\launcher\GpuEnhancer.exe'
 $plantilla = Join-Path $raiz 'tools\LICENCIAS.plantilla.txt'
 $eulaNvidia = Join-Path $raiz 'tools\NVIDIA-EULA.txt'
 $frucSetup = Join-Path $raiz 'tools\FRUC-SETUP.txt'
@@ -61,20 +61,20 @@ if (-not (Test-Path -LiteralPath $lanzExe)) { Stop-Publicacion "No se generó el
 
 # 2. Clean the two output folders this script owns, then publish the application into app\.
 #    Framework-dependent: .NET comes from the system or from the launcher's download.
-Remove-Carpeta $salida '\dist\RtxEnhancer'
+Remove-Carpeta $salida '\dist\GpuEnhancer'
 Remove-Carpeta $obj '\dist\obj'
 Write-Host 'Publicando la aplicación (dependiente del sistema, win-x64)...'
 dotnet publish $appProj -c Release -r win-x64 --self-contained false --artifacts-path $obj -o $appDir
 if ($LASTEXITCODE -ne 0) { Stop-Publicacion "dotnet publish falló (código $LASTEXITCODE)." }
 
 # 3. Version from the published executable, without the +commit suffix.
-$exe = Join-Path $appDir 'RtxEnhancer.exe'
-if (-not (Test-Path -LiteralPath $exe)) { Stop-Publicacion "No se generó RtxEnhancer.exe en '$appDir'." }
+$exe = Join-Path $appDir 'GpuEnhancer.exe'
+if (-not (Test-Path -LiteralPath $exe)) { Stop-Publicacion "No se generó GpuEnhancer.exe en '$appDir'." }
 $version = (Get-Item -LiteralPath $exe).VersionInfo.ProductVersion -replace '\+.*$', ''
 Write-Host "Versión: $version"
 
 # 4. The launcher goes to the root of the package.
-$lanzDestino = Join-Path $salida 'RtxEnhancer.exe'
+$lanzDestino = Join-Path $salida 'GpuEnhancer.exe'
 Copy-Item -LiteralPath $lanzExe -Destination $lanzDestino -Force
 
 # 5. Generative model: optional. Missing files are a warning, not a failure.
@@ -153,7 +153,7 @@ Get-ChildItem -LiteralPath $salida -Recurse -File |
     Where-Object { $_.Extension -eq '.pdb' -or $_.Name -eq 'DirectML.Debug.dll' -or $_.Name -eq 'onnxruntime.lib' } |
     Remove-Item -Force
 
-$requeridos = 'RtxEnhancer.exe', 'RtxEnhancer.dll', 'RtxEnhancer.runtimeconfig.json', 'rtxenh.dll', 'nvngx_vsr.dll',
+$requeridos = 'GpuEnhancer.exe', 'GpuEnhancer.dll', 'GpuEnhancer.runtimeconfig.json', 'gpuenh.dll', 'nvngx_vsr.dll',
               'onnxruntime.dll', 'DirectML.dll'
 foreach ($f in $requeridos) {
     if (-not (Test-Path -LiteralPath (Join-Path $appDir $f))) { Stop-Publicacion "Falta app\$f en el paquete." }
@@ -171,7 +171,7 @@ if (Test-Path -LiteralPath (Join-Path $appDir 'ffmpeg')) {
 
 # The worker mode of the application must run: exit code 0 expected.
 $probe = Start-Process -FilePath $exe -ArgumentList 'fruc-worker', '--probe' -Wait -PassThru -NoNewWindow
-if ($probe.ExitCode -ne 0) { Stop-Publicacion "app\RtxEnhancer.exe fruc-worker --probe devolvió $($probe.ExitCode)." }
+if ($probe.ExitCode -ne 0) { Stop-Publicacion "app\GpuEnhancer.exe fruc-worker --probe devolvió $($probe.ExitCode)." }
 Write-Host 'Comprobación fruc-worker --probe: correcta.'
 
 # NVIDIA's Optical Flow licence does not allow shipping these: the probe used them, the package leaves them out. FRUC-SETUP.txt tells the user how to add them.
@@ -185,17 +185,17 @@ foreach ($f in $frucDlls) {
 }
 
 # The launcher must find .NET and the application. NO_START: it does everything but open the window.
-$env:RTXENH_LAUNCHER_NO_START = '1'
+$env:GPUENH_LAUNCHER_NO_START = '1'
 try {
     $lanz = Start-Process -FilePath $lanzDestino -Wait -PassThru -NoNewWindow
 } finally {
-    Remove-Item Env:\RTXENH_LAUNCHER_NO_START -ErrorAction SilentlyContinue
+    Remove-Item Env:\GPUENH_LAUNCHER_NO_START -ErrorAction SilentlyContinue
 }
 if ($lanz.ExitCode -ne 0) { Stop-Publicacion "El lanzador devolvió $($lanz.ExitCode) (se esperaba 0)." }
 Write-Host 'Comprobación del lanzador: correcta.'
 
-# 8. ZIP with the top-level folder RtxEnhancer\.
-$zip = Join-Path $dist "RtxEnhancer-$version-win-x64.zip"
+# 8. ZIP with the top-level folder GpuEnhancer\.
+$zip = Join-Path $dist "GpuEnhancer-$version-win-x64.zip"
 if (Test-Path -LiteralPath $zip) { Remove-Item -LiteralPath $zip -Force }
 Add-Type -AssemblyName System.IO.Compression.FileSystem
 [System.IO.Compression.ZipFile]::CreateFromDirectory($salida, $zip, [System.IO.Compression.CompressionLevel]::Optimal, $true)

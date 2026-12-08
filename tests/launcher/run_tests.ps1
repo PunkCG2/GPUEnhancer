@@ -1,6 +1,6 @@
-# run_tests.ps1 - launcher tests: the library tests (launcher_tests.exe) and exe-level checks of RtxEnhancer.exe.
+# run_tests.ps1 - launcher tests: the library tests (launcher_tests.exe) and exe-level checks of GpuEnhancer.exe.
 #
-# Needs the built outputs: build\Release\launcher_tests.exe and build\Release\launcher\RtxEnhancer.exe.
+# Needs the built outputs: build\Release\launcher_tests.exe and build\Release\launcher\GpuEnhancer.exe.
 # No internet: a local HTTP server on 127.0.0.1 serves the fixtures. The launcher's download URLs are fixed in
 # pinned.h, so the exe-level checks never reach the download path (a .NET copy is always present for them).
 # Everything created is under a temp folder that is removed at the end; no process is left running.
@@ -10,7 +10,7 @@ $ErrorActionPreference = 'Stop'
 $repo = Split-Path -Parent (Split-Path -Parent $PSScriptRoot)
 $buildDir = Join-Path $repo 'build\Release'
 $testExe = Join-Path $buildDir 'launcher_tests.exe'
-$launcherExe = Join-Path $buildDir 'launcher\RtxEnhancer.exe'
+$launcherExe = Join-Path $buildDir 'launcher\GpuEnhancer.exe'
 foreach ($f in @($testExe, $launcherExe)) {
     if (-not (Test-Path -LiteralPath $f)) {
         [Console]::Error.WriteLine("Missing $f. Build the launcher projects first.")
@@ -20,7 +20,7 @@ foreach ($f in @($testExe, $launcherExe)) {
 
 $runId = [guid]::NewGuid().ToString('N')
 $tempRoot = [IO.Path]::GetTempPath()
-$work = Join-Path $tempRoot ('rtxenh-launcher-tests-' + $runId)
+$work = Join-Path $tempRoot ('gpuenh-launcher-tests-' + $runId)
 $fixtures = Join-Path $work 'fixtures'
 $enye = [string][char]0x00F1
 $emoji = [char]::ConvertFromUtf32(0x1F600)
@@ -133,15 +133,15 @@ function New-FakeDotnet([string]$root) {
     }
 }
 
-# A launcher folder: RtxEnhancer.exe (the real launcher), app\RtxEnhancer.exe (this test program acting as the
+# A launcher folder: GpuEnhancer.exe (the real launcher), app\GpuEnhancer.exe (this test program acting as the
 # app, see launcher_tests.cpp), and optionally a dotnet folder beside the launcher.
 function New-LauncherFolder([string]$folder, [bool]$withApp, [bool]$withBesideDotnet) {
     New-Item -ItemType Directory -Path $folder -Force | Out-Null
-    Copy-Item -LiteralPath $launcherExe -Destination (Join-Path $folder 'RtxEnhancer.exe')
+    Copy-Item -LiteralPath $launcherExe -Destination (Join-Path $folder 'GpuEnhancer.exe')
     if ($withApp) {
         $app = Join-Path $folder 'app'
         New-Item -ItemType Directory -Path $app -Force | Out-Null
-        Copy-Item -LiteralPath $testExe -Destination (Join-Path $app 'RtxEnhancer.exe')
+        Copy-Item -LiteralPath $testExe -Destination (Join-Path $app 'GpuEnhancer.exe')
     }
     if ($withBesideDotnet) { New-FakeDotnet (Join-Path $folder 'dotnet') }
 }
@@ -344,18 +344,18 @@ try {
     # Hostile archive: parent escape, drive path, absolute path, a symbolic link and a file through it.
     $drive = [IO.Path]::GetPathRoot($work)
     New-TestZip (Join-Path $fixtures 'hostile.zip') @(
-        @{ Name = "..\rtxenh_escape_$runId.txt"; Text = 'escape' },
-        @{ Name = "$($drive)rtxenh_drive_$runId.txt"; Text = 'drive' },
-        @{ Name = "\rtxenh_abs_$runId.txt"; Text = 'absolute' },
+        @{ Name = "..\gpuenh_escape_$runId.txt"; Text = 'escape' },
+        @{ Name = "$($drive)gpuenh_drive_$runId.txt"; Text = 'drive' },
+        @{ Name = "\gpuenh_abs_$runId.txt"; Text = 'absolute' },
         @{ Name = 'lnk'; Text = '..'; Link = $true },
-        @{ Name = "lnk/rtxenh_link_$runId.txt"; Text = 'link' },
+        @{ Name = "lnk/gpuenh_link_$runId.txt"; Text = 'link' },
         @{ Name = 'ok.txt'; Text = 'ok' })
 
     # Link only, with no ".." in any name: passes the listing check, so tar.exe or the link check must stop it.
     # Written by hand: ZipArchive records Windows as the creator, and tar then ignores the Unix link mode.
     New-RawUnixZip (Join-Path $fixtures 'link.zip') @(
         @{ Name = 'lnk'; Text = '..'; Link = $true },
-        @{ Name = "lnk/rtxenh_link_$runId.txt"; Text = 'link' })
+        @{ Name = "lnk/gpuenh_link_$runId.txt"; Text = 'link' })
 
     # Local server on 127.0.0.1, port chosen by the OS.
     $state = [hashtable]::Synchronized(@{
@@ -399,11 +399,11 @@ try {
     $L1 = Join-Path $work 'exe1'
     New-LauncherFolder $L1 $true $false
     $rec1 = Join-Path $work 'rec-e1.txt'
-    $r1 = Invoke-Tool (Join-Path $L1 'RtxEnhancer.exe') $argsE1 @{
+    $r1 = Invoke-Tool (Join-Path $L1 'GpuEnhancer.exe') $argsE1 @{
         DOTNET_ROOT = $sysRoot
-        RTXENH_LAUNCHER_FORCE_PRIVATE = $null
-        RTXENH_LAUNCHER_NO_START = $null
-        RTXENH_TEST_RECORD = $rec1
+        GPUENH_LAUNCHER_FORCE_PRIVATE = $null
+        GPUENH_LAUNCHER_NO_START = $null
+        GPUENH_TEST_RECORD = $rec1
     } 60000
     $text1 = Wait-Record $rec1 5000
     $ok1 = $false
@@ -420,38 +420,38 @@ try {
     Add-Check 'exe_present_starts_app_with_arguments' $ok1 $detail1
     Add-Check 'exe_present_launcher_under_200ms' ($r1.ExitCode -eq 0 -and $r1.Ms -lt 200) "$($r1.Ms) ms"
 
-    # E2: RTXENH_LAUNCHER_FORCE_PRIVATE=1 skips the system .NET and uses the copy beside the launcher.
+    # E2: GPUENH_LAUNCHER_FORCE_PRIVATE=1 skips the system .NET and uses the copy beside the launcher.
     $L2 = Join-Path $work 'exe2'
     New-LauncherFolder $L2 $true $true
     $rec2 = Join-Path $work 'rec-e2.txt'
-    $r2 = Invoke-Tool (Join-Path $L2 'RtxEnhancer.exe') @('--forced') @{
+    $r2 = Invoke-Tool (Join-Path $L2 'GpuEnhancer.exe') @('--forced') @{
         DOTNET_ROOT = $sysRoot
-        RTXENH_LAUNCHER_FORCE_PRIVATE = '1'
-        RTXENH_LAUNCHER_NO_START = $null
-        RTXENH_TEST_RECORD = $rec2
+        GPUENH_LAUNCHER_FORCE_PRIVATE = '1'
+        GPUENH_LAUNCHER_NO_START = $null
+        GPUENH_TEST_RECORD = $rec2
     } 60000
     $text2 = Wait-Record $rec2 5000
     $root2 = if ($text2) { Get-RecordValue $text2 'dotnet_root' } else { $null }
     Add-Check 'exe_force_private_uses_beside_copy' ($r2.ExitCode -eq 0 -and $root2 -and (Test-SamePath $root2 (Join-Path $L2 'dotnet'))) "exit $($r2.ExitCode), DOTNET_ROOT $root2"
 
-    # E3: RTXENH_LAUNCHER_NO_START=1 does everything but start the app.
+    # E3: GPUENH_LAUNCHER_NO_START=1 does everything but start the app.
     $L3 = Join-Path $work 'exe3'
     New-LauncherFolder $L3 $true $false
     $rec3 = Join-Path $work 'rec-e3.txt'
-    $r3 = Invoke-Tool (Join-Path $L3 'RtxEnhancer.exe') @('--nostart') @{
+    $r3 = Invoke-Tool (Join-Path $L3 'GpuEnhancer.exe') @('--nostart') @{
         DOTNET_ROOT = $sysRoot
-        RTXENH_LAUNCHER_FORCE_PRIVATE = $null
-        RTXENH_LAUNCHER_NO_START = '1'
-        RTXENH_TEST_RECORD = $rec3
+        GPUENH_LAUNCHER_FORCE_PRIVATE = $null
+        GPUENH_LAUNCHER_NO_START = '1'
+        GPUENH_TEST_RECORD = $rec3
     } 60000
     Start-Sleep -Milliseconds 1000
     Add-Check 'exe_no_start_exit0_without_app' ($r3.ExitCode -eq 0 -and -not (Test-Path -LiteralPath $rec3)) "exit $($r3.ExitCode)"
 
-    # E4: app\RtxEnhancer.exe missing: exit 3 and a message on the error output.
+    # E4: app\GpuEnhancer.exe missing: exit 3 and a message on the error output.
     $L4 = Join-Path $work 'exe4'
     New-LauncherFolder $L4 $false $false
-    $r4 = Invoke-Tool (Join-Path $L4 'RtxEnhancer.exe') @() @{ DOTNET_ROOT = $sysRoot } 60000
-    Add-Check 'exe_app_missing_exit3_with_message' ($r4.ExitCode -eq 3 -and $r4.Err -match 'RtxEnhancer\.exe') "exit $($r4.ExitCode)"
+    $r4 = Invoke-Tool (Join-Path $L4 'GpuEnhancer.exe') @() @{ DOTNET_ROOT = $sysRoot } 60000
+    Add-Check 'exe_app_missing_exit3_with_message' ($r4.ExitCode -eq 3 -and $r4.Err -match 'GpuEnhancer\.exe') "exit $($r4.ExitCode)"
 
     # E5: launcher folder with spaces, a non-ASCII letter, an emoji and a path beyond 260 characters.
     $L5 = Join-Path $work "ex5 $enye carpeta $emoji"
@@ -459,13 +459,13 @@ try {
     New-LauncherFolder $L5 $true $true
     $rec5 = Join-Path $work 'rec-e5.txt'
     # .NET's Process.Start does not accept a plain path beyond MAX_PATH, so the \\?\ form is used to start it.
-    $exe5 = '\\?\' + (Join-Path $L5 'RtxEnhancer.exe')
+    $exe5 = '\\?\' + (Join-Path $L5 'GpuEnhancer.exe')
     try {
         $r5 = Invoke-Tool $exe5 $argsE1 @{
             DOTNET_ROOT = $sysRoot
-            RTXENH_LAUNCHER_FORCE_PRIVATE = '1'
-            RTXENH_LAUNCHER_NO_START = $null
-            RTXENH_TEST_RECORD = $rec5
+            GPUENH_LAUNCHER_FORCE_PRIVATE = '1'
+            GPUENH_LAUNCHER_NO_START = $null
+            GPUENH_TEST_RECORD = $rec5
         } 60000
         $text5 = Wait-Record $rec5 5000
         $ok5 = $false
@@ -483,11 +483,11 @@ try {
     $rec6 = Join-Path $work 'rec-e6.txt'
     for ($i = 1; $i -le 50; $i++) {
         Remove-Item -LiteralPath $rec6 -ErrorAction SilentlyContinue
-        $r6 = Invoke-Tool (Join-Path $L1 'RtxEnhancer.exe') @('--loop', "$i") @{
+        $r6 = Invoke-Tool (Join-Path $L1 'GpuEnhancer.exe') @('--loop', "$i") @{
             DOTNET_ROOT = $sysRoot
-            RTXENH_LAUNCHER_FORCE_PRIVATE = $null
-            RTXENH_LAUNCHER_NO_START = $null
-            RTXENH_TEST_RECORD = $rec6
+            GPUENH_LAUNCHER_FORCE_PRIVATE = $null
+            GPUENH_LAUNCHER_NO_START = $null
+            GPUENH_TEST_RECORD = $rec6
         } 60000
         if ($r6.ExitCode -eq 0 -and (Wait-Record $rec6 5000)) { $runsOk++ }
     }

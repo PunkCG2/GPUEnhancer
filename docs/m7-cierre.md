@@ -5,7 +5,7 @@ Plan: `docs/superpowers/plans/2026-11-20-m7-idiomas.md`.
 
 ## Alcance
 
-Opción B: se traducen la ventana y los mensajes del motor. El núcleo en C++ y la consola (`rtxenh.exe`) no se traducen.
+Opción B: se traducen la ventana y los mensajes del motor. El núcleo en C++ y la consola (`gpuenh.exe`) no se traducen.
 
 ## Qué se hizo
 
@@ -34,7 +34,7 @@ Al correr toda la batería de la app, cinco pruebas del servicio fallaban a vece
 **Causa.** Las pruebas de ventana cargan `App.xaml` para tener los estilos y el tema. Eso crea un objeto `App`, y WPF llama a `App.OnStartup` desde el bucle de mensajes. Resultado: el programa entero arrancaba dentro del proceso de pruebas, con su ventana en pantalla, los ajustes reales del usuario y un segundo núcleo nativo. NGX admite una sola inicialización por proceso; con dos, la creación de VSR falla.
 
 **Cómo se encontró.**
-1. Registro detallado de NGX (variable `RTXENH_NGX_LOG`, añadida al núcleo para esto): dos inicializaciones, una con la carpeta `…pp` del servicio de pruebas y otra con la carpeta base del proceso.
+1. Registro detallado de NGX (variable `GPUENH_NGX_LOG`, añadida al núcleo para esto): dos inicializaciones, una con la carpeta `…pp` del servicio de pruebas y otra con la carpeta base del proceso.
 2. Bisección por pasos: hilo STA, ventana WPF simple, `MediaElement` y render por software no lo provocan. Cargar `App.xaml` y poner en marcha el bucle de mensajes, sí.
 3. Prueba que lo demuestra: tras alojar los recursos aparecía una segunda ventana en pantalla (`Left = 286`).
 

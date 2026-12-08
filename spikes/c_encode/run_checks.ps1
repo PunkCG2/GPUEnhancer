@@ -2,7 +2,7 @@
 # Writes results to stdout as Q lines. Numbers use invariant culture (dot decimal).
 $ErrorActionPreference = "Continue"
 $inv = [Globalization.CultureInfo]::InvariantCulture
-$o = "E:\IA\RTX_Enhancer\spikes\out\c_encode"
+$o = "E:\IA\GPU_Enhancer\spikes\out\c_encode"
 Set-Location $o
 $ff = "ffmpeg"
 $W = 1920; $H = 1080
@@ -72,7 +72,7 @@ function Probe([string]$file) {
     Write-Output ("Q7 " + $file + " | video: " + (($v -split "`r?`n" | Where-Object { $_ -ne "" }) -join " ") + " | audio: " + (($a -split "`r?`n" | Where-Object { $_ -ne "" }) -join " ") + " | container: " + (($f -split "`r?`n" | Where-Object { $_ -ne "" }) -join " ") + " | video_packet_pts first=" + $first + " last=" + $last + " count=" + $list.Count + " monotonic=" + $mono)
 }
 
-& $ff -nostdin -y -hide_banner -loglevel error -f hevc -r 30 -i "q2_hevc_nv12_1080.h265" -i "E:\IA\RTX_Enhancer\spikes\out\c_encode\audio.m4a" -map 0:v -map 1:a -c copy -tag:v hvc1 -movflags +faststart "mux_file_30.mp4"
+& $ff -nostdin -y -hide_banner -loglevel error -f hevc -r 30 -i "q2_hevc_nv12_1080.h265" -i "E:\IA\GPU_Enhancer\spikes\out\c_encode\audio.m4a" -map 0:v -map 1:a -c copy -tag:v hvc1 -movflags +faststart "mux_file_30.mp4"
 Probe "mux_file_30.mp4"
 
 & cmd /c "type q2_hevc_nv12_1080.h265 | ffmpeg -nostdin -y -hide_banner -loglevel error -f hevc -r 30 -i - -i audio.m4a -map 0:v -map 1:a -c copy -tag:v hvc1 -movflags +faststart mux_pipe_30.mp4"

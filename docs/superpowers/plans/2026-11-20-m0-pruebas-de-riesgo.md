@@ -2,13 +2,13 @@
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
-**Goal:** Responder por escrito los tres riesgos de la sección 3 del diseño (FRUC en serie RTX 50, límites de VSR, resolución máxima de FRUC) y medir el coste de la tubería con ffmpeg, antes de congelar `rtxenh.h`.
+**Goal:** Responder por escrito los tres riesgos de la sección 3 del diseño (FRUC en serie RTX 50, límites de VSR, resolución máxima de FRUC) y medir el coste de la tubería con ffmpeg, antes de congelar `gpuenh.h`.
 
 **Architecture:** Tres programas desechables e independientes en `spikes/`, uno por riesgo. No comparten código ni archivos. Su código no se reutiliza en M1; solo sus conclusiones.
 
 **Tech Stack:** C++ (MSVC v145, x64, Direct3D 11), NGX VSR del RTX Video SDK 1.1.0, `NvOFFRUC.dll` del Optical Flow SDK 5.0.7, C# / .NET 10, `ffmpeg` y `ffprobe` de PATH, PowerShell 7.
 
-**Spec:** `docs/superpowers/specs/2026-11-20-rtx-enhancer-design.md`
+**Spec:** `docs/superpowers/specs/2026-11-20-gpu-enhancer-design.md`
 
 **Alcance:** este plan cubre solo el hito M0. Cada hito posterior (M1–M4) tiene su propio plan, escrito después de la revisión del usuario al cierre del hito anterior. El plan de M1 depende de las conclusiones de M0.
 
@@ -270,7 +270,7 @@ Una sección por pregunta, cada una con la respuesta en la primera línea y deba
 2. Límites de VSR: resolución máxima de entrada y de salida, factores admitidos (¿solo enteros o también 1.5?), niveles de calidad, ms por fotograma en cada combinación.
 3. Resolución máxima de FRUC y ms por fotograma. Consecuencia: orden VSR→FRUC o FRUC→VSR.
 4. Rendimiento de la tubería ffmpeg a 1080p y 4K, con y sin `-hwaccel cuda`. Fotogramas por segundo que deja como techo para el enfoque A.
-5. Formato de píxel y orden de canales que debe fijar `rtxenh.h`.
+5. Formato de píxel y orden de canales que debe fijar `gpuenh.h`.
 6. Requisitos mínimos de GPU y driver para el mensaje de error de arranque.
 7. Cambios que estas conclusiones obligan a hacer en el documento de diseño, si los hay.
 

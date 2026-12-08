@@ -1,4 +1,4 @@
-// fruc.cpp - NVIDIA FRUC (NvOFFRUC) frame interpolation on the session's Direct3D 11 device (see rtxenh.h).
+// fruc.cpp - NVIDIA FRUC (NvOFFRUC) frame interpolation on the session's Direct3D 11 device (see gpuenh.h).
 // Only one instance may exist per process. Sequence and sync pattern follow spikes/fruc (single instance) and
 // spikes/fruc_multi (fence waits with timeout, Flush after each Signal).
 
@@ -21,15 +21,15 @@
 
 namespace fs = std::filesystem;
 
-using rtxenh_core::check_colour_space;
-using rtxenh_core::check_frame;
-using rtxenh_core::clear_error;
-using rtxenh_core::ColorConverter;
-using rtxenh_core::guarded;
-using rtxenh_core::MultithreadLock;
-using rtxenh_core::NV12Colour;
-using rtxenh_core::set_error;
-using rtxenh_core::to_utf8;
+using gpuenh_core::check_colour_space;
+using gpuenh_core::check_frame;
+using gpuenh_core::clear_error;
+using gpuenh_core::ColorConverter;
+using gpuenh_core::guarded;
+using gpuenh_core::MultithreadLock;
+using gpuenh_core::NV12Colour;
+using gpuenh_core::set_error;
+using gpuenh_core::to_utf8;
 
 namespace {
 
@@ -49,15 +49,15 @@ struct FrucApi {
 
 // Process-wide state. The library runs only one instance per process, so creation is claimed here.
 std::mutex g_instance_mutex;      // guards g_instance_claimed and g_api
-bool g_instance_claimed = false;  // true while a rtxenh_fruc object exists
+bool g_instance_claimed = false;  // true while a gpuenh_fruc object exists
 FrucApi g_api;                    // loaded once, kept for the life of the process
 
 }  // namespace
 
 // One FRUC instance. The three shared textures are the library's inputs and output; the staging textures move
 // frames between CPU memory and the GPU. Input frames alternate between render[0] and render[1].
-struct rtxenh_fruc {
-    rtxenh_session* session = nullptr;   // not owned
+struct gpuenh_fruc {
+    gpuenh_session* session = nullptr;   // not owned
     uint32_t width = 0;
     uint32_t height = 0;
     ID3D11Device5* dev5 = nullptr;
@@ -78,7 +78,7 @@ struct rtxenh_fruc {
     int cur = 0;                         // index in render[] that receives the next input frame
     bool has_prev = false;               // a frame has been fed
     double prev_ts = 0.0;                // timestamp of the last fed frame, ms
-    int32_t matrix = RTXENH_MATRIX_BT709;
+    int32_t matrix = GPUENH_MATRIX_BT709;
     bool full_range = false;
 };
 
@@ -86,17 +86,17 @@ namespace {
 
 // Loads NvOFFRUC.dll from `dir` on first use and resolves its exports. Only the instance that holds the
 // process-wide claim calls this, so there is no race on g_api.
-rtxenh_status load_api(const std::wstring& dir)
+gpuenh_status load_api(const std::wstring& dir)
 {
     if (g_api.module_handle) {
-        return RTXENH_OK;
+        return GPUENH_OK;
     }
     const std::wstring path = (fs::path(dir) / kFrucDllName).wstring();
     HMODULE m = LoadLibraryExW(path.c_str(), nullptr, LOAD_WITH_ALTERED_SEARCH_PATH);
     if (!m) {
-        set_error(RTXENH_ERR_MISSING_DLL, "No se pudo cargar NvOFFRUC.dll (error de Windows %lu).",
+        set_error(GPUENH_ERR_MISSING_DLL, "No se pudo cargar NvOFFRUC.dll (error de Windows %lu).",
                   static_cast<unsigned long>(GetLastError()));
-        return RTXENH_ERR_MISSING_DLL;
+        return GPUENH_ERR_MISSING_DLL;
     }
     FrucApi api;
     api.module_handle = m;
@@ -107,16 +107,16 @@ rtxenh_status load_api(const std::wstring& dir)
     api.destroy = reinterpret_cast<PtrToFuncNvOFFRUCDestroy>(GetProcAddress(m, DestroyProcName));
     if (!api.create || !api.register_resource || !api.unregister_resource || !api.process || !api.destroy) {
         FreeLibrary(m);
-        set_error(RTXENH_ERR_MISSING_DLL, "NvOFFRUC.dll no exporta todas las funciones NvOFFRUC* necesarias.");
-        return RTXENH_ERR_MISSING_DLL;
+        set_error(GPUENH_ERR_MISSING_DLL, "NvOFFRUC.dll no exporta todas las funciones NvOFFRUC* necesarias.");
+        return GPUENH_ERR_MISSING_DLL;
     }
     g_api = api;
-    return RTXENH_OK;
+    return GPUENH_OK;
 }
 
 // Releases everything the object owns, in the order the library requires, then the object.
 // Safe on partially built objects.
-void release_fruc(rtxenh_fruc* f) noexcept
+void release_fruc(gpuenh_fruc* f) noexcept
 {
     if (!f) {
         return;
@@ -160,23 +160,23 @@ void release_fruc(rtxenh_fruc* f) noexcept
     delete f;
 }
 
-rtxenh_status create_texture(ID3D11Device* device, const D3D11_TEXTURE2D_DESC& desc, ID3D11Texture2D** out, const char* what)
+gpuenh_status create_texture(ID3D11Device* device, const D3D11_TEXTURE2D_DESC& desc, ID3D11Texture2D** out, const char* what)
 {
     const HRESULT hr = device->CreateTexture2D(&desc, nullptr, out);
     if (FAILED(hr)) {
-        set_error(RTXENH_ERR_DEVICE, "No se pudo crear la textura de FRUC (%s, HRESULT 0x%08lX).",
+        set_error(GPUENH_ERR_DEVICE, "No se pudo crear la textura de FRUC (%s, HRESULT 0x%08lX).",
                   what, static_cast<unsigned long>(hr));
-        return RTXENH_ERR_DEVICE;
+        return GPUENH_ERR_DEVICE;
     }
-    return RTXENH_OK;
+    return GPUENH_OK;
 }
 
 // Creates the NV12 converter of `f` on first use. Its RGBA textures are plain textures, not shared: the
 // library's textures keep their description and frames are copied between the two.
-rtxenh_status ensure_converter(rtxenh_fruc* f)
+gpuenh_status ensure_converter(gpuenh_fruc* f)
 {
     if (f->converter) {
-        return RTXENH_OK;
+        return GPUENH_OK;
     }
     ID3D11Device* device = f->session->device;
     D3D11_TEXTURE2D_DESC d = {};
@@ -189,40 +189,40 @@ rtxenh_status ensure_converter(rtxenh_fruc* f)
     d.Usage = D3D11_USAGE_DEFAULT;
     d.BindFlags = D3D11_BIND_RENDER_TARGET | D3D11_BIND_SHADER_RESOURCE;
     if (!f->conv_in) {
-        rtxenh_status st = create_texture(device, d, &f->conv_in, "conversión NV12 entrada");
-        if (st != RTXENH_OK) return st;
+        gpuenh_status st = create_texture(device, d, &f->conv_in, "conversión NV12 entrada");
+        if (st != GPUENH_OK) return st;
     }
     if (!f->conv_out) {
-        rtxenh_status st = create_texture(device, d, &f->conv_out, "conversión NV12 salida");
-        if (st != RTXENH_OK) return st;
+        gpuenh_status st = create_texture(device, d, &f->conv_out, "conversión NV12 salida");
+        if (st != GPUENH_OK) return st;
     }
     auto conv = std::make_unique<ColorConverter>();
-    const rtxenh_status st = conv->init(f->session, f->width, f->height, f->width, f->height, f->conv_in, f->conv_out);
-    if (st != RTXENH_OK) {
+    const gpuenh_status st = conv->init(f->session, f->width, f->height, f->width, f->height, f->conv_in, f->conv_out);
+    if (st != GPUENH_OK) {
         return st;
     }
     f->converter = std::move(conv);
-    return RTXENH_OK;
+    return GPUENH_OK;
 }
 
-NV12Colour colour_of(const rtxenh_fruc* f)
+NV12Colour colour_of(const gpuenh_fruc* f)
 {
     NV12Colour c;
-    c.bt601 = f->matrix == RTXENH_MATRIX_BT601;
+    c.bt601 = f->matrix == GPUENH_MATRIX_BT601;
     c.full_range = f->full_range;
     return c;
 }
 
 // Puts `frame` into `dst`, one of the shared input textures. The copy waits until the library's previous
 // work is done (fence value fv) and signals the next value; Flush after Signal so the library sees it.
-rtxenh_status upload(rtxenh_fruc* f, const rtxenh_frame& frame, ID3D11Texture2D* dst)
+gpuenh_status upload(gpuenh_fruc* f, const gpuenh_frame& frame, ID3D11Texture2D* dst)
 {
     ID3D11DeviceContext* ctx = f->session->context;
     ID3D11Texture2D* source = nullptr;
-    if (frame.format == RTXENH_FMT_NV12) {
-        const rtxenh_status st = f->converter->nv12_to_rgba(static_cast<const uint8_t*>(frame.data), frame.stride,
+    if (frame.format == GPUENH_FMT_NV12) {
+        const gpuenh_status st = f->converter->nv12_to_rgba(static_cast<const uint8_t*>(frame.data), frame.stride,
                                                             colour_of(f));
-        if (st != RTXENH_OK) {
+        if (st != GPUENH_OK) {
             return st;
         }
         source = f->conv_in;
@@ -230,9 +230,9 @@ rtxenh_status upload(rtxenh_fruc* f, const rtxenh_frame& frame, ID3D11Texture2D*
         D3D11_MAPPED_SUBRESOURCE m = {};
         const HRESULT hr = ctx->Map(f->stage_up, 0, D3D11_MAP_WRITE, 0, &m);
         if (FAILED(hr)) {
-            set_error(RTXENH_ERR_DEVICE, "No se pudo preparar la subida RGBA a la GPU para FRUC (HRESULT 0x%08lX).",
+            set_error(GPUENH_ERR_DEVICE, "No se pudo preparar la subida RGBA a la GPU para FRUC (HRESULT 0x%08lX).",
                       static_cast<unsigned long>(hr));
-            return RTXENH_ERR_DEVICE;
+            return GPUENH_ERR_DEVICE;
         }
         const size_t row_bytes = size_t(f->width) * 4u;
         const uint8_t* src = static_cast<const uint8_t*>(frame.data);
@@ -246,56 +246,56 @@ rtxenh_status upload(rtxenh_fruc* f, const rtxenh_frame& frame, ID3D11Texture2D*
 
     HRESULT hr = f->ctx4->Wait(f->fence, f->fv);
     if (FAILED(hr)) {
-        set_error(RTXENH_ERR_DEVICE, "No se pudo encolar la espera del fence de FRUC (HRESULT 0x%08lX).",
+        set_error(GPUENH_ERR_DEVICE, "No se pudo encolar la espera del fence de FRUC (HRESULT 0x%08lX).",
                   static_cast<unsigned long>(hr));
-        return RTXENH_ERR_DEVICE;
+        return GPUENH_ERR_DEVICE;
     }
     f->fv += 1;
     ctx->CopyResource(dst, source);
     hr = f->ctx4->Signal(f->fence, f->fv);
     if (FAILED(hr)) {
-        set_error(RTXENH_ERR_DEVICE, "No se pudo encolar la señal del fence de FRUC (HRESULT 0x%08lX).",
+        set_error(GPUENH_ERR_DEVICE, "No se pudo encolar la señal del fence de FRUC (HRESULT 0x%08lX).",
                   static_cast<unsigned long>(hr));
-        return RTXENH_ERR_DEVICE;
+        return GPUENH_ERR_DEVICE;
     }
     ctx->Flush();
-    return RTXENH_OK;
+    return GPUENH_OK;
 }
 
 // CPU-side wait until the fence reaches `value`, at most kFenceTimeoutMs. On timeout the object is marked dead.
-rtxenh_status wait_fence(rtxenh_fruc* f, uint64_t value)
+gpuenh_status wait_fence(gpuenh_fruc* f, uint64_t value)
 {
     f->session->context->Flush();
     if (f->fence->GetCompletedValue() >= value) {
-        return RTXENH_OK;
+        return GPUENH_OK;
     }
     HANDLE ev = CreateEventW(nullptr, FALSE, FALSE, nullptr);
     if (!ev) {
-        set_error(RTXENH_ERR_INTERNAL, "No se pudo crear el evento de espera de FRUC (error de Windows %lu).",
+        set_error(GPUENH_ERR_INTERNAL, "No se pudo crear el evento de espera de FRUC (error de Windows %lu).",
                   static_cast<unsigned long>(GetLastError()));
-        return RTXENH_ERR_INTERNAL;
+        return GPUENH_ERR_INTERNAL;
     }
     if (FAILED(f->fence->SetEventOnCompletion(value, ev))) {
         CloseHandle(ev);
         f->dead = true;
-        set_error(RTXENH_ERR_INTERNAL, "No se pudo registrar la espera del fence de FRUC (valor %llu).",
+        set_error(GPUENH_ERR_INTERNAL, "No se pudo registrar la espera del fence de FRUC (valor %llu).",
                   static_cast<unsigned long long>(value));
-        return RTXENH_ERR_INTERNAL;
+        return GPUENH_ERR_INTERNAL;
     }
     const DWORD r = WaitForSingleObject(ev, kFenceTimeoutMs);
     CloseHandle(ev);
     if (r != WAIT_OBJECT_0) {
         f->dead = true;
-        set_error(RTXENH_ERR_INTERNAL, "FRUC no señalizó el fence %llu en %lu ms (completado: %llu).",
+        set_error(GPUENH_ERR_INTERNAL, "FRUC no señalizó el fence %llu en %lu ms (completado: %llu).",
                   static_cast<unsigned long long>(value), static_cast<unsigned long>(kFenceTimeoutMs),
                   static_cast<unsigned long long>(f->fence->GetCompletedValue()));
-        return RTXENH_ERR_INTERNAL;
+        return GPUENH_ERR_INTERNAL;
     }
-    return RTXENH_OK;
+    return GPUENH_OK;
 }
 
 // Copies the library's output (the fence is already signalled) into `out`, converting to NV12 when asked.
-rtxenh_status readback(rtxenh_fruc* f, rtxenh_frame& out, bool nv12)
+gpuenh_status readback(gpuenh_fruc* f, gpuenh_frame& out, bool nv12)
 {
     ID3D11DeviceContext* ctx = f->session->context;
     if (nv12) {
@@ -306,9 +306,9 @@ rtxenh_status readback(rtxenh_fruc* f, rtxenh_frame& out, bool nv12)
     D3D11_MAPPED_SUBRESOURCE m = {};
     const HRESULT hr = ctx->Map(f->stage_down, 0, D3D11_MAP_READ, 0, &m);
     if (FAILED(hr)) {
-        set_error(RTXENH_ERR_DEVICE, "No se pudo leer la imagen interpolada de la GPU (HRESULT 0x%08lX).",
+        set_error(GPUENH_ERR_DEVICE, "No se pudo leer la imagen interpolada de la GPU (HRESULT 0x%08lX).",
                   static_cast<unsigned long>(hr));
-        return RTXENH_ERR_DEVICE;
+        return GPUENH_ERR_DEVICE;
     }
     const size_t row_bytes = size_t(f->width) * 4u;
     const uint8_t* src = static_cast<const uint8_t*>(m.pData);
@@ -317,12 +317,12 @@ rtxenh_status readback(rtxenh_fruc* f, rtxenh_frame& out, bool nv12)
         std::memcpy(dst + size_t(y) * out.stride, src + size_t(y) * m.RowPitch, row_bytes);
     }
     ctx->Unmap(f->stage_down, 0);
-    return RTXENH_OK;
+    return GPUENH_OK;
 }
 
 }  // namespace
 
-namespace rtxenh_core {
+namespace gpuenh_core {
 
 const wchar_t* missing_fruc_dll(const std::wstring& dir)
 {
@@ -337,42 +337,42 @@ const wchar_t* missing_fruc_dll(const std::wstring& dir)
     return nullptr;
 }
 
-}  // namespace rtxenh_core
+}  // namespace gpuenh_core
 
 extern "C" {
 
-RTXENH_API rtxenh_status rtxenh_fruc_create(rtxenh_session* session, uint32_t width, uint32_t height,
-                                            rtxenh_fruc** out_fruc)
+GPUENH_API gpuenh_status gpuenh_fruc_create(gpuenh_session* session, uint32_t width, uint32_t height,
+                                            gpuenh_fruc** out_fruc)
 {
-    return guarded([&]() -> rtxenh_status {
+    return guarded([&]() -> gpuenh_status {
         if (!out_fruc) {
-            set_error(RTXENH_ERR_INVALID_ARG, "Falta el puntero de salida de rtxenh_fruc_create.");
-            return RTXENH_ERR_INVALID_ARG;
+            set_error(GPUENH_ERR_INVALID_ARG, "Falta el puntero de salida de gpuenh_fruc_create.");
+            return GPUENH_ERR_INVALID_ARG;
         }
         *out_fruc = nullptr;
         if (!session) {
-            set_error(RTXENH_ERR_INVALID_ARG, "Sesión nula en rtxenh_fruc_create.");
-            return RTXENH_ERR_INVALID_ARG;
+            set_error(GPUENH_ERR_INVALID_ARG, "Sesión nula en gpuenh_fruc_create.");
+            return GPUENH_ERR_INVALID_ARG;
         }
-        const uint32_t max_dim = rtxenh_core::kMaxDimension;
+        const uint32_t max_dim = gpuenh_core::kMaxDimension;
         if (width == 0 || height == 0 || width > max_dim || height > max_dim) {
-            set_error(RTXENH_ERR_INVALID_ARG, "Dimensiones FRUC fuera de rango: cada lado debe estar entre 1 y %u (recibido %ux%u).",
+            set_error(GPUENH_ERR_INVALID_ARG, "Dimensiones FRUC fuera de rango: cada lado debe estar entre 1 y %u (recibido %ux%u).",
                       static_cast<unsigned>(max_dim), static_cast<unsigned>(width), static_cast<unsigned>(height));
-            return RTXENH_ERR_INVALID_ARG;
+            return GPUENH_ERR_INVALID_ARG;
         }
-        if (const wchar_t* missing = rtxenh_core::missing_fruc_dll(session->dll_dir)) {
-            set_error(RTXENH_ERR_MISSING_DLL, "No se encuentra %s en la carpeta: %s",
+        if (const wchar_t* missing = gpuenh_core::missing_fruc_dll(session->dll_dir)) {
+            set_error(GPUENH_ERR_MISSING_DLL, "No se encuentra %s en la carpeta: %s",
                       to_utf8(missing).c_str(), to_utf8(session->dll_dir.c_str()).c_str());
-            return RTXENH_ERR_MISSING_DLL;
+            return GPUENH_ERR_MISSING_DLL;
         }
 
-        std::unique_ptr<rtxenh_fruc, void (*)(rtxenh_fruc*)> f(new rtxenh_fruc(), &release_fruc);
+        std::unique_ptr<gpuenh_fruc, void (*)(gpuenh_fruc*)> f(new gpuenh_fruc(), &release_fruc);
         {
             std::lock_guard<std::mutex> lock(g_instance_mutex);
             if (g_instance_claimed) {
-                set_error(RTXENH_ERR_FRUC_UNAVAILABLE,
+                set_error(GPUENH_ERR_FRUC_UNAVAILABLE,
                           "Ya existe una instancia de FRUC en este proceso; la biblioteca solo admite una.");
-                return RTXENH_ERR_FRUC_UNAVAILABLE;
+                return GPUENH_ERR_FRUC_UNAVAILABLE;
             }
             g_instance_claimed = true;
         }
@@ -381,25 +381,25 @@ RTXENH_API rtxenh_status rtxenh_fruc_create(rtxenh_session* session, uint32_t wi
         f->width = width;
         f->height = height;
 
-        rtxenh_status st = load_api(session->dll_dir);
-        if (st != RTXENH_OK) {
+        gpuenh_status st = load_api(session->dll_dir);
+        if (st != GPUENH_OK) {
             return st;
         }
 
         ID3D11Device* device = session->device;
         if (FAILED(device->QueryInterface(__uuidof(ID3D11Device5), reinterpret_cast<void**>(&f->dev5)))) {
-            set_error(RTXENH_ERR_DEVICE, "El dispositivo Direct3D 11 no ofrece ID3D11Device5, necesario para FRUC.");
-            return RTXENH_ERR_DEVICE;
+            set_error(GPUENH_ERR_DEVICE, "El dispositivo Direct3D 11 no ofrece ID3D11Device5, necesario para FRUC.");
+            return GPUENH_ERR_DEVICE;
         }
         if (FAILED(session->context->QueryInterface(__uuidof(ID3D11DeviceContext4),
                                                     reinterpret_cast<void**>(&f->ctx4)))) {
-            set_error(RTXENH_ERR_DEVICE, "El contexto Direct3D 11 no ofrece ID3D11DeviceContext4, necesario para FRUC.");
-            return RTXENH_ERR_DEVICE;
+            set_error(GPUENH_ERR_DEVICE, "El contexto Direct3D 11 no ofrece ID3D11DeviceContext4, necesario para FRUC.");
+            return GPUENH_ERR_DEVICE;
         }
         if (FAILED(f->dev5->CreateFence(0, D3D11_FENCE_FLAG_SHARED, __uuidof(ID3D11Fence),
                                         reinterpret_cast<void**>(&f->fence)))) {
-            set_error(RTXENH_ERR_DEVICE, "No se pudo crear el fence compartido de FRUC.");
-            return RTXENH_ERR_DEVICE;
+            set_error(GPUENH_ERR_DEVICE, "No se pudo crear el fence compartido de FRUC.");
+            return GPUENH_ERR_DEVICE;
         }
 
         // Shared textures with the description NvOFFRUCSample uses: R8G8B8A8_UNORM, SHARED | SHARED_NTHANDLE.
@@ -414,20 +414,20 @@ RTXENH_API rtxenh_status rtxenh_fruc_create(rtxenh_session* session, uint32_t wi
         desc.BindFlags = 0;
         desc.MiscFlags = D3D11_RESOURCE_MISC_SHARED | D3D11_RESOURCE_MISC_SHARED_NTHANDLE;
         st = create_texture(device, desc, &f->render[0], "entrada compartida 0");
-        if (st != RTXENH_OK) return st;
+        if (st != GPUENH_OK) return st;
         st = create_texture(device, desc, &f->render[1], "entrada compartida 1");
-        if (st != RTXENH_OK) return st;
+        if (st != GPUENH_OK) return st;
         st = create_texture(device, desc, &f->interp, "interpolada compartida");
-        if (st != RTXENH_OK) return st;
+        if (st != GPUENH_OK) return st;
 
         D3D11_TEXTURE2D_DESC sd = desc;
         sd.MiscFlags = 0;
         sd.Usage = D3D11_USAGE_STAGING;
         sd.CPUAccessFlags = D3D11_CPU_ACCESS_READ | D3D11_CPU_ACCESS_WRITE;
         st = create_texture(device, sd, &f->stage_up, "subida");
-        if (st != RTXENH_OK) return st;
+        if (st != GPUENH_OK) return st;
         st = create_texture(device, sd, &f->stage_down, "lectura");
-        if (st != RTXENH_OK) return st;
+        if (st != GPUENH_OK) return st;
 
         // Creation and registration as in fruc_multi. The first Register after a cleanly destroyed handle
         // returns NvOFFRUC_ERR_INVALID_HANDLE on this machine; that handle is leaked on purpose and the
@@ -452,9 +452,9 @@ RTXENH_API rtxenh_status rtxenh_fruc_create(rtxenh_session* session, uint32_t wi
             NvOFFRUCHandle h = nullptr;
             const NvOFFRUC_STATUS cs = g_api.create(&cp, &h);
             if (cs != NvOFFRUC_SUCCESS) {
-                set_error(RTXENH_ERR_FRUC_UNAVAILABLE, "NvOFFRUCCreate devolvió el estado %d (la GPU o el controlador no admiten FRUC).",
+                set_error(GPUENH_ERR_FRUC_UNAVAILABLE, "NvOFFRUCCreate devolvió el estado %d (la GPU o el controlador no admiten FRUC).",
                           static_cast<int>(cs));
-                return RTXENH_ERR_FRUC_UNAVAILABLE;
+                return GPUENH_ERR_FRUC_UNAVAILABLE;
             }
             f->handle = h;
             const NvOFFRUC_STATUS rs = g_api.register_resource(h, &reg);
@@ -468,102 +468,102 @@ RTXENH_API rtxenh_status rtxenh_fruc_create(rtxenh_session* session, uint32_t wi
             }
             g_api.destroy(h);
             f->handle = nullptr;
-            set_error(RTXENH_ERR_FRUC_UNAVAILABLE, "NvOFFRUCRegisterResource devolvió el estado %d.", static_cast<int>(rs));
-            return RTXENH_ERR_FRUC_UNAVAILABLE;
+            set_error(GPUENH_ERR_FRUC_UNAVAILABLE, "NvOFFRUCRegisterResource devolvió el estado %d.", static_cast<int>(rs));
+            return GPUENH_ERR_FRUC_UNAVAILABLE;
         }
 
         *out_fruc = f.release();
-        return RTXENH_OK;
+        return GPUENH_OK;
     });
 }
 
-RTXENH_API rtxenh_status rtxenh_fruc_set_colorspace(rtxenh_fruc* fruc, int32_t matrix, int32_t full_range)
+GPUENH_API gpuenh_status gpuenh_fruc_set_colorspace(gpuenh_fruc* fruc, int32_t matrix, int32_t full_range)
 {
-    return guarded([&]() -> rtxenh_status {
+    return guarded([&]() -> gpuenh_status {
         if (!fruc) {
-            set_error(RTXENH_ERR_INVALID_ARG, "Argumento nulo en rtxenh_fruc_set_colorspace.");
-            return RTXENH_ERR_INVALID_ARG;
+            set_error(GPUENH_ERR_INVALID_ARG, "Argumento nulo en gpuenh_fruc_set_colorspace.");
+            return GPUENH_ERR_INVALID_ARG;
         }
-        if (const rtxenh_status st = check_colour_space(matrix, full_range); st != RTXENH_OK) {
+        if (const gpuenh_status st = check_colour_space(matrix, full_range); st != GPUENH_OK) {
             return st;
         }
         fruc->matrix = matrix;
         fruc->full_range = full_range == 1;
-        return RTXENH_OK;
+        return GPUENH_OK;
     });
 }
 
-RTXENH_API rtxenh_status rtxenh_fruc_process(rtxenh_fruc* f, const rtxenh_frame* frame, double out_timestamp_ms,
-                                             rtxenh_frame* out_frame, int32_t* out_repeated)
+GPUENH_API gpuenh_status gpuenh_fruc_process(gpuenh_fruc* f, const gpuenh_frame* frame, double out_timestamp_ms,
+                                             gpuenh_frame* out_frame, int32_t* out_repeated)
 {
-    return guarded([&]() -> rtxenh_status {
+    return guarded([&]() -> gpuenh_status {
         if (!f || !frame) {
-            set_error(RTXENH_ERR_INVALID_ARG, "Argumento nulo en rtxenh_fruc_process.");
-            return RTXENH_ERR_INVALID_ARG;
+            set_error(GPUENH_ERR_INVALID_ARG, "Argumento nulo en gpuenh_fruc_process.");
+            return GPUENH_ERR_INVALID_ARG;
         }
-        if (frame->struct_size != sizeof(rtxenh_frame) || (out_frame && out_frame->struct_size != sizeof(rtxenh_frame))) {
-            set_error(RTXENH_ERR_INVALID_ARG, "struct_size de rtxenh_frame incorrecto.");
-            return RTXENH_ERR_INVALID_ARG;
+        if (frame->struct_size != sizeof(gpuenh_frame) || (out_frame && out_frame->struct_size != sizeof(gpuenh_frame))) {
+            set_error(GPUENH_ERR_INVALID_ARG, "struct_size de gpuenh_frame incorrecto.");
+            return GPUENH_ERR_INVALID_ARG;
         }
-        if (frame->mem == RTXENH_MEM_D3D11 || (out_frame && out_frame->mem == RTXENH_MEM_D3D11)) {
-            set_error(RTXENH_ERR_NOT_IMPLEMENTED, "Las imágenes en memoria Direct3D 11 todavía no están soportadas.");
-            return RTXENH_ERR_NOT_IMPLEMENTED;
+        if (frame->mem == GPUENH_MEM_D3D11 || (out_frame && out_frame->mem == GPUENH_MEM_D3D11)) {
+            set_error(GPUENH_ERR_NOT_IMPLEMENTED, "Las imágenes en memoria Direct3D 11 todavía no están soportadas.");
+            return GPUENH_ERR_NOT_IMPLEMENTED;
         }
-        if (frame->mem != RTXENH_MEM_CPU || (out_frame && out_frame->mem != RTXENH_MEM_CPU)) {
-            set_error(RTXENH_ERR_INVALID_ARG, "Tipo de memoria de fotograma no válido.");
-            return RTXENH_ERR_INVALID_ARG;
+        if (frame->mem != GPUENH_MEM_CPU || (out_frame && out_frame->mem != GPUENH_MEM_CPU)) {
+            set_error(GPUENH_ERR_INVALID_ARG, "Tipo de memoria de fotograma no válido.");
+            return GPUENH_ERR_INVALID_ARG;
         }
         if (f->dead) {
-            set_error(RTXENH_ERR_INTERNAL, "La instancia de FRUC quedó inválida tras un fallo; destrúyala y cree otra.");
-            return RTXENH_ERR_INTERNAL;
+            set_error(GPUENH_ERR_INTERNAL, "La instancia de FRUC quedó inválida tras un fallo; destrúyala y cree otra.");
+            return GPUENH_ERR_INTERNAL;
         }
 
-        // Same frame rules as rtxenh_vsr_process (check_frame, convert.h).
-        rtxenh_status st = check_frame(*frame, f->width, f->height, "entrada");
-        if (st != RTXENH_OK) return st;
+        // Same frame rules as gpuenh_vsr_process (check_frame, convert.h).
+        gpuenh_status st = check_frame(*frame, f->width, f->height, "entrada");
+        if (st != GPUENH_OK) return st;
 
         // Every check happens before any state changes, so a rejected call leaves the instance as it was.
         const double ts = frame->timestamp_ms;
         if (!std::isfinite(ts)) {
-            set_error(RTXENH_ERR_INVALID_ARG, "La marca de tiempo del fotograma no es finita.");
-            return RTXENH_ERR_INVALID_ARG;
+            set_error(GPUENH_ERR_INVALID_ARG, "La marca de tiempo del fotograma no es finita.");
+            return GPUENH_ERR_INVALID_ARG;
         }
         if (f->has_prev && !(ts > f->prev_ts)) {
-            set_error(RTXENH_ERR_INVALID_ARG, "La marca de tiempo debe crecer: %.3f ms no es posterior a %.3f ms.",
+            set_error(GPUENH_ERR_INVALID_ARG, "La marca de tiempo debe crecer: %.3f ms no es posterior a %.3f ms.",
                       ts, f->prev_ts);
-            return RTXENH_ERR_INVALID_ARG;
+            return GPUENH_ERR_INVALID_ARG;
         }
         if (out_frame) {
             if (!f->has_prev) {
-                set_error(RTXENH_ERR_INVALID_ARG, "El primer fotograma solo puede alimentarse con out_frame == NULL.");
-                return RTXENH_ERR_INVALID_ARG;
+                set_error(GPUENH_ERR_INVALID_ARG, "El primer fotograma solo puede alimentarse con out_frame == NULL.");
+                return GPUENH_ERR_INVALID_ARG;
             }
             if (!out_repeated) {
-                set_error(RTXENH_ERR_INVALID_ARG, "Falta out_repeated cuando se pide un fotograma interpolado.");
-                return RTXENH_ERR_INVALID_ARG;
+                set_error(GPUENH_ERR_INVALID_ARG, "Falta out_repeated cuando se pide un fotograma interpolado.");
+                return GPUENH_ERR_INVALID_ARG;
             }
             st = check_frame(*out_frame, f->width, f->height, "salida");
-            if (st != RTXENH_OK) return st;
+            if (st != GPUENH_OK) return st;
             if (!(out_timestamp_ms > f->prev_ts && out_timestamp_ms < ts)) {
-                set_error(RTXENH_ERR_INVALID_ARG,
+                set_error(GPUENH_ERR_INVALID_ARG,
                           "El instante de salida %.3f ms debe estar estrictamente entre %.3f y %.3f ms.",
                           out_timestamp_ms, f->prev_ts, ts);
-                return RTXENH_ERR_INVALID_ARG;
+                return GPUENH_ERR_INVALID_ARG;
             }
         }
 
         MultithreadLock lock(f->session->multithread);
 
-        const bool nv12_in = frame->format == RTXENH_FMT_NV12;
-        const bool nv12_out = out_frame && out_frame->format == RTXENH_FMT_NV12;
+        const bool nv12_in = frame->format == GPUENH_FMT_NV12;
+        const bool nv12_out = out_frame && out_frame->format == GPUENH_FMT_NV12;
         if (nv12_in || nv12_out) {
             st = ensure_converter(f);
-            if (st != RTXENH_OK) return st;
+            if (st != GPUENH_OK) return st;
         }
 
         ID3D11Texture2D* in_tex = f->render[f->cur];
         st = upload(f, *frame, in_tex);
-        if (st != RTXENH_OK) return st;
+        if (st != GPUENH_OK) return st;
 
         NvOFFRUC_PROCESS_IN_PARAMS pin = {};
         NvOFFRUC_PROCESS_OUT_PARAMS pout = {};
@@ -581,8 +581,8 @@ RTXENH_API rtxenh_status rtxenh_fruc_process(rtxenh_fruc* f, const rtxenh_frame*
         const NvOFFRUC_STATUS ns = g_api.process(f->handle, &pin, &pout);
         if (ns != NvOFFRUC_SUCCESS) {
             f->dead = true;
-            set_error(RTXENH_ERR_INTERNAL, "NvOFFRUCProcess devolvió el estado %d.", static_cast<int>(ns));
-            return RTXENH_ERR_INTERNAL;
+            set_error(GPUENH_ERR_INTERNAL, "NvOFFRUCProcess devolvió el estado %d.", static_cast<int>(ns));
+            return GPUENH_ERR_INTERNAL;
         }
 
         // The library now holds in_tex as the previous frame: the next input goes to the other texture.
@@ -591,19 +591,19 @@ RTXENH_API rtxenh_status rtxenh_fruc_process(rtxenh_fruc* f, const rtxenh_frame*
         f->prev_ts = ts;
 
         st = wait_fence(f, f->fv);
-        if (st != RTXENH_OK) return st;
+        if (st != GPUENH_OK) return st;
 
         if (out_frame) {
             st = readback(f, *out_frame, nv12_out);
-            if (st != RTXENH_OK) return st;
+            if (st != GPUENH_OK) return st;
             out_frame->timestamp_ms = out_timestamp_ms;
             *out_repeated = repeated ? 1 : 0;
         }
-        return RTXENH_OK;
+        return GPUENH_OK;
     });
 }
 
-RTXENH_API void rtxenh_fruc_destroy(rtxenh_fruc* fruc)
+GPUENH_API void gpuenh_fruc_destroy(gpuenh_fruc* fruc)
 {
     clear_error();
     release_fruc(fruc);

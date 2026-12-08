@@ -18,22 +18,22 @@
 #include <cstring>
 #include <memory>
 
-using rtxenh_core::blt;
-using rtxenh_core::check_colour_space;
-using rtxenh_core::clear_error;
-using rtxenh_core::format_supported;
-using rtxenh_core::guarded;
-using rtxenh_core::make_processor;
-using rtxenh_core::MultithreadLock;
-using rtxenh_core::NV12Colour;
-using rtxenh_core::set_colour;
-using rtxenh_core::set_error;
-using rtxenh_core::texture_failure;
-using rtxenh_core::upload_nv12;
-using rtxenh_core::ycbcr_space;
+using gpuenh_core::blt;
+using gpuenh_core::check_colour_space;
+using gpuenh_core::clear_error;
+using gpuenh_core::format_supported;
+using gpuenh_core::guarded;
+using gpuenh_core::make_processor;
+using gpuenh_core::MultithreadLock;
+using gpuenh_core::NV12Colour;
+using gpuenh_core::set_colour;
+using gpuenh_core::set_error;
+using gpuenh_core::texture_failure;
+using gpuenh_core::upload_nv12;
+using gpuenh_core::ycbcr_space;
 
-struct rtxenh_hdr {
-    rtxenh_session* session = nullptr;
+struct gpuenh_hdr {
+    gpuenh_session* session = nullptr;
     uint32_t width = 0;
     uint32_t height = 0;
     NVSDK_NGX_Handle* feature = nullptr;       // NGX TrueHDR feature instance
@@ -54,7 +54,7 @@ struct rtxenh_hdr {
     ID3D11PixelShader* ps_luma = nullptr;
     ID3D11PixelShader* ps_chroma = nullptr;
     ID3D11RasterizerState* raster = nullptr;       // no culling: one triangle covers the target
-    int32_t matrix = RTXENH_MATRIX_BT709;      // colour interpretation of the NV12 input
+    int32_t matrix = GPUENH_MATRIX_BT709;      // colour interpretation of the NV12 input
     bool full_range = false;
     uint32_t contrast = 100;
     uint32_t saturation = 100;
@@ -106,7 +106,7 @@ void drop(T*& p) noexcept
 }
 
 // Releases the NGX feature and every Direct3D object, then the converter. Safe on partially built converters.
-void release_hdr(rtxenh_hdr* h) noexcept
+void release_hdr(gpuenh_hdr* h) noexcept
 {
     drop(h->raster);
     drop(h->ps_chroma);
@@ -132,76 +132,76 @@ void release_hdr(rtxenh_hdr* h) noexcept
     delete h;
 }
 
-rtxenh_status device_failure(HRESULT hr, const char* what)
+gpuenh_status device_failure(HRESULT hr, const char* what)
 {
-    set_error(RTXENH_ERR_DEVICE, "No se pudo crear %s de la conversión a HDR (HRESULT 0x%08lX).",
+    set_error(GPUENH_ERR_DEVICE, "No se pudo crear %s de la conversión a HDR (HRESULT 0x%08lX).",
               what, static_cast<unsigned long>(hr));
-    return RTXENH_ERR_DEVICE;
+    return GPUENH_ERR_DEVICE;
 }
 
 // Sizes, format, pointer and stride of one frame. `sample_bytes` is 1 for NV12 and 2 for P010.
-rtxenh_status check_frame(const rtxenh_frame& f, int32_t format, uint32_t sample_bytes,
+gpuenh_status check_frame(const gpuenh_frame& f, int32_t format, uint32_t sample_bytes,
                           uint32_t width, uint32_t height, const char* which, const char* format_name)
 {
     if (f.format != format) {
-        set_error(RTXENH_ERR_INVALID_ARG, "El fotograma de %s de la conversión a HDR debe ser %s.", which, format_name);
-        return RTXENH_ERR_INVALID_ARG;
+        set_error(GPUENH_ERR_INVALID_ARG, "El fotograma de %s de la conversión a HDR debe ser %s.", which, format_name);
+        return GPUENH_ERR_INVALID_ARG;
     }
     if (f.width != width || f.height != height) {
-        set_error(RTXENH_ERR_INVALID_ARG,
+        set_error(GPUENH_ERR_INVALID_ARG,
                   "Las dimensiones de %s (%ux%u) no coinciden con las de creación (%ux%u).",
                   which, static_cast<unsigned>(f.width), static_cast<unsigned>(f.height),
                   static_cast<unsigned>(width), static_cast<unsigned>(height));
-        return RTXENH_ERR_INVALID_ARG;
+        return GPUENH_ERR_INVALID_ARG;
     }
     if (f.data == nullptr) {
-        set_error(RTXENH_ERR_INVALID_ARG, "El puntero de datos de %s es nulo.", which);
-        return RTXENH_ERR_INVALID_ARG;
+        set_error(GPUENH_ERR_INVALID_ARG, "El puntero de datos de %s es nulo.", which);
+        return GPUENH_ERR_INVALID_ARG;
     }
     if (static_cast<uint64_t>(f.stride) < static_cast<uint64_t>(width) * sample_bytes) {
-        set_error(RTXENH_ERR_INVALID_ARG, "El stride de %s (%u) es menor que el ancho en bytes (%u).",
+        set_error(GPUENH_ERR_INVALID_ARG, "El stride de %s (%u) es menor que el ancho en bytes (%u).",
                   which, static_cast<unsigned>(f.stride), static_cast<unsigned>(width * sample_bytes));
-        return RTXENH_ERR_INVALID_ARG;
+        return GPUENH_ERR_INVALID_ARG;
     }
-    return RTXENH_OK;
+    return GPUENH_OK;
 }
 
 // Compiles one entry point of kShaderSource. The caller releases *out_code.
-rtxenh_status compile(const char* entry, const char* target, ID3DBlob** out_code)
+gpuenh_status compile(const char* entry, const char* target, ID3DBlob** out_code)
 {
     ID3DBlob* errors = nullptr;
     const HRESULT hr = D3DCompile(kShaderSource, sizeof(kShaderSource) - 1, "hdr", nullptr, nullptr, entry, target,
                                   D3DCOMPILE_OPTIMIZATION_LEVEL3, 0, out_code, &errors);
     if (FAILED(hr)) {
         const char* text = errors ? static_cast<const char*>(errors->GetBufferPointer()) : "sin detalle";
-        set_error(RTXENH_ERR_INTERNAL, "No se pudo compilar el sombreador %s de la conversión a HDR (HRESULT 0x%08lX): %s",
+        set_error(GPUENH_ERR_INTERNAL, "No se pudo compilar el sombreador %s de la conversión a HDR (HRESULT 0x%08lX): %s",
                   entry, static_cast<unsigned long>(hr), text);
         if (errors) errors->Release();
-        return RTXENH_ERR_INTERNAL;
+        return GPUENH_ERR_INTERNAL;
     }
     if (errors) errors->Release();
-    return RTXENH_OK;
+    return GPUENH_OK;
 }
 
-rtxenh_status create_shaders(rtxenh_hdr* h)
+gpuenh_status create_shaders(gpuenh_hdr* h)
 {
     ID3D11Device* device = h->session->device;
     ID3DBlob* code = nullptr;
 
-    rtxenh_status st = compile("vs_main", "vs_5_0", &code);
-    if (st != RTXENH_OK) return st;
+    gpuenh_status st = compile("vs_main", "vs_5_0", &code);
+    if (st != GPUENH_OK) return st;
     HRESULT hr = device->CreateVertexShader(code->GetBufferPointer(), code->GetBufferSize(), nullptr, &h->vs);
     code->Release();
     if (FAILED(hr)) return device_failure(hr, "el sombreador de vértices");
 
     st = compile("ps_luma", "ps_5_0", &code);
-    if (st != RTXENH_OK) return st;
+    if (st != GPUENH_OK) return st;
     hr = device->CreatePixelShader(code->GetBufferPointer(), code->GetBufferSize(), nullptr, &h->ps_luma);
     code->Release();
     if (FAILED(hr)) return device_failure(hr, "el sombreador de luminancia");
 
     st = compile("ps_chroma", "ps_5_0", &code);
-    if (st != RTXENH_OK) return st;
+    if (st != GPUENH_OK) return st;
     hr = device->CreatePixelShader(code->GetBufferPointer(), code->GetBufferSize(), nullptr, &h->ps_chroma);
     code->Release();
     if (FAILED(hr)) return device_failure(hr, "el sombreador de croma");
@@ -212,22 +212,22 @@ rtxenh_status create_shaders(rtxenh_hdr* h)
     rd.DepthClipEnable = TRUE;
     hr = device->CreateRasterizerState(&rd, &h->raster);
     if (FAILED(hr)) return device_failure(hr, "el estado de rasterizado");
-    return RTXENH_OK;
+    return GPUENH_OK;
 }
 
 // The textures, the video processor of the input, the views and the shaders.
-rtxenh_status create_resources(rtxenh_hdr* h)
+gpuenh_status create_resources(gpuenh_hdr* h)
 {
-    rtxenh_session* s = h->session;
+    gpuenh_session* s = h->session;
     ID3D11Device* device = s->device;
     ID3D11VideoDevice* vdev = s->video_device;
 
-    rtxenh_status st = make_processor(vdev, h->width, h->height, &h->enumerator, &h->proc_in);
-    if (st != RTXENH_OK) return st;
+    gpuenh_status st = make_processor(vdev, h->width, h->height, &h->enumerator, &h->proc_in);
+    if (st != GPUENH_OK) return st;
     if (!format_supported(h->enumerator, DXGI_FORMAT_NV12, D3D11_VIDEO_PROCESSOR_FORMAT_SUPPORT_INPUT) ||
         !format_supported(h->enumerator, DXGI_FORMAT_R8G8B8A8_UNORM, D3D11_VIDEO_PROCESSOR_FORMAT_SUPPORT_OUTPUT)) {
-        set_error(RTXENH_ERR_DEVICE, "El procesador de video no admite la conversión NV12 -> RGBA8 en este dispositivo.");
-        return RTXENH_ERR_DEVICE;
+        set_error(GPUENH_ERR_DEVICE, "El procesador de video no admite la conversión NV12 -> RGBA8 en este dispositivo.");
+        return GPUENH_ERR_DEVICE;
     }
     // Automatic processing (denoise, sharpen, ...) would alter the picture; this is a pure colour conversion.
     s->video_context->VideoProcessorSetStreamAutoProcessingMode(h->proc_in, 0, FALSE);
@@ -312,7 +312,7 @@ void draw_plane(ID3D11DeviceContext* ctx, ID3D11RenderTargetView* target, ID3D11
     ctx->Draw(3, 0);
 }
 
-void convert_to_p010(ID3D11DeviceContext* ctx, rtxenh_hdr* h)
+void convert_to_p010(ID3D11DeviceContext* ctx, gpuenh_hdr* h)
 {
     // The context is shared with NGX and the video processor, which leave their own state behind: set all we use.
     ctx->ClearState();
@@ -329,57 +329,57 @@ void convert_to_p010(ID3D11DeviceContext* ctx, rtxenh_hdr* h)
 
 extern "C" {
 
-RTXENH_API rtxenh_status rtxenh_hdr_query(rtxenh_session* session, int32_t* out_available,
+GPUENH_API gpuenh_status gpuenh_hdr_query(gpuenh_session* session, int32_t* out_available,
                                           uint32_t* out_min_driver_major, uint32_t* out_min_driver_minor)
 {
-    return guarded([&]() -> rtxenh_status {
+    return guarded([&]() -> gpuenh_status {
         if (!session) {
-            set_error(RTXENH_ERR_INVALID_ARG, "Sesión nula en rtxenh_hdr_query.");
-            return RTXENH_ERR_INVALID_ARG;
+            set_error(GPUENH_ERR_INVALID_ARG, "Sesión nula en gpuenh_hdr_query.");
+            return GPUENH_ERR_INVALID_ARG;
         }
         if (out_available) *out_available = session->hdr_available ? 1 : 0;
         if (out_min_driver_major) *out_min_driver_major = session->hdr_min_driver_major;
         if (out_min_driver_minor) *out_min_driver_minor = session->hdr_min_driver_minor;
-        return RTXENH_OK;
+        return GPUENH_OK;
     });
 }
 
-RTXENH_API rtxenh_status rtxenh_hdr_create(rtxenh_session* session, uint32_t width, uint32_t height,
-                                           rtxenh_hdr** out_hdr)
+GPUENH_API gpuenh_status gpuenh_hdr_create(gpuenh_session* session, uint32_t width, uint32_t height,
+                                           gpuenh_hdr** out_hdr)
 {
-    return guarded([&]() -> rtxenh_status {
+    return guarded([&]() -> gpuenh_status {
         if (!out_hdr) {
-            set_error(RTXENH_ERR_INVALID_ARG, "Falta el puntero de salida de rtxenh_hdr_create.");
-            return RTXENH_ERR_INVALID_ARG;
+            set_error(GPUENH_ERR_INVALID_ARG, "Falta el puntero de salida de gpuenh_hdr_create.");
+            return GPUENH_ERR_INVALID_ARG;
         }
         *out_hdr = nullptr;
         if (!session) {
-            set_error(RTXENH_ERR_INVALID_ARG, "Sesión nula en rtxenh_hdr_create.");
-            return RTXENH_ERR_INVALID_ARG;
+            set_error(GPUENH_ERR_INVALID_ARG, "Sesión nula en gpuenh_hdr_create.");
+            return GPUENH_ERR_INVALID_ARG;
         }
-        const uint32_t max_dim = rtxenh_core::kMaxDimension;
+        const uint32_t max_dim = gpuenh_core::kMaxDimension;
         if (width == 0 || height == 0 || width > max_dim || height > max_dim) {
-            set_error(RTXENH_ERR_INVALID_ARG, "Dimensiones fuera de rango: cada lado debe estar entre 1 y %u.",
+            set_error(GPUENH_ERR_INVALID_ARG, "Dimensiones fuera de rango: cada lado debe estar entre 1 y %u.",
                       static_cast<unsigned>(max_dim));
-            return RTXENH_ERR_INVALID_ARG;
+            return GPUENH_ERR_INVALID_ARG;
         }
         if (width % 2u != 0 || height % 2u != 0) {
-            set_error(RTXENH_ERR_INVALID_ARG, "La conversión a HDR requiere ancho y alto pares; se pidió %ux%u.",
+            set_error(GPUENH_ERR_INVALID_ARG, "La conversión a HDR requiere ancho y alto pares; se pidió %ux%u.",
                       static_cast<unsigned>(width), static_cast<unsigned>(height));
-            return RTXENH_ERR_INVALID_ARG;
+            return GPUENH_ERR_INVALID_ARG;
         }
         if (!session->hdr_available || !session->ngx_initialized || !session->ngx_params) {
-            set_error(RTXENH_ERR_HDR_UNAVAILABLE,
+            set_error(GPUENH_ERR_HDR_UNAVAILABLE,
                       "La conversión a HDR (RTX Video HDR) no está disponible en esta GPU o con este controlador.");
-            return RTXENH_ERR_HDR_UNAVAILABLE;
+            return GPUENH_ERR_HDR_UNAVAILABLE;
         }
         if (!session->video_device || !session->video_context) {
-            set_error(RTXENH_ERR_DEVICE,
+            set_error(GPUENH_ERR_DEVICE,
                       "El dispositivo Direct3D 11 no ofrece el procesador de video (ID3D11VideoDevice); no se puede convertir a HDR.");
-            return RTXENH_ERR_DEVICE;
+            return GPUENH_ERR_DEVICE;
         }
 
-        std::unique_ptr<rtxenh_hdr, void (*)(rtxenh_hdr*)> h(new rtxenh_hdr(), &release_hdr);
+        std::unique_ptr<gpuenh_hdr, void (*)(gpuenh_hdr*)> h(new gpuenh_hdr(), &release_hdr);
         h->session = session;
         h->width = width;
         h->height = height;
@@ -394,89 +394,89 @@ RTXENH_API rtxenh_status rtxenh_hdr_create(rtxenh_session* session, uint32_t wid
             int needs_update = 0;
             session->ngx_params->Get(NVSDK_NGX_Parameter_TrueHDR_NeedsUpdatedDriver, &needs_update);
             if (ngx == NVSDK_NGX_Result_FAIL_OutOfDate || needs_update != 0) {
-                set_error(RTXENH_ERR_DRIVER_TOO_OLD,
+                set_error(GPUENH_ERR_DRIVER_TOO_OLD,
                           "El controlador NVIDIA es demasiado antiguo para la conversión a HDR (NGX 0x%08lX). Actualícelo.",
                           static_cast<unsigned long>(ngx));
-                return RTXENH_ERR_DRIVER_TOO_OLD;
+                return GPUENH_ERR_DRIVER_TOO_OLD;
             }
-            set_error(RTXENH_ERR_HDR_UNAVAILABLE, "No se pudo crear la función de conversión a HDR (NGX 0x%08lX).",
+            set_error(GPUENH_ERR_HDR_UNAVAILABLE, "No se pudo crear la función de conversión a HDR (NGX 0x%08lX).",
                       static_cast<unsigned long>(ngx));
-            return RTXENH_ERR_HDR_UNAVAILABLE;
+            return GPUENH_ERR_HDR_UNAVAILABLE;
         }
 
-        const rtxenh_status st = create_resources(h.get());
-        if (st != RTXENH_OK) return st;
+        const gpuenh_status st = create_resources(h.get());
+        if (st != GPUENH_OK) return st;
 
         *out_hdr = h.release();
-        return RTXENH_OK;
+        return GPUENH_OK;
     });
 }
 
-RTXENH_API rtxenh_status rtxenh_hdr_set_colorspace(rtxenh_hdr* hdr, int32_t matrix, int32_t full_range)
+GPUENH_API gpuenh_status gpuenh_hdr_set_colorspace(gpuenh_hdr* hdr, int32_t matrix, int32_t full_range)
 {
-    return guarded([&]() -> rtxenh_status {
+    return guarded([&]() -> gpuenh_status {
         if (!hdr) {
-            set_error(RTXENH_ERR_INVALID_ARG, "Argumento nulo en rtxenh_hdr_set_colorspace.");
-            return RTXENH_ERR_INVALID_ARG;
+            set_error(GPUENH_ERR_INVALID_ARG, "Argumento nulo en gpuenh_hdr_set_colorspace.");
+            return GPUENH_ERR_INVALID_ARG;
         }
-        if (const rtxenh_status st = check_colour_space(matrix, full_range); st != RTXENH_OK) {
+        if (const gpuenh_status st = check_colour_space(matrix, full_range); st != GPUENH_OK) {
             return st;
         }
         hdr->matrix = matrix;
         hdr->full_range = full_range == 1;
-        return RTXENH_OK;
+        return GPUENH_OK;
     });
 }
 
-RTXENH_API rtxenh_status rtxenh_hdr_set_settings(rtxenh_hdr* hdr, uint32_t contrast, uint32_t saturation,
+GPUENH_API gpuenh_status gpuenh_hdr_set_settings(gpuenh_hdr* hdr, uint32_t contrast, uint32_t saturation,
                                                  uint32_t middle_gray, uint32_t max_luminance)
 {
-    return guarded([&]() -> rtxenh_status {
+    return guarded([&]() -> gpuenh_status {
         if (!hdr) {
-            set_error(RTXENH_ERR_INVALID_ARG, "Argumento nulo en rtxenh_hdr_set_settings.");
-            return RTXENH_ERR_INVALID_ARG;
+            set_error(GPUENH_ERR_INVALID_ARG, "Argumento nulo en gpuenh_hdr_set_settings.");
+            return GPUENH_ERR_INVALID_ARG;
         }
         if (contrast > 200 || saturation > 200) {
-            set_error(RTXENH_ERR_INVALID_ARG, "El contraste y la saturación de HDR deben estar entre 0 y 200.");
-            return RTXENH_ERR_INVALID_ARG;
+            set_error(GPUENH_ERR_INVALID_ARG, "El contraste y la saturación de HDR deben estar entre 0 y 200.");
+            return GPUENH_ERR_INVALID_ARG;
         }
         if (middle_gray < 10 || middle_gray > 100) {
-            set_error(RTXENH_ERR_INVALID_ARG, "El gris medio de HDR debe estar entre 10 y 100.");
-            return RTXENH_ERR_INVALID_ARG;
+            set_error(GPUENH_ERR_INVALID_ARG, "El gris medio de HDR debe estar entre 10 y 100.");
+            return GPUENH_ERR_INVALID_ARG;
         }
         if (max_luminance < 400 || max_luminance > 2000) {
-            set_error(RTXENH_ERR_INVALID_ARG, "El brillo máximo de HDR debe estar entre 400 y 2000 nits.");
-            return RTXENH_ERR_INVALID_ARG;
+            set_error(GPUENH_ERR_INVALID_ARG, "El brillo máximo de HDR debe estar entre 400 y 2000 nits.");
+            return GPUENH_ERR_INVALID_ARG;
         }
         hdr->contrast = contrast;
         hdr->saturation = saturation;
         hdr->middle_gray = middle_gray;
         hdr->max_luminance = max_luminance;
-        return RTXENH_OK;
+        return GPUENH_OK;
     });
 }
 
-RTXENH_API rtxenh_status rtxenh_hdr_process(rtxenh_hdr* hdr, const rtxenh_frame* in_frame, rtxenh_frame* out_frame)
+GPUENH_API gpuenh_status gpuenh_hdr_process(gpuenh_hdr* hdr, const gpuenh_frame* in_frame, gpuenh_frame* out_frame)
 {
-    return guarded([&]() -> rtxenh_status {
+    return guarded([&]() -> gpuenh_status {
         if (!hdr || !in_frame || !out_frame) {
-            set_error(RTXENH_ERR_INVALID_ARG, "Argumento nulo en rtxenh_hdr_process.");
-            return RTXENH_ERR_INVALID_ARG;
+            set_error(GPUENH_ERR_INVALID_ARG, "Argumento nulo en gpuenh_hdr_process.");
+            return GPUENH_ERR_INVALID_ARG;
         }
-        if (in_frame->struct_size != sizeof(rtxenh_frame) || out_frame->struct_size != sizeof(rtxenh_frame)) {
-            set_error(RTXENH_ERR_INVALID_ARG, "struct_size de rtxenh_frame incorrecto.");
-            return RTXENH_ERR_INVALID_ARG;
+        if (in_frame->struct_size != sizeof(gpuenh_frame) || out_frame->struct_size != sizeof(gpuenh_frame)) {
+            set_error(GPUENH_ERR_INVALID_ARG, "struct_size de gpuenh_frame incorrecto.");
+            return GPUENH_ERR_INVALID_ARG;
         }
-        if (in_frame->mem != RTXENH_MEM_CPU || out_frame->mem != RTXENH_MEM_CPU) {
-            set_error(RTXENH_ERR_NOT_IMPLEMENTED, "La conversión a HDR solo admite fotogramas en memoria de CPU.");
-            return RTXENH_ERR_NOT_IMPLEMENTED;
+        if (in_frame->mem != GPUENH_MEM_CPU || out_frame->mem != GPUENH_MEM_CPU) {
+            set_error(GPUENH_ERR_NOT_IMPLEMENTED, "La conversión a HDR solo admite fotogramas en memoria de CPU.");
+            return GPUENH_ERR_NOT_IMPLEMENTED;
         }
-        rtxenh_status st = check_frame(*in_frame, RTXENH_FMT_NV12, 1, hdr->width, hdr->height, "entrada", "NV12");
-        if (st != RTXENH_OK) return st;
-        st = check_frame(*out_frame, RTXENH_FMT_P010, 2, hdr->width, hdr->height, "salida", "P010");
-        if (st != RTXENH_OK) return st;
+        gpuenh_status st = check_frame(*in_frame, GPUENH_FMT_NV12, 1, hdr->width, hdr->height, "entrada", "NV12");
+        if (st != GPUENH_OK) return st;
+        st = check_frame(*out_frame, GPUENH_FMT_P010, 2, hdr->width, hdr->height, "salida", "P010");
+        if (st != GPUENH_OK) return st;
 
-        rtxenh_session* s = hdr->session;
+        gpuenh_session* s = hdr->session;
         ID3D11DeviceContext* ctx = s->context;
         ID3D11VideoContext1* vctx = s->video_context;
         const uint32_t w = hdr->width;
@@ -487,15 +487,15 @@ RTXENH_API rtxenh_status rtxenh_hdr_process(rtxenh_hdr* hdr, const rtxenh_frame*
         // 1. Upload the NV12 frame: Y rows, then the UV rows starting at RowPitch * height.
         st = upload_nv12(ctx, hdr->stage_in, hdr->tex_nv12, static_cast<const uint8_t*>(in_frame->data),
                          in_frame->stride, w, h);
-        if (st != RTXENH_OK) return st;
+        if (st != GPUENH_OK) return st;
 
         // 2. NV12 -> RGBA8, SDR.
         NV12Colour colour;
-        colour.bt601 = hdr->matrix == RTXENH_MATRIX_BT601;
+        colour.bt601 = hdr->matrix == GPUENH_MATRIX_BT601;
         colour.full_range = hdr->full_range;
         set_colour(vctx, hdr->proc_in, ycbcr_space(colour), DXGI_COLOR_SPACE_RGB_FULL_G22_NONE_P709);
         st = blt(vctx, hdr->proc_in, hdr->view_nv12, hdr->view_sdr);
-        if (st != RTXENH_OK) return st;
+        if (st != GPUENH_OK) return st;
 
         // 3. TrueHDR: SDR RGBA8 -> HDR10 RGB (PQ, BT.2020) in 10 bits. The rectangles are left, top, right, bottom.
         NVSDK_NGX_D3D11_TRUEHDR_Eval_Params eval = {};
@@ -515,8 +515,8 @@ RTXENH_API rtxenh_status rtxenh_hdr_process(rtxenh_hdr* hdr, const rtxenh_frame*
         eval.MaxLuminance = hdr->max_luminance;
         const NVSDK_NGX_Result ngx = NGX_D3D11_EVALUATE_TRUEHDR_EXT(ctx, hdr->feature, s->ngx_params, &eval);
         if (NVSDK_NGX_FAILED(ngx)) {
-            set_error(RTXENH_ERR_INTERNAL, "Fallo al convertir a HDR (NGX 0x%08lX).", static_cast<unsigned long>(ngx));
-            return RTXENH_ERR_INTERNAL;
+            set_error(GPUENH_ERR_INTERNAL, "Fallo al convertir a HDR (NGX 0x%08lX).", static_cast<unsigned long>(ngx));
+            return GPUENH_ERR_INTERNAL;
         }
 
         // 4. HDR10 RGB -> P010 with our shaders.
@@ -527,9 +527,9 @@ RTXENH_API rtxenh_status rtxenh_hdr_process(rtxenh_hdr* hdr, const rtxenh_frame*
         D3D11_MAPPED_SUBRESOURCE m = {};
         const HRESULT hr = ctx->Map(hdr->stage_out, 0, D3D11_MAP_READ, 0, &m);
         if (FAILED(hr)) {
-            set_error(RTXENH_ERR_DEVICE, "No se pudo leer la imagen HDR de la GPU (HRESULT 0x%08lX).",
+            set_error(GPUENH_ERR_DEVICE, "No se pudo leer la imagen HDR de la GPU (HRESULT 0x%08lX).",
                       static_cast<unsigned long>(hr));
-            return RTXENH_ERR_DEVICE;
+            return GPUENH_ERR_DEVICE;
         }
         {
             const size_t row_bytes = size_t(w) * 2u;
@@ -545,11 +545,11 @@ RTXENH_API rtxenh_status rtxenh_hdr_process(rtxenh_hdr* hdr, const rtxenh_frame*
             }
         }
         ctx->Unmap(hdr->stage_out, 0);
-        return RTXENH_OK;
+        return GPUENH_OK;
     });
 }
 
-RTXENH_API void rtxenh_hdr_destroy(rtxenh_hdr* hdr)
+GPUENH_API void gpuenh_hdr_destroy(gpuenh_hdr* hdr)
 {
     clear_error();
     if (hdr) {

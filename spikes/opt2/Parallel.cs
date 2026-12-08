@@ -3,7 +3,7 @@
 using System.Diagnostics;
 using Microsoft.ML.OnnxRuntime;
 using Microsoft.ML.OnnxRuntime.Tensors;
-using RtxEnhancer.Engine;
+using GpuEnhancer.Engine;
 
 internal static class ParallelSpike
 {

@@ -1,8 +1,8 @@
-// core_tests.cpp - native tests for rtxenh.dll (real D3D11 device and NGX VSR on the GPU).
+// core_tests.cpp - native tests for gpuenh.dll (real D3D11 device and NGX VSR on the GPU).
 // No test framework: CHECK counts failures and prints file, line and expression.
 // Each test is one function; main prints PASS <name> or FAIL <name> and returns 1 if any failed.
 
-#include "rtxenh.h"
+#include "gpuenh.h"
 
 #include <windows.h>
 #include <dxgi.h>
@@ -33,12 +33,12 @@ static int g_failures = 0;
 // ---------------------------------------------------------------------------
 // Helpers
 
-static rtxenh_frame make_frame(uint32_t w, uint32_t h, uint32_t stride, void* data)
+static gpuenh_frame make_frame(uint32_t w, uint32_t h, uint32_t stride, void* data)
 {
-    rtxenh_frame f = {};
-    f.struct_size = sizeof(rtxenh_frame);
-    f.mem = RTXENH_MEM_CPU;
-    f.format = RTXENH_FMT_RGBA8;
+    gpuenh_frame f = {};
+    f.struct_size = sizeof(gpuenh_frame);
+    f.mem = GPUENH_MEM_CPU;
+    f.format = GPUENH_FMT_RGBA8;
     f.width = w;
     f.height = h;
     f.stride = stride;
@@ -82,12 +82,12 @@ static bool rgb_equal(const std::vector<uint8_t>& a, const std::vector<uint8_t>&
     return true;
 }
 
-static rtxenh_session* open_session()
+static gpuenh_session* open_session()
 {
-    rtxenh_session* s = nullptr;
-    rtxenh_status st = rtxenh_session_create(nullptr, &s);
-    CHECK(st == RTXENH_OK);
-    return st == RTXENH_OK ? s : nullptr;
+    gpuenh_session* s = nullptr;
+    gpuenh_status st = gpuenh_session_create(nullptr, &s);
+    CHECK(st == GPUENH_OK);
+    return st == GPUENH_OK ? s : nullptr;
 }
 
 // ---------------------------------------------------------------------------
@@ -95,13 +95,13 @@ static rtxenh_session* open_session()
 
 static void test_abi_version()
 {
-    CHECK(rtxenh_abi_version() == 1);
+    CHECK(gpuenh_abi_version() == 1);
 }
 
 // The index is the first NVIDIA adapter in EnumAdapters1 order, the same adapter the session uses.
 static void test_nvidia_adapter_index()
 {
-    const int32_t index = rtxenh_nvidia_adapter_index();
+    const int32_t index = gpuenh_nvidia_adapter_index();
     CHECK(index >= 0);
 
     IDXGIFactory1* factory = nullptr;
@@ -122,29 +122,29 @@ static void test_nvidia_adapter_index()
 
 static void test_null_args()
 {
-    CHECK(rtxenh_session_create(nullptr, nullptr) == RTXENH_ERR_INVALID_ARG);
+    CHECK(gpuenh_session_create(nullptr, nullptr) == GPUENH_ERR_INVALID_ARG);
 
-    rtxenh_capabilities caps = {};
+    gpuenh_capabilities caps = {};
     caps.struct_size = sizeof(caps);
-    CHECK(rtxenh_query_capabilities(nullptr, &caps) == RTXENH_ERR_INVALID_ARG);
+    CHECK(gpuenh_query_capabilities(nullptr, &caps) == GPUENH_ERR_INVALID_ARG);
 
-    rtxenh_vsr* v = nullptr;
-    CHECK(rtxenh_vsr_create(nullptr, 64, 48, 128, 96, 4, &v) == RTXENH_ERR_INVALID_ARG);
+    gpuenh_vsr* v = nullptr;
+    CHECK(gpuenh_vsr_create(nullptr, 64, 48, 128, 96, 4, &v) == GPUENH_ERR_INVALID_ARG);
     CHECK(v == nullptr);
 
-    rtxenh_session_destroy(nullptr);
-    rtxenh_vsr_destroy(nullptr);
+    gpuenh_session_destroy(nullptr);
+    gpuenh_vsr_destroy(nullptr);
 }
 
 static void test_session_and_caps()
 {
-    rtxenh_session* s = nullptr;
-    CHECK(rtxenh_session_create(nullptr, &s) == RTXENH_OK);
+    gpuenh_session* s = nullptr;
+    CHECK(gpuenh_session_create(nullptr, &s) == GPUENH_OK);
     if (!s) return;
 
-    rtxenh_capabilities caps = {};
+    gpuenh_capabilities caps = {};
     caps.struct_size = sizeof(caps);
-    CHECK(rtxenh_query_capabilities(s, &caps) == RTXENH_OK);
+    CHECK(gpuenh_query_capabilities(s, &caps) == GPUENH_OK);
 
     std::printf("  info: gpu=\"%s\" driver=%u.%u vsr_available=%d vsr_min_driver=%u.%u\n",
                 caps.gpu_name, caps.driver_major, caps.driver_minor, caps.vsr_available,
@@ -158,52 +158,52 @@ static void test_session_and_caps()
     CHECK(caps.vsr_max_scale == 4.0f);
     CHECK(caps.max_dimension == 16384);
 
-    rtxenh_session_destroy(s);
+    gpuenh_session_destroy(s);
 }
 
 static void test_missing_dll()
 {
-    rtxenh_session* s = nullptr;
-    CHECK(rtxenh_session_create(L"C:\\Windows", &s) == RTXENH_ERR_MISSING_DLL);
+    gpuenh_session* s = nullptr;
+    CHECK(gpuenh_session_create(L"C:\\Windows", &s) == GPUENH_ERR_MISSING_DLL);
     CHECK(s == nullptr);
-    const char* msg = rtxenh_last_error_message();
+    const char* msg = gpuenh_last_error_message();
     CHECK(msg != nullptr && std::strstr(msg, "nvngx_vsr.dll") != nullptr);
-    rtxenh_session_destroy(s);
+    gpuenh_session_destroy(s);
 }
 
 static void test_vsr_bad_args()
 {
-    rtxenh_session* s = open_session();
+    gpuenh_session* s = open_session();
     if (!s) return;
 
-    rtxenh_vsr* v = nullptr;
-    CHECK(rtxenh_vsr_create(s, 640, 360, 1280, 720, 0, &v) == RTXENH_ERR_INVALID_ARG);   // quality 0
-    CHECK(rtxenh_vsr_create(s, 640, 360, 1280, 720, 5, &v) == RTXENH_ERR_INVALID_ARG);   // quality 5
-    CHECK(rtxenh_vsr_create(s, 0, 100, 100, 100, 4, &v) == RTXENH_ERR_INVALID_ARG);      // in width 0
-    CHECK(rtxenh_vsr_create(s, 1024, 64, 4097, 64, 4, &v) == RTXENH_ERR_INVALID_ARG);    // > 4x wide
-    CHECK(rtxenh_vsr_create(s, 64, 64, 32, 32, 4, &v) == RTXENH_ERR_INVALID_ARG);        // smaller output
-    CHECK(rtxenh_vsr_create(s, 8192, 64, 16385, 128, 4, &v) == RTXENH_ERR_INVALID_ARG);  // out width > 16384
+    gpuenh_vsr* v = nullptr;
+    CHECK(gpuenh_vsr_create(s, 640, 360, 1280, 720, 0, &v) == GPUENH_ERR_INVALID_ARG);   // quality 0
+    CHECK(gpuenh_vsr_create(s, 640, 360, 1280, 720, 5, &v) == GPUENH_ERR_INVALID_ARG);   // quality 5
+    CHECK(gpuenh_vsr_create(s, 0, 100, 100, 100, 4, &v) == GPUENH_ERR_INVALID_ARG);      // in width 0
+    CHECK(gpuenh_vsr_create(s, 1024, 64, 4097, 64, 4, &v) == GPUENH_ERR_INVALID_ARG);    // > 4x wide
+    CHECK(gpuenh_vsr_create(s, 64, 64, 32, 32, 4, &v) == GPUENH_ERR_INVALID_ARG);        // smaller output
+    CHECK(gpuenh_vsr_create(s, 8192, 64, 16385, 128, 4, &v) == GPUENH_ERR_INVALID_ARG);  // out width > 16384
     CHECK(v == nullptr);
-    rtxenh_vsr_destroy(v);
+    gpuenh_vsr_destroy(v);
 
-    rtxenh_session_destroy(s);
+    gpuenh_session_destroy(s);
 }
 
 static void test_vsr_2x()
 {
-    rtxenh_session* s = open_session();
+    gpuenh_session* s = open_session();
     if (!s) return;
 
     const uint32_t iw = 640, ih = 360, ow = 1280, oh = 720;
     std::vector<uint8_t> in = make_gradient(iw, ih, iw * 4, 0);
     std::vector<uint8_t> out(size_t(ow) * oh * 4, 0);
 
-    rtxenh_vsr* v = nullptr;
-    CHECK(rtxenh_vsr_create(s, iw, ih, ow, oh, 4, &v) == RTXENH_OK);
+    gpuenh_vsr* v = nullptr;
+    CHECK(gpuenh_vsr_create(s, iw, ih, ow, oh, 4, &v) == GPUENH_OK);
     if (v) {
-        rtxenh_frame fi = make_frame(iw, ih, iw * 4, in.data());
-        rtxenh_frame fo = make_frame(ow, oh, ow * 4, out.data());
-        CHECK(rtxenh_vsr_process(v, &fi, &fo) == RTXENH_OK);
+        gpuenh_frame fi = make_frame(iw, ih, iw * 4, in.data());
+        gpuenh_frame fo = make_frame(ow, oh, ow * 4, out.data());
+        CHECK(gpuenh_vsr_process(v, &fi, &fo) == GPUENH_OK);
 
         bool nonzero = false;
         for (size_t i = 0; i < out.size(); i += 4)
@@ -215,54 +215,54 @@ static void test_vsr_2x()
         std::printf("  info: mean R in=%.2f out=%.2f\n", mi, mo);
         CHECK(std::fabs(mi - mo) <= 3.0);
     }
-    rtxenh_vsr_destroy(v);
-    rtxenh_session_destroy(s);
+    gpuenh_vsr_destroy(v);
+    gpuenh_session_destroy(s);
 }
 
 static void test_vsr_odd_sizes()
 {
-    rtxenh_session* s = open_session();
+    gpuenh_session* s = open_session();
     if (!s) return;
 
     struct Case { uint32_t iw, ih, ow, oh; };
     const Case cases[] = { {101, 57, 333, 211}, {1, 1, 4, 4} };
     for (const Case& c : cases) {
-        rtxenh_vsr* v = nullptr;
-        CHECK(rtxenh_vsr_create(s, c.iw, c.ih, c.ow, c.oh, 4, &v) == RTXENH_OK);
+        gpuenh_vsr* v = nullptr;
+        CHECK(gpuenh_vsr_create(s, c.iw, c.ih, c.ow, c.oh, 4, &v) == GPUENH_OK);
         if (!v) continue;
         std::vector<uint8_t> in = make_gradient(c.iw, c.ih, c.iw * 4, 0);
         std::vector<uint8_t> out(size_t(c.ow) * c.oh * 4, 0);
-        rtxenh_frame fi = make_frame(c.iw, c.ih, c.iw * 4, in.data());
-        rtxenh_frame fo = make_frame(c.ow, c.oh, c.ow * 4, out.data());
-        CHECK(rtxenh_vsr_process(v, &fi, &fo) == RTXENH_OK);
-        rtxenh_vsr_destroy(v);
+        gpuenh_frame fi = make_frame(c.iw, c.ih, c.iw * 4, in.data());
+        gpuenh_frame fo = make_frame(c.ow, c.oh, c.ow * 4, out.data());
+        CHECK(gpuenh_vsr_process(v, &fi, &fo) == GPUENH_OK);
+        gpuenh_vsr_destroy(v);
     }
 
-    rtxenh_session_destroy(s);
+    gpuenh_session_destroy(s);
 }
 
 static void test_vsr_1x()
 {
-    rtxenh_session* s = open_session();
+    gpuenh_session* s = open_session();
     if (!s) return;
 
     const uint32_t w = 320, h = 240;
     std::vector<uint8_t> in = make_gradient(w, h, w * 4, 0);
     std::vector<uint8_t> out(size_t(w) * h * 4, 0);
-    rtxenh_vsr* v = nullptr;
-    CHECK(rtxenh_vsr_create(s, w, h, w, h, 1, &v) == RTXENH_OK);
+    gpuenh_vsr* v = nullptr;
+    CHECK(gpuenh_vsr_create(s, w, h, w, h, 1, &v) == GPUENH_OK);
     if (v) {
-        rtxenh_frame fi = make_frame(w, h, w * 4, in.data());
-        rtxenh_frame fo = make_frame(w, h, w * 4, out.data());
-        CHECK(rtxenh_vsr_process(v, &fi, &fo) == RTXENH_OK);
+        gpuenh_frame fi = make_frame(w, h, w * 4, in.data());
+        gpuenh_frame fo = make_frame(w, h, w * 4, out.data());
+        CHECK(gpuenh_vsr_process(v, &fi, &fo) == GPUENH_OK);
     }
-    rtxenh_vsr_destroy(v);
-    rtxenh_session_destroy(s);
+    gpuenh_vsr_destroy(v);
+    gpuenh_session_destroy(s);
 }
 
 static void test_vsr_stride()
 {
-    rtxenh_session* s = open_session();
+    gpuenh_session* s = open_session();
     if (!s) return;
 
     const uint32_t w = 640, h = 360, ow = 1280, oh = 720;
@@ -271,103 +271,103 @@ static void test_vsr_stride()
     std::vector<uint8_t> out_tight(size_t(ow) * oh * 4, 0);
     std::vector<uint8_t> out_padded(size_t(ow) * oh * 4, 0);
 
-    rtxenh_vsr* v = nullptr;
-    CHECK(rtxenh_vsr_create(s, w, h, ow, oh, 4, &v) == RTXENH_OK);
+    gpuenh_vsr* v = nullptr;
+    CHECK(gpuenh_vsr_create(s, w, h, ow, oh, 4, &v) == GPUENH_OK);
     if (v) {
-        rtxenh_frame fi1 = make_frame(w, h, w * 4, tight.data());
-        rtxenh_frame fo1 = make_frame(ow, oh, ow * 4, out_tight.data());
-        CHECK(rtxenh_vsr_process(v, &fi1, &fo1) == RTXENH_OK);
+        gpuenh_frame fi1 = make_frame(w, h, w * 4, tight.data());
+        gpuenh_frame fo1 = make_frame(ow, oh, ow * 4, out_tight.data());
+        CHECK(gpuenh_vsr_process(v, &fi1, &fo1) == GPUENH_OK);
 
-        rtxenh_frame fi2 = make_frame(w, h, w * 4 + 64, padded.data());
-        rtxenh_frame fo2 = make_frame(ow, oh, ow * 4, out_padded.data());
-        CHECK(rtxenh_vsr_process(v, &fi2, &fo2) == RTXENH_OK);
+        gpuenh_frame fi2 = make_frame(w, h, w * 4 + 64, padded.data());
+        gpuenh_frame fo2 = make_frame(ow, oh, ow * 4, out_padded.data());
+        CHECK(gpuenh_vsr_process(v, &fi2, &fo2) == GPUENH_OK);
 
         CHECK(rgb_equal(out_tight, out_padded, ow, oh));
     }
-    rtxenh_vsr_destroy(v);
-    rtxenh_session_destroy(s);
+    gpuenh_vsr_destroy(v);
+    gpuenh_session_destroy(s);
 }
 
 static void test_vsr_frame_mismatch()
 {
-    rtxenh_session* s = open_session();
+    gpuenh_session* s = open_session();
     if (!s) return;
 
     const uint32_t w = 640, h = 360, ow = 1280, oh = 720;
     std::vector<uint8_t> in = make_gradient(w, h, w * 4, 0);
     std::vector<uint8_t> out(size_t(ow) * oh * 4, 0);
 
-    rtxenh_vsr* v = nullptr;
-    CHECK(rtxenh_vsr_create(s, w, h, ow, oh, 4, &v) == RTXENH_OK);
+    gpuenh_vsr* v = nullptr;
+    CHECK(gpuenh_vsr_create(s, w, h, ow, oh, 4, &v) == GPUENH_OK);
     if (v) {
-        const rtxenh_frame fi = make_frame(w, h, w * 4, in.data());
-        rtxenh_frame fo = make_frame(ow, oh, ow * 4, out.data());
+        const gpuenh_frame fi = make_frame(w, h, w * 4, in.data());
+        gpuenh_frame fo = make_frame(ow, oh, ow * 4, out.data());
 
-        rtxenh_frame bad = fi;
+        gpuenh_frame bad = fi;
         bad.width = 641;                                                    // width differs from creation
-        CHECK(rtxenh_vsr_process(v, &bad, &fo) == RTXENH_ERR_INVALID_ARG);
+        CHECK(gpuenh_vsr_process(v, &bad, &fo) == GPUENH_ERR_INVALID_ARG);
 
         bad = fi;
         bad.struct_size = 0;
-        CHECK(rtxenh_vsr_process(v, &bad, &fo) == RTXENH_ERR_INVALID_ARG);
+        CHECK(gpuenh_vsr_process(v, &bad, &fo) == GPUENH_ERR_INVALID_ARG);
 
         bad = fi;
         bad.data = nullptr;
-        CHECK(rtxenh_vsr_process(v, &bad, &fo) == RTXENH_ERR_INVALID_ARG);
+        CHECK(gpuenh_vsr_process(v, &bad, &fo) == GPUENH_ERR_INVALID_ARG);
 
         bad = fi;
         bad.stride = w * 4 - 4;                                             // stride < width * 4
-        CHECK(rtxenh_vsr_process(v, &bad, &fo) == RTXENH_ERR_INVALID_ARG);
+        CHECK(gpuenh_vsr_process(v, &bad, &fo) == GPUENH_ERR_INVALID_ARG);
 
-        rtxenh_frame badout = fo;
+        gpuenh_frame badout = fo;
         badout.width = 1281;                                                // output width differs
-        CHECK(rtxenh_vsr_process(v, &fi, &badout) == RTXENH_ERR_INVALID_ARG);
+        CHECK(gpuenh_vsr_process(v, &fi, &badout) == GPUENH_ERR_INVALID_ARG);
     }
-    rtxenh_vsr_destroy(v);
-    rtxenh_session_destroy(s);
+    gpuenh_vsr_destroy(v);
+    gpuenh_session_destroy(s);
 }
 
 static void test_vsr_d3d11_mem()
 {
-    rtxenh_session* s = open_session();
+    gpuenh_session* s = open_session();
     if (!s) return;
 
     const uint32_t w = 640, h = 360, ow = 1280, oh = 720;
     std::vector<uint8_t> in = make_gradient(w, h, w * 4, 0);
     std::vector<uint8_t> out(size_t(ow) * oh * 4, 0);
 
-    rtxenh_vsr* v = nullptr;
-    CHECK(rtxenh_vsr_create(s, w, h, ow, oh, 4, &v) == RTXENH_OK);
+    gpuenh_vsr* v = nullptr;
+    CHECK(gpuenh_vsr_create(s, w, h, ow, oh, 4, &v) == GPUENH_OK);
     if (v) {
-        rtxenh_frame fi = make_frame(w, h, w * 4, nullptr);
-        fi.mem = RTXENH_MEM_D3D11;
-        rtxenh_frame fo = make_frame(ow, oh, ow * 4, out.data());
-        CHECK(rtxenh_vsr_process(v, &fi, &fo) == RTXENH_ERR_NOT_IMPLEMENTED);
+        gpuenh_frame fi = make_frame(w, h, w * 4, nullptr);
+        fi.mem = GPUENH_MEM_D3D11;
+        gpuenh_frame fo = make_frame(ow, oh, ow * 4, out.data());
+        CHECK(gpuenh_vsr_process(v, &fi, &fo) == GPUENH_ERR_NOT_IMPLEMENTED);
 
         fi = make_frame(w, h, w * 4, in.data());
-        fo.mem = RTXENH_MEM_D3D11;
-        CHECK(rtxenh_vsr_process(v, &fi, &fo) == RTXENH_ERR_NOT_IMPLEMENTED);
+        fo.mem = GPUENH_MEM_D3D11;
+        CHECK(gpuenh_vsr_process(v, &fi, &fo) == GPUENH_ERR_NOT_IMPLEMENTED);
     }
-    rtxenh_vsr_destroy(v);
-    rtxenh_session_destroy(s);
+    gpuenh_vsr_destroy(v);
+    gpuenh_session_destroy(s);
 }
 
 static void test_error_message()
 {
-    rtxenh_session* s = open_session();
+    gpuenh_session* s = open_session();
     if (!s) return;
 
-    rtxenh_vsr* v = nullptr;
-    CHECK(rtxenh_vsr_create(s, 64, 64, 64, 64, 0, &v) == RTXENH_ERR_INVALID_ARG);
-    CHECK(std::strlen(rtxenh_last_error_message()) > 0);
+    gpuenh_vsr* v = nullptr;
+    CHECK(gpuenh_vsr_create(s, 64, 64, 64, 64, 0, &v) == GPUENH_ERR_INVALID_ARG);
+    CHECK(std::strlen(gpuenh_last_error_message()) > 0);
 
-    rtxenh_capabilities caps = {};
+    gpuenh_capabilities caps = {};
     caps.struct_size = sizeof(caps);
-    CHECK(rtxenh_query_capabilities(s, &caps) == RTXENH_OK);
-    CHECK(std::strlen(rtxenh_last_error_message()) == 0);
+    CHECK(gpuenh_query_capabilities(s, &caps) == GPUENH_OK);
+    CHECK(std::strlen(gpuenh_last_error_message()) == 0);
 
-    rtxenh_vsr_destroy(v);
-    rtxenh_session_destroy(s);
+    gpuenh_vsr_destroy(v);
+    gpuenh_session_destroy(s);
 }
 
 static void test_reuse()
@@ -376,24 +376,24 @@ static void test_reuse()
     std::vector<uint8_t> in = make_gradient(w, h, w * 4, 0);
     std::vector<uint8_t> out(size_t(ow) * oh * 4, 0);
 
-    rtxenh_session* s = open_session();
+    gpuenh_session* s = open_session();
     if (s) {
-        rtxenh_vsr* v = nullptr;
-        CHECK(rtxenh_vsr_create(s, w, h, ow, oh, 4, &v) == RTXENH_OK);
+        gpuenh_vsr* v = nullptr;
+        CHECK(gpuenh_vsr_create(s, w, h, ow, oh, 4, &v) == GPUENH_OK);
         if (v) {
-            rtxenh_frame fi = make_frame(w, h, w * 4, in.data());
-            rtxenh_frame fo = make_frame(ow, oh, ow * 4, out.data());
+            gpuenh_frame fi = make_frame(w, h, w * 4, in.data());
+            gpuenh_frame fo = make_frame(ow, oh, ow * 4, out.data());
             for (int i = 0; i < 10; ++i)
-                CHECK(rtxenh_vsr_process(v, &fi, &fo) == RTXENH_OK);
+                CHECK(gpuenh_vsr_process(v, &fi, &fo) == GPUENH_OK);
         }
-        rtxenh_vsr_destroy(v);
-        rtxenh_session_destroy(s);
+        gpuenh_vsr_destroy(v);
+        gpuenh_session_destroy(s);
     }
 
     for (int i = 0; i < 3; ++i) {
-        rtxenh_session* s2 = nullptr;
-        CHECK(rtxenh_session_create(nullptr, &s2) == RTXENH_OK);
-        rtxenh_session_destroy(s2);
+        gpuenh_session* s2 = nullptr;
+        CHECK(gpuenh_session_create(nullptr, &s2) == GPUENH_OK);
+        gpuenh_session_destroy(s2);
     }
 }
 
@@ -403,10 +403,10 @@ static void test_reuse()
 // NV12 helpers and tests (M2 task 1). NV12 in CPU memory: Y plane of `height` rows, then the interleaved
 // UV plane of `height / 2` rows, both with the same `stride`. UV plane starts at stride * height.
 
-static rtxenh_frame make_nv12_frame(uint32_t w, uint32_t h, uint32_t stride, void* data)
+static gpuenh_frame make_nv12_frame(uint32_t w, uint32_t h, uint32_t stride, void* data)
 {
-    rtxenh_frame f = make_frame(w, h, stride, data);
-    f.format = RTXENH_FMT_NV12;
+    gpuenh_frame f = make_frame(w, h, stride, data);
+    f.format = GPUENH_FMT_NV12;
     return f;
 }
 
@@ -522,7 +522,7 @@ static double stddev_y(const std::vector<uint8_t>& px, uint32_t w, uint32_t h, u
 
 static void test_nv12_to_rgba_709()
 {
-    rtxenh_session* s = open_session();
+    gpuenh_session* s = open_session();
     if (!s) return;
 
     const uint32_t w = 640, h = 360;
@@ -540,17 +540,17 @@ static void test_nv12_to_rgba_709()
         { "gray",  126, 128, 128, 128.0, 128.0, 128.0 },
     };
 
-    rtxenh_vsr* v = nullptr;
-    CHECK(rtxenh_vsr_create(s, w, h, w, h, 1, &v) == RTXENH_OK);
+    gpuenh_vsr* v = nullptr;
+    CHECK(gpuenh_vsr_create(s, w, h, w, h, 1, &v) == GPUENH_OK);
     if (v) {
         std::vector<uint8_t> out(size_t(w) * h * 4, 0);
         for (const Case& c : cases) {
             std::vector<uint8_t> in = make_nv12_solid(w, h, w, c.y, c.cb, c.cr);
-            rtxenh_frame fi = make_nv12_frame(w, h, w, in.data());
-            rtxenh_frame fo = make_frame(w, h, w * 4, out.data());
-            const rtxenh_status pst = rtxenh_vsr_process(v, &fi, &fo);
-            if (pst != RTXENH_OK) std::printf("  info: process status=%d error=\"%s\"\n", (int)pst, rtxenh_last_error_message());
-            CHECK(pst == RTXENH_OK);
+            gpuenh_frame fi = make_nv12_frame(w, h, w, in.data());
+            gpuenh_frame fo = make_frame(w, h, w * 4, out.data());
+            const gpuenh_status pst = gpuenh_vsr_process(v, &fi, &fo);
+            if (pst != GPUENH_OK) std::printf("  info: process status=%d error=\"%s\"\n", (int)pst, gpuenh_last_error_message());
+            CHECK(pst == GPUENH_OK);
             const double mr = mean_channel(out, w, h, w * 4, 0);
             const double mg = mean_channel(out, w, h, w * 4, 1);
             const double mb = mean_channel(out, w, h, w * 4, 2);
@@ -561,13 +561,13 @@ static void test_nv12_to_rgba_709()
             CHECK(std::fabs(mb - c.b) <= 6.0);
         }
     }
-    rtxenh_vsr_destroy(v);
-    rtxenh_session_destroy(s);
+    gpuenh_vsr_destroy(v);
+    gpuenh_session_destroy(s);
 }
 
 static void test_rgba_to_nv12_709()
 {
-    rtxenh_session* s = open_session();
+    gpuenh_session* s = open_session();
     if (!s) return;
 
     const uint32_t w = 640, h = 360;
@@ -581,15 +581,15 @@ static void test_rgba_to_nv12_709()
         { "gray",  128.0 / 255.0, 128.0 / 255.0, 128.0 / 255.0, 128, 128, 128 },
     };
 
-    rtxenh_vsr* v = nullptr;
-    CHECK(rtxenh_vsr_create(s, w, h, w, h, 1, &v) == RTXENH_OK);
+    gpuenh_vsr* v = nullptr;
+    CHECK(gpuenh_vsr_create(s, w, h, w, h, 1, &v) == GPUENH_OK);
     if (v) {
         std::vector<uint8_t> out(nv12_bytes(w, h), 0);
         for (const Case& c : cases) {
             std::vector<uint8_t> in = make_rgba_solid(w, h, c.R, c.G, c.B);
-            rtxenh_frame fi = make_frame(w, h, w * 4, in.data());
-            rtxenh_frame fo = make_nv12_frame(w, h, w, out.data());
-            CHECK(rtxenh_vsr_process(v, &fi, &fo) == RTXENH_OK);
+            gpuenh_frame fi = make_frame(w, h, w * 4, in.data());
+            gpuenh_frame fo = make_nv12_frame(w, h, w, out.data());
+            CHECK(gpuenh_vsr_process(v, &fi, &fo) == GPUENH_OK);
             const Ycc e = rgb_to_nv12_709_limited(c.r, c.g, c.b);
             const double my = mean_y(out, w, h, w);
             const double mcb = mean_chroma(out, w, h, w, 0);
@@ -601,13 +601,13 @@ static void test_rgba_to_nv12_709()
             CHECK(std::fabs(mcr - e.cr) <= 6.0);
         }
     }
-    rtxenh_vsr_destroy(v);
-    rtxenh_session_destroy(s);
+    gpuenh_vsr_destroy(v);
+    gpuenh_session_destroy(s);
 }
 
 static void test_nv12_roundtrip()
 {
-    rtxenh_session* s = open_session();
+    gpuenh_session* s = open_session();
     if (!s) return;
 
     const uint32_t iw = 640, ih = 360, ow = 1280, oh = 720;
@@ -615,12 +615,12 @@ static void test_nv12_roundtrip()
     // Output buffer of exactly the NV12 size for ow x oh, pre-filled with 0.
     std::vector<uint8_t> out(nv12_bytes(ow, oh), 0);
 
-    rtxenh_vsr* v = nullptr;
-    CHECK(rtxenh_vsr_create(s, iw, ih, ow, oh, 4, &v) == RTXENH_OK);
+    gpuenh_vsr* v = nullptr;
+    CHECK(gpuenh_vsr_create(s, iw, ih, ow, oh, 4, &v) == GPUENH_OK);
     if (v) {
-        rtxenh_frame fi = make_nv12_frame(iw, ih, iw, in.data());
-        rtxenh_frame fo = make_nv12_frame(ow, oh, ow, out.data());
-        CHECK(rtxenh_vsr_process(v, &fi, &fo) == RTXENH_OK);
+        gpuenh_frame fi = make_nv12_frame(iw, ih, iw, in.data());
+        gpuenh_frame fo = make_nv12_frame(ow, oh, ow, out.data());
+        CHECK(gpuenh_vsr_process(v, &fi, &fo) == GPUENH_OK);
         CHECK(out.size() == size_t(ow) * oh * 3 / 2);
         CHECK(out.back() != 0);                       // last chroma byte was written
         const double my = mean_y(out, ow, oh, ow);
@@ -631,26 +631,26 @@ static void test_nv12_roundtrip()
         CHECK(std::fabs(mcb - 102.0) <= 6.0);
         CHECK(std::fabs(mcr - 240.0) <= 6.0);
     }
-    rtxenh_vsr_destroy(v);
-    rtxenh_session_destroy(s);
+    gpuenh_vsr_destroy(v);
+    gpuenh_session_destroy(s);
 }
 
 static void test_nv12_matrix_601()
 {
-    rtxenh_session* s = open_session();
+    gpuenh_session* s = open_session();
     if (!s) return;
 
     const uint32_t w = 640, h = 360;
     std::vector<uint8_t> in = make_nv12_solid(w, h, w, 81, 90, 240);
     std::vector<uint8_t> out(size_t(w) * h * 4, 0);
-    rtxenh_frame fi = make_nv12_frame(w, h, w, in.data());
-    rtxenh_frame fo = make_frame(w, h, w * 4, out.data());
+    gpuenh_frame fi = make_nv12_frame(w, h, w, in.data());
+    gpuenh_frame fo = make_frame(w, h, w * 4, out.data());
 
-    rtxenh_vsr* v601 = nullptr;
-    CHECK(rtxenh_vsr_create(s, w, h, w, h, 1, &v601) == RTXENH_OK);
+    gpuenh_vsr* v601 = nullptr;
+    CHECK(gpuenh_vsr_create(s, w, h, w, h, 1, &v601) == GPUENH_OK);
     if (v601) {
-        CHECK(rtxenh_vsr_set_colorspace(v601, RTXENH_MATRIX_BT601, 0) == RTXENH_OK);
-        CHECK(rtxenh_vsr_process(v601, &fi, &fo) == RTXENH_OK);
+        CHECK(gpuenh_vsr_set_colorspace(v601, GPUENH_MATRIX_BT601, 0) == GPUENH_OK);
+        CHECK(gpuenh_vsr_process(v601, &fi, &fo) == GPUENH_OK);
         const double mr = mean_channel(out, w, h, w * 4, 0);
         const double mg = mean_channel(out, w, h, w * 4, 1);
         const double mb = mean_channel(out, w, h, w * 4, 2);
@@ -659,38 +659,38 @@ static void test_nv12_matrix_601()
         CHECK(std::fabs(mg - 0.0) <= 6.0);
         CHECK(std::fabs(mb - 0.0) <= 6.0);
     }
-    rtxenh_vsr_destroy(v601);
+    gpuenh_vsr_destroy(v601);
 
     // Same input with the default (BT.709): must not look like pure red.
-    rtxenh_vsr* v709 = nullptr;
-    CHECK(rtxenh_vsr_create(s, w, h, w, h, 1, &v709) == RTXENH_OK);
+    gpuenh_vsr* v709 = nullptr;
+    CHECK(gpuenh_vsr_create(s, w, h, w, h, 1, &v709) == GPUENH_OK);
     if (v709) {
-        CHECK(rtxenh_vsr_process(v709, &fi, &fo) == RTXENH_OK);
+        CHECK(gpuenh_vsr_process(v709, &fi, &fo) == GPUENH_OK);
         const double mg = mean_channel(out, w, h, w * 4, 1);
         const double mb = mean_channel(out, w, h, w * 4, 2);
         std::printf("  info: BT709 NV12 (81,90,240) mean G=%.2f B=%.2f\n", mg, mb);
         CHECK(std::fabs(mg) > 8.0 || std::fabs(mb) > 8.0);
     }
-    rtxenh_vsr_destroy(v709);
-    rtxenh_session_destroy(s);
+    gpuenh_vsr_destroy(v709);
+    gpuenh_session_destroy(s);
 }
 
 static void test_nv12_full_range()
 {
-    rtxenh_session* s = open_session();
+    gpuenh_session* s = open_session();
     if (!s) return;
 
     const uint32_t w = 640, h = 360;
     std::vector<uint8_t> in = make_nv12_solid(w, h, w, 16, 128, 128);
     std::vector<uint8_t> out(size_t(w) * h * 4, 0);
-    rtxenh_frame fi = make_nv12_frame(w, h, w, in.data());
-    rtxenh_frame fo = make_frame(w, h, w * 4, out.data());
+    gpuenh_frame fi = make_nv12_frame(w, h, w, in.data());
+    gpuenh_frame fo = make_frame(w, h, w * 4, out.data());
 
-    rtxenh_vsr* v = nullptr;
-    CHECK(rtxenh_vsr_create(s, w, h, w, h, 1, &v) == RTXENH_OK);
+    gpuenh_vsr* v = nullptr;
+    CHECK(gpuenh_vsr_create(s, w, h, w, h, 1, &v) == GPUENH_OK);
     if (v) {
-        CHECK(rtxenh_vsr_set_colorspace(v, RTXENH_MATRIX_BT709, 1) == RTXENH_OK);
-        CHECK(rtxenh_vsr_process(v, &fi, &fo) == RTXENH_OK);
+        CHECK(gpuenh_vsr_set_colorspace(v, GPUENH_MATRIX_BT709, 1) == GPUENH_OK);
+        CHECK(gpuenh_vsr_process(v, &fi, &fo) == GPUENH_OK);
         const double full = mean_channel(out, w, h, w * 4, 0);
         std::printf("  info: full range NV12 (16,128,128) mean R=%.2f G=%.2f B=%.2f\n", full,
                     mean_channel(out, w, h, w * 4, 1), mean_channel(out, w, h, w * 4, 2));
@@ -698,19 +698,19 @@ static void test_nv12_full_range()
         CHECK(std::fabs(mean_channel(out, w, h, w * 4, 1) - 16.0) <= 3.0);
         CHECK(std::fabs(mean_channel(out, w, h, w * 4, 2) - 16.0) <= 3.0);
 
-        CHECK(rtxenh_vsr_set_colorspace(v, RTXENH_MATRIX_BT709, 0) == RTXENH_OK);
-        CHECK(rtxenh_vsr_process(v, &fi, &fo) == RTXENH_OK);
+        CHECK(gpuenh_vsr_set_colorspace(v, GPUENH_MATRIX_BT709, 0) == GPUENH_OK);
+        CHECK(gpuenh_vsr_process(v, &fi, &fo) == GPUENH_OK);
         const double limited = mean_channel(out, w, h, w * 4, 0);
         std::printf("  info: limited range NV12 (16,128,128) mean R=%.2f\n", limited);
         CHECK(std::fabs(limited - 0.0) <= 3.0);
     }
-    rtxenh_vsr_destroy(v);
-    rtxenh_session_destroy(s);
+    gpuenh_vsr_destroy(v);
+    gpuenh_session_destroy(s);
 }
 
 static void test_nv12_stride()
 {
-    rtxenh_session* s = open_session();
+    gpuenh_session* s = open_session();
     if (!s) return;
 
     const uint32_t w = 640, h = 360, ow = 1280, oh = 720, ostride = 1344;
@@ -719,16 +719,16 @@ static void test_nv12_stride()
     std::vector<uint8_t> out_tight(nv12_bytes(ow, oh), 0);
     std::vector<uint8_t> out_padded(nv12_bytes(ostride, oh), 0xAA);
 
-    rtxenh_vsr* v = nullptr;
-    CHECK(rtxenh_vsr_create(s, w, h, ow, oh, 4, &v) == RTXENH_OK);
+    gpuenh_vsr* v = nullptr;
+    CHECK(gpuenh_vsr_create(s, w, h, ow, oh, 4, &v) == GPUENH_OK);
     if (v) {
-        rtxenh_frame fi1 = make_nv12_frame(w, h, w, in_tight.data());
-        rtxenh_frame fo1 = make_nv12_frame(ow, oh, ow, out_tight.data());
-        CHECK(rtxenh_vsr_process(v, &fi1, &fo1) == RTXENH_OK);
+        gpuenh_frame fi1 = make_nv12_frame(w, h, w, in_tight.data());
+        gpuenh_frame fo1 = make_nv12_frame(ow, oh, ow, out_tight.data());
+        CHECK(gpuenh_vsr_process(v, &fi1, &fo1) == GPUENH_OK);
 
-        rtxenh_frame fi2 = make_nv12_frame(w, h, 704, in_padded.data());
-        rtxenh_frame fo2 = make_nv12_frame(ow, oh, ostride, out_padded.data());
-        CHECK(rtxenh_vsr_process(v, &fi2, &fo2) == RTXENH_OK);
+        gpuenh_frame fi2 = make_nv12_frame(w, h, 704, in_padded.data());
+        gpuenh_frame fo2 = make_nv12_frame(ow, oh, ostride, out_padded.data());
+        CHECK(gpuenh_vsr_process(v, &fi2, &fo2) == GPUENH_OK);
 
         // Visible pixels: identical bytes. Padding of the output (1280..1343 in each row): untouched.
         bool same = true;
@@ -750,76 +750,76 @@ static void test_nv12_stride()
         CHECK(same);
         CHECK(pad_ok);
     }
-    rtxenh_vsr_destroy(v);
-    rtxenh_session_destroy(s);
+    gpuenh_vsr_destroy(v);
+    gpuenh_session_destroy(s);
 }
 
 static void test_nv12_odd_rejected()
 {
-    rtxenh_session* s = open_session();
+    gpuenh_session* s = open_session();
     if (!s) return;
 
-    rtxenh_vsr* v = nullptr;
-    CHECK(rtxenh_vsr_create(s, 101, 57, 333, 211, 4, &v) == RTXENH_OK);
+    gpuenh_vsr* v = nullptr;
+    CHECK(gpuenh_vsr_create(s, 101, 57, 333, 211, 4, &v) == GPUENH_OK);
     if (v) {
         std::vector<uint8_t> in(101 * 57 * 2, 0);
         std::vector<uint8_t> out_rgba(size_t(333) * 211 * 4, 0);
         std::vector<uint8_t> out_nv12(333 * 211 * 2, 0);
         std::vector<uint8_t> in_rgba(size_t(101) * 57 * 4, 0);
 
-        rtxenh_frame fi = make_nv12_frame(101, 57, 101, in.data());
-        rtxenh_frame fo = make_frame(333, 211, 333 * 4, out_rgba.data());
-        CHECK(rtxenh_vsr_process(v, &fi, &fo) == RTXENH_ERR_INVALID_ARG);
+        gpuenh_frame fi = make_nv12_frame(101, 57, 101, in.data());
+        gpuenh_frame fo = make_frame(333, 211, 333 * 4, out_rgba.data());
+        CHECK(gpuenh_vsr_process(v, &fi, &fo) == GPUENH_ERR_INVALID_ARG);
 
-        rtxenh_frame ri = make_frame(101, 57, 101 * 4, in_rgba.data());
-        rtxenh_frame no = make_nv12_frame(333, 211, 333, out_nv12.data());
-        CHECK(rtxenh_vsr_process(v, &ri, &no) == RTXENH_ERR_INVALID_ARG);
+        gpuenh_frame ri = make_frame(101, 57, 101 * 4, in_rgba.data());
+        gpuenh_frame no = make_nv12_frame(333, 211, 333, out_nv12.data());
+        CHECK(gpuenh_vsr_process(v, &ri, &no) == GPUENH_ERR_INVALID_ARG);
     }
-    rtxenh_vsr_destroy(v);
-    rtxenh_session_destroy(s);
+    gpuenh_vsr_destroy(v);
+    gpuenh_session_destroy(s);
 }
 
 static void test_nv12_small_stride()
 {
-    rtxenh_session* s = open_session();
+    gpuenh_session* s = open_session();
     if (!s) return;
 
     const uint32_t w = 640, h = 360;
     std::vector<uint8_t> in(size_t(600) * h * 2, 0);
     std::vector<uint8_t> out(size_t(w) * h * 4, 0);
-    rtxenh_vsr* v = nullptr;
-    CHECK(rtxenh_vsr_create(s, w, h, w, h, 1, &v) == RTXENH_OK);
+    gpuenh_vsr* v = nullptr;
+    CHECK(gpuenh_vsr_create(s, w, h, w, h, 1, &v) == GPUENH_OK);
     if (v) {
-        rtxenh_frame fi = make_nv12_frame(w, h, 600, in.data());   // stride 600 < width 640
-        rtxenh_frame fo = make_frame(w, h, w * 4, out.data());
-        CHECK(rtxenh_vsr_process(v, &fi, &fo) == RTXENH_ERR_INVALID_ARG);
+        gpuenh_frame fi = make_nv12_frame(w, h, 600, in.data());   // stride 600 < width 640
+        gpuenh_frame fo = make_frame(w, h, w * 4, out.data());
+        CHECK(gpuenh_vsr_process(v, &fi, &fo) == GPUENH_ERR_INVALID_ARG);
     }
-    rtxenh_vsr_destroy(v);
-    rtxenh_session_destroy(s);
+    gpuenh_vsr_destroy(v);
+    gpuenh_session_destroy(s);
 }
 
 static void test_colorspace_bad_args()
 {
-    rtxenh_session* s = open_session();
+    gpuenh_session* s = open_session();
     if (!s) return;
 
-    rtxenh_vsr* v = nullptr;
-    CHECK(rtxenh_vsr_create(s, 640, 360, 640, 360, 1, &v) == RTXENH_OK);
+    gpuenh_vsr* v = nullptr;
+    CHECK(gpuenh_vsr_create(s, 640, 360, 640, 360, 1, &v) == GPUENH_OK);
     if (v) {
-        CHECK(rtxenh_vsr_set_colorspace(nullptr, 0, 0) == RTXENH_ERR_INVALID_ARG);
-        CHECK(rtxenh_vsr_set_colorspace(v, 2, 0) == RTXENH_ERR_INVALID_ARG);
-        CHECK(rtxenh_vsr_set_colorspace(v, 0, 2) == RTXENH_ERR_INVALID_ARG);
-        CHECK(rtxenh_vsr_set_colorspace(v, -1, 0) == RTXENH_ERR_INVALID_ARG);
-        CHECK(rtxenh_vsr_set_colorspace(v, 0, -1) == RTXENH_ERR_INVALID_ARG);
-        CHECK(rtxenh_vsr_set_colorspace(v, RTXENH_MATRIX_BT601, 1) == RTXENH_OK);
+        CHECK(gpuenh_vsr_set_colorspace(nullptr, 0, 0) == GPUENH_ERR_INVALID_ARG);
+        CHECK(gpuenh_vsr_set_colorspace(v, 2, 0) == GPUENH_ERR_INVALID_ARG);
+        CHECK(gpuenh_vsr_set_colorspace(v, 0, 2) == GPUENH_ERR_INVALID_ARG);
+        CHECK(gpuenh_vsr_set_colorspace(v, -1, 0) == GPUENH_ERR_INVALID_ARG);
+        CHECK(gpuenh_vsr_set_colorspace(v, 0, -1) == GPUENH_ERR_INVALID_ARG);
+        CHECK(gpuenh_vsr_set_colorspace(v, GPUENH_MATRIX_BT601, 1) == GPUENH_OK);
     }
-    rtxenh_vsr_destroy(v);
-    rtxenh_session_destroy(s);
+    gpuenh_vsr_destroy(v);
+    gpuenh_session_destroy(s);
 }
 
 static void test_mixed_formats()
 {
-    rtxenh_session* s = open_session();
+    gpuenh_session* s = open_session();
     if (!s) return;
 
     const uint32_t w = 640, h = 360, ow = 1280, oh = 720;
@@ -828,26 +828,26 @@ static void test_mixed_formats()
     std::vector<uint8_t> rgba_out(size_t(ow) * oh * 4, 0);
     std::vector<uint8_t> nv12_out(nv12_bytes(ow, oh), 0);
 
-    rtxenh_vsr* v = nullptr;
-    CHECK(rtxenh_vsr_create(s, w, h, ow, oh, 4, &v) == RTXENH_OK);
+    gpuenh_vsr* v = nullptr;
+    CHECK(gpuenh_vsr_create(s, w, h, ow, oh, 4, &v) == GPUENH_OK);
     if (v) {
         for (int i = 0; i < 6; ++i) {
-            rtxenh_frame fi = make_nv12_frame(w, h, w, nv12_in.data());
-            rtxenh_frame fo = make_frame(ow, oh, ow * 4, rgba_out.data());
-            CHECK(rtxenh_vsr_process(v, &fi, &fo) == RTXENH_OK);
+            gpuenh_frame fi = make_nv12_frame(w, h, w, nv12_in.data());
+            gpuenh_frame fo = make_frame(ow, oh, ow * 4, rgba_out.data());
+            CHECK(gpuenh_vsr_process(v, &fi, &fo) == GPUENH_OK);
 
-            rtxenh_frame ri = make_frame(w, h, w * 4, rgba_in.data());
-            rtxenh_frame no = make_nv12_frame(ow, oh, ow, nv12_out.data());
-            CHECK(rtxenh_vsr_process(v, &ri, &no) == RTXENH_OK);
+            gpuenh_frame ri = make_frame(w, h, w * 4, rgba_in.data());
+            gpuenh_frame no = make_nv12_frame(ow, oh, ow, nv12_out.data());
+            CHECK(gpuenh_vsr_process(v, &ri, &no) == GPUENH_OK);
         }
     }
-    rtxenh_vsr_destroy(v);
-    rtxenh_session_destroy(s);
+    gpuenh_vsr_destroy(v);
+    gpuenh_session_destroy(s);
 }
 
 static void test_nv12_detail_kept()
 {
-    rtxenh_session* s = open_session();
+    gpuenh_session* s = open_session();
     if (!s) return;
 
     const uint32_t w = 640, h = 360, ow = 1280, oh = 720;
@@ -857,53 +857,53 @@ static void test_nv12_detail_kept()
             in[size_t(y) * w + x] = ((x / 8 + y / 8) % 2 == 0) ? 40 : 200;
     std::vector<uint8_t> out(nv12_bytes(ow, oh), 0);
 
-    rtxenh_vsr* v = nullptr;
-    CHECK(rtxenh_vsr_create(s, w, h, ow, oh, 4, &v) == RTXENH_OK);
+    gpuenh_vsr* v = nullptr;
+    CHECK(gpuenh_vsr_create(s, w, h, ow, oh, 4, &v) == GPUENH_OK);
     if (v) {
-        rtxenh_frame fi = make_nv12_frame(w, h, w, in.data());
-        rtxenh_frame fo = make_nv12_frame(ow, oh, ow, out.data());
-        CHECK(rtxenh_vsr_process(v, &fi, &fo) == RTXENH_OK);
+        gpuenh_frame fi = make_nv12_frame(w, h, w, in.data());
+        gpuenh_frame fo = make_nv12_frame(ow, oh, ow, out.data());
+        CHECK(gpuenh_vsr_process(v, &fi, &fo) == GPUENH_OK);
         const double sd = stddev_y(out, ow, oh, ow);
         std::printf("  info: checkerboard output Y stddev=%.2f\n", sd);
         CHECK(sd > 60.0);
     }
-    rtxenh_vsr_destroy(v);
-    rtxenh_session_destroy(s);
+    gpuenh_vsr_destroy(v);
+    gpuenh_session_destroy(s);
 }
 
 // The RGBA path must still work on a session that has already converted NV12.
 static void test_rgba_after_nv12()
 {
-    rtxenh_session* s = open_session();
+    gpuenh_session* s = open_session();
     if (!s) return;
 
     const uint32_t w = 640, h = 360, ow = 1280, oh = 720;
     std::vector<uint8_t> nv12_in = make_nv12_solid(w, h, w, 63, 102, 240);
     std::vector<uint8_t> nv12_out(nv12_bytes(ow, oh), 0);
-    rtxenh_vsr* vn = nullptr;
-    CHECK(rtxenh_vsr_create(s, w, h, ow, oh, 4, &vn) == RTXENH_OK);
+    gpuenh_vsr* vn = nullptr;
+    CHECK(gpuenh_vsr_create(s, w, h, ow, oh, 4, &vn) == GPUENH_OK);
     if (vn) {
-        rtxenh_frame fi = make_nv12_frame(w, h, w, nv12_in.data());
-        rtxenh_frame fo = make_nv12_frame(ow, oh, ow, nv12_out.data());
-        CHECK(rtxenh_vsr_process(vn, &fi, &fo) == RTXENH_OK);
+        gpuenh_frame fi = make_nv12_frame(w, h, w, nv12_in.data());
+        gpuenh_frame fo = make_nv12_frame(ow, oh, ow, nv12_out.data());
+        CHECK(gpuenh_vsr_process(vn, &fi, &fo) == GPUENH_OK);
     }
-    rtxenh_vsr_destroy(vn);
+    gpuenh_vsr_destroy(vn);
 
     std::vector<uint8_t> in = make_gradient(w, h, w * 4, 0);
     std::vector<uint8_t> out(size_t(ow) * oh * 4, 0);
-    rtxenh_vsr* v = nullptr;
-    CHECK(rtxenh_vsr_create(s, w, h, ow, oh, 4, &v) == RTXENH_OK);
+    gpuenh_vsr* v = nullptr;
+    CHECK(gpuenh_vsr_create(s, w, h, ow, oh, 4, &v) == GPUENH_OK);
     if (v) {
-        rtxenh_frame fi = make_frame(w, h, w * 4, in.data());
-        rtxenh_frame fo = make_frame(ow, oh, ow * 4, out.data());
-        CHECK(rtxenh_vsr_process(v, &fi, &fo) == RTXENH_OK);
+        gpuenh_frame fi = make_frame(w, h, w * 4, in.data());
+        gpuenh_frame fo = make_frame(ow, oh, ow * 4, out.data());
+        CHECK(gpuenh_vsr_process(v, &fi, &fo) == GPUENH_OK);
         const double mi = mean_r(in, w, h, w * 4);
         const double mo = mean_r(out, ow, oh, ow * 4);
         std::printf("  info: after nv12 mean R in=%.2f out=%.2f\n", mi, mo);
         CHECK(std::fabs(mi - mo) <= 3.0);
     }
-    rtxenh_vsr_destroy(v);
-    rtxenh_session_destroy(s);
+    gpuenh_vsr_destroy(v);
+    gpuenh_session_destroy(s);
 }
 
 // ---------------------------------------------------------------------------
@@ -1002,65 +1002,65 @@ static double mse_luma(const std::vector<uint8_t>& a, const std::vector<uint8_t>
     return sum / double(n);
 }
 
-static rtxenh_frame pat_frame(std::vector<uint8_t>& px, double ts, bool nv12 = false)
+static gpuenh_frame pat_frame(std::vector<uint8_t>& px, double ts, bool nv12 = false)
 {
-    rtxenh_frame f = make_frame(kPw, kPh, nv12 ? kPw : kPw * 4, px.data());
-    if (nv12) f.format = RTXENH_FMT_NV12;
+    gpuenh_frame f = make_frame(kPw, kPh, nv12 ? kPw : kPw * 4, px.data());
+    if (nv12) f.format = GPUENH_FMT_NV12;
     f.timestamp_ms = ts;
     return f;
 }
 
 // Creates an instance, feeds pattern(ta) without output and pattern(tb) asking out_ts. Returns the status of the
 // second call; `out` receives the RGBA result and `rep` its repetition flag. The instance is destroyed.
-static rtxenh_status fruc_pair_rgba(rtxenh_session* s, double ta, double tb, double out_ts,
+static gpuenh_status fruc_pair_rgba(gpuenh_session* s, double ta, double tb, double out_ts,
                                     std::vector<uint8_t>& out, int32_t& rep)
 {
     out.assign(size_t(kPw) * kPh * 4, 0);  // sized first: callers compare it even when the call fails
-    rtxenh_fruc* f = nullptr;
-    rtxenh_status st = rtxenh_fruc_create(s, kPw, kPh, &f);
-    if (st != RTXENH_OK) return st;
+    gpuenh_fruc* f = nullptr;
+    gpuenh_status st = gpuenh_fruc_create(s, kPw, kPh, &f);
+    if (st != GPUENH_OK) return st;
     std::vector<uint8_t> a = make_pattern_rgba(ta);
     std::vector<uint8_t> b = make_pattern_rgba(tb);
-    rtxenh_frame fa = pat_frame(a, ta);
-    rtxenh_frame fb = pat_frame(b, tb);
-    rtxenh_frame fo = pat_frame(out, out_ts);
-    CHECK(rtxenh_fruc_process(f, &fa, 0.0, nullptr, nullptr) == RTXENH_OK);
-    st = rtxenh_fruc_process(f, &fb, out_ts, &fo, &rep);
-    rtxenh_fruc_destroy(f);
+    gpuenh_frame fa = pat_frame(a, ta);
+    gpuenh_frame fb = pat_frame(b, tb);
+    gpuenh_frame fo = pat_frame(out, out_ts);
+    CHECK(gpuenh_fruc_process(f, &fa, 0.0, nullptr, nullptr) == GPUENH_OK);
+    st = gpuenh_fruc_process(f, &fb, out_ts, &fo, &rep);
+    gpuenh_fruc_destroy(f);
     return st;
 }
 
 static void test_fruc_caps()
 {
-    rtxenh_session* s = open_session();
+    gpuenh_session* s = open_session();
     if (!s) return;
-    rtxenh_capabilities caps = {};
+    gpuenh_capabilities caps = {};
     caps.struct_size = sizeof(caps);
-    CHECK(rtxenh_query_capabilities(s, &caps) == RTXENH_OK);
+    CHECK(gpuenh_query_capabilities(s, &caps) == GPUENH_OK);
     CHECK(caps.fruc_available == 1);
-    rtxenh_session_destroy(s);
+    gpuenh_session_destroy(s);
 }
 
 static void test_fruc_null_args()
 {
-    rtxenh_session* s = open_session();
+    gpuenh_session* s = open_session();
     if (!s) return;
 
-    rtxenh_fruc* f = nullptr;
-    CHECK(rtxenh_fruc_create(nullptr, kPw, kPh, &f) == RTXENH_ERR_INVALID_ARG);
-    CHECK(rtxenh_fruc_create(s, 0, kPh, &f) == RTXENH_ERR_INVALID_ARG);
-    CHECK(rtxenh_fruc_create(s, kPw, 0, &f) == RTXENH_ERR_INVALID_ARG);
-    CHECK(rtxenh_fruc_create(s, 16385, kPh, &f) == RTXENH_ERR_INVALID_ARG);
-    CHECK(rtxenh_fruc_create(s, kPw, kPh, nullptr) == RTXENH_ERR_INVALID_ARG);
+    gpuenh_fruc* f = nullptr;
+    CHECK(gpuenh_fruc_create(nullptr, kPw, kPh, &f) == GPUENH_ERR_INVALID_ARG);
+    CHECK(gpuenh_fruc_create(s, 0, kPh, &f) == GPUENH_ERR_INVALID_ARG);
+    CHECK(gpuenh_fruc_create(s, kPw, 0, &f) == GPUENH_ERR_INVALID_ARG);
+    CHECK(gpuenh_fruc_create(s, 16385, kPh, &f) == GPUENH_ERR_INVALID_ARG);
+    CHECK(gpuenh_fruc_create(s, kPw, kPh, nullptr) == GPUENH_ERR_INVALID_ARG);
     CHECK(f == nullptr);
 
     std::vector<uint8_t> px(size_t(kPw) * kPh * 4, 0);
-    rtxenh_frame fr = pat_frame(px, 0.0);
-    CHECK(rtxenh_fruc_process(nullptr, &fr, 0.0, nullptr, nullptr) == RTXENH_ERR_INVALID_ARG);
-    CHECK(rtxenh_fruc_set_colorspace(nullptr, 0, 0) == RTXENH_ERR_INVALID_ARG);
+    gpuenh_frame fr = pat_frame(px, 0.0);
+    CHECK(gpuenh_fruc_process(nullptr, &fr, 0.0, nullptr, nullptr) == GPUENH_ERR_INVALID_ARG);
+    CHECK(gpuenh_fruc_set_colorspace(nullptr, 0, 0) == GPUENH_ERR_INVALID_ARG);
 
-    rtxenh_fruc_destroy(nullptr);
-    rtxenh_session_destroy(s);
+    gpuenh_fruc_destroy(nullptr);
+    gpuenh_session_destroy(s);
 }
 
 // A folder with nvngx_vsr.dll but without NvOFFRUC.dll: FRUC is reported unavailable and create names the file.
@@ -1070,47 +1070,47 @@ static void test_fruc_missing_dll()
     GetModuleFileNameW(nullptr, exe, MAX_PATH);
     const std::filesystem::path src = std::filesystem::path(exe).parent_path() / L"nvngx_vsr.dll";
     const std::filesystem::path dir =
-        std::filesystem::temp_directory_path() / (std::wstring(L"rtxenh_nofruc_") + std::to_wstring(GetCurrentProcessId()));
+        std::filesystem::temp_directory_path() / (std::wstring(L"gpuenh_nofruc_") + std::to_wstring(GetCurrentProcessId()));
     std::error_code ec;
     std::filesystem::create_directories(dir, ec);
     std::filesystem::copy_file(src, dir / L"nvngx_vsr.dll", std::filesystem::copy_options::overwrite_existing, ec);
     CHECK(!ec);
 
-    rtxenh_session* s = nullptr;
-    CHECK(rtxenh_session_create(dir.c_str(), &s) == RTXENH_OK);
+    gpuenh_session* s = nullptr;
+    CHECK(gpuenh_session_create(dir.c_str(), &s) == GPUENH_OK);
     if (s) {
-        rtxenh_capabilities caps = {};
+        gpuenh_capabilities caps = {};
         caps.struct_size = sizeof(caps);
-        CHECK(rtxenh_query_capabilities(s, &caps) == RTXENH_OK);
+        CHECK(gpuenh_query_capabilities(s, &caps) == GPUENH_OK);
         CHECK(caps.fruc_available == 0);
 
-        rtxenh_fruc* f = nullptr;
-        CHECK(rtxenh_fruc_create(s, kPw, kPh, &f) == RTXENH_ERR_MISSING_DLL);
+        gpuenh_fruc* f = nullptr;
+        CHECK(gpuenh_fruc_create(s, kPw, kPh, &f) == GPUENH_ERR_MISSING_DLL);
         CHECK(f == nullptr);
-        const char* msg = rtxenh_last_error_message();
+        const char* msg = gpuenh_last_error_message();
         CHECK(msg != nullptr && std::strstr(msg, "NvOFFRUC.dll") != nullptr);
-        rtxenh_session_destroy(s);
+        gpuenh_session_destroy(s);
     }
     std::filesystem::remove_all(dir, ec);
 }
 
 static void test_fruc_midpoint()
 {
-    rtxenh_session* s = open_session();
+    gpuenh_session* s = open_session();
     if (!s) return;
 
     std::vector<uint8_t> a = make_pattern_rgba(0.0);
     std::vector<uint8_t> b = make_pattern_rgba(40.0);
     std::vector<uint8_t> out(size_t(kPw) * kPh * 4, 0);
-    rtxenh_fruc* f = nullptr;
-    CHECK(rtxenh_fruc_create(s, kPw, kPh, &f) == RTXENH_OK);
+    gpuenh_fruc* f = nullptr;
+    CHECK(gpuenh_fruc_create(s, kPw, kPh, &f) == GPUENH_OK);
     if (f) {
-        rtxenh_frame fa = pat_frame(a, 0.0);
-        rtxenh_frame fb = pat_frame(b, 40.0);
-        rtxenh_frame fo = pat_frame(out, 20.0);
-        CHECK(rtxenh_fruc_process(f, &fa, 0.0, nullptr, nullptr) == RTXENH_OK);
+        gpuenh_frame fa = pat_frame(a, 0.0);
+        gpuenh_frame fb = pat_frame(b, 40.0);
+        gpuenh_frame fo = pat_frame(out, 20.0);
+        CHECK(gpuenh_fruc_process(f, &fa, 0.0, nullptr, nullptr) == GPUENH_OK);
         int32_t rep = -1;
-        CHECK(rtxenh_fruc_process(f, &fb, 20.0, &fo, &rep) == RTXENH_OK);
+        CHECK(gpuenh_fruc_process(f, &fb, 20.0, &fo, &rep) == GPUENH_OK);
         CHECK(rep == 0);
 
         const std::vector<uint8_t> t20 = make_pattern_rgba(20.0);
@@ -1122,19 +1122,19 @@ static void test_fruc_midpoint()
         CHECK(m_mid < m_prev);
         CHECK(m_mid < m_next);
     }
-    rtxenh_fruc_destroy(f);
-    rtxenh_session_destroy(s);
+    gpuenh_fruc_destroy(f);
+    gpuenh_session_destroy(s);
 }
 
 static void test_fruc_fractions()
 {
-    rtxenh_session* s = open_session();
+    gpuenh_session* s = open_session();
     if (!s) return;
 
     std::vector<uint8_t> out1, out2;
     int32_t rep1 = -1, rep2 = -1;
-    CHECK(fruc_pair_rgba(s, 0.0, 40.0, 10.0, out1, rep1) == RTXENH_OK);  // fraction 0.25
-    CHECK(fruc_pair_rgba(s, 0.0, 40.0, 30.0, out2, rep2) == RTXENH_OK);  // fraction 0.75
+    CHECK(fruc_pair_rgba(s, 0.0, 40.0, 10.0, out1, rep1) == GPUENH_OK);  // fraction 0.25
+    CHECK(fruc_pair_rgba(s, 0.0, 40.0, 30.0, out2, rep2) == GPUENH_OK);  // fraction 0.75
     CHECK(rep1 == 0);
     CHECK(rep2 == 0);
 
@@ -1147,21 +1147,21 @@ static void test_fruc_fractions()
     CHECK(m1_10 < m1_30);
     CHECK(m2_30 < m2_10);
 
-    rtxenh_session_destroy(s);
+    gpuenh_session_destroy(s);
 }
 
 // Nine consecutive midpoints on one instance. Each must succeed, be closer to its own truth than to either
 // neighbour, and at least eight must not be repeats.
 static void test_fruc_sequence()
 {
-    rtxenh_session* s = open_session();
+    gpuenh_session* s = open_session();
     if (!s) return;
-    rtxenh_fruc* f = nullptr;
-    CHECK(rtxenh_fruc_create(s, kPw, kPh, &f) == RTXENH_OK);
+    gpuenh_fruc* f = nullptr;
+    CHECK(gpuenh_fruc_create(s, kPw, kPh, &f) == GPUENH_OK);
     if (f) {
         std::vector<uint8_t> first = make_pattern_rgba(0.0);
-        rtxenh_frame ff = pat_frame(first, 0.0);
-        CHECK(rtxenh_fruc_process(f, &ff, 0.0, nullptr, nullptr) == RTXENH_OK);
+        gpuenh_frame ff = pat_frame(first, 0.0);
+        CHECK(gpuenh_fruc_process(f, &ff, 0.0, nullptr, nullptr) == GPUENH_OK);
 
         int not_repeated = 0, good = 0;
         for (int i = 1; i <= 9; ++i) {
@@ -1169,10 +1169,10 @@ static void test_fruc_sequence()
             const double mid = ts - kPFrameMs / 2.0;
             std::vector<uint8_t> cur = make_pattern_rgba(ts);
             std::vector<uint8_t> out(size_t(kPw) * kPh * 4, 0);
-            rtxenh_frame fc = pat_frame(cur, ts);
-            rtxenh_frame fo = pat_frame(out, mid);
+            gpuenh_frame fc = pat_frame(cur, ts);
+            gpuenh_frame fo = pat_frame(out, mid);
             int32_t rep = -1;
-            CHECK(rtxenh_fruc_process(f, &fc, mid, &fo, &rep) == RTXENH_OK);
+            CHECK(gpuenh_fruc_process(f, &fc, mid, &fo, &rep) == GPUENH_OK);
 
             const double m_mid = mse_rgba(out, make_pattern_rgba(mid));
             const double m_prev = mse_rgba(out, make_pattern_rgba(ts - kPFrameMs));
@@ -1184,167 +1184,167 @@ static void test_fruc_sequence()
         std::printf("  info: fruc_sequence not_repeated=%d of 9, closer_to_own_truth=%d of 9\n", not_repeated, good);
         CHECK(good >= 8);
     }
-    rtxenh_fruc_destroy(f);
-    rtxenh_session_destroy(s);
+    gpuenh_fruc_destroy(f);
+    gpuenh_session_destroy(s);
 }
 
 // A skipped frame (out_frame == NULL) becomes the previous frame of the next interpolation.
 static void test_fruc_skip_advances()
 {
-    rtxenh_session* s = open_session();
+    gpuenh_session* s = open_session();
     if (!s) return;
-    rtxenh_fruc* f = nullptr;
-    CHECK(rtxenh_fruc_create(s, kPw, kPh, &f) == RTXENH_OK);
+    gpuenh_fruc* f = nullptr;
+    CHECK(gpuenh_fruc_create(s, kPw, kPh, &f) == GPUENH_OK);
     if (f) {
         std::vector<uint8_t> p0 = make_pattern_rgba(0.0);
         std::vector<uint8_t> p40 = make_pattern_rgba(40.0);
         std::vector<uint8_t> p80 = make_pattern_rgba(80.0);
         std::vector<uint8_t> out(size_t(kPw) * kPh * 4, 0);
-        rtxenh_frame f0 = pat_frame(p0, 0.0);
-        rtxenh_frame f40 = pat_frame(p40, 40.0);
-        rtxenh_frame f80 = pat_frame(p80, 80.0);
-        rtxenh_frame fo = pat_frame(out, 60.0);
-        CHECK(rtxenh_fruc_process(f, &f0, 0.0, nullptr, nullptr) == RTXENH_OK);
-        CHECK(rtxenh_fruc_process(f, &f40, 0.0, nullptr, nullptr) == RTXENH_OK);
+        gpuenh_frame f0 = pat_frame(p0, 0.0);
+        gpuenh_frame f40 = pat_frame(p40, 40.0);
+        gpuenh_frame f80 = pat_frame(p80, 80.0);
+        gpuenh_frame fo = pat_frame(out, 60.0);
+        CHECK(gpuenh_fruc_process(f, &f0, 0.0, nullptr, nullptr) == GPUENH_OK);
+        CHECK(gpuenh_fruc_process(f, &f40, 0.0, nullptr, nullptr) == GPUENH_OK);
         int32_t rep = -1;
-        CHECK(rtxenh_fruc_process(f, &f80, 60.0, &fo, &rep) == RTXENH_OK);
+        CHECK(gpuenh_fruc_process(f, &f80, 60.0, &fo, &rep) == GPUENH_OK);
         const std::vector<uint8_t> t60 = make_pattern_rgba(60.0);
         const std::vector<uint8_t> t20 = make_pattern_rgba(20.0);
         const double m60 = mse_rgba(out, t60), m20 = mse_rgba(out, t20);
         std::printf("  info: fruc_skip_advances mse vs p(60)=%.3f vs p(20)=%.3f repeated=%d\n", m60, m20, (int)rep);
         CHECK(m60 < m20);
     }
-    rtxenh_fruc_destroy(f);
-    rtxenh_session_destroy(s);
+    gpuenh_fruc_destroy(f);
+    gpuenh_session_destroy(s);
 }
 
 static void test_fruc_first_must_skip()
 {
-    rtxenh_session* s = open_session();
+    gpuenh_session* s = open_session();
     if (!s) return;
-    rtxenh_fruc* f = nullptr;
-    CHECK(rtxenh_fruc_create(s, kPw, kPh, &f) == RTXENH_OK);
+    gpuenh_fruc* f = nullptr;
+    CHECK(gpuenh_fruc_create(s, kPw, kPh, &f) == GPUENH_OK);
     if (f) {
         std::vector<uint8_t> p0 = make_pattern_rgba(0.0);
         std::vector<uint8_t> out(size_t(kPw) * kPh * 4, 0);
-        rtxenh_frame f0 = pat_frame(p0, 0.0);
-        rtxenh_frame fo = pat_frame(out, 20.0);
+        gpuenh_frame f0 = pat_frame(p0, 0.0);
+        gpuenh_frame fo = pat_frame(out, 20.0);
         int32_t rep = -1;
-        CHECK(rtxenh_fruc_process(f, &f0, 20.0, &fo, &rep) == RTXENH_ERR_INVALID_ARG);
+        CHECK(gpuenh_fruc_process(f, &f0, 20.0, &fo, &rep) == GPUENH_ERR_INVALID_ARG);
         // The rejected call changed nothing: the first frame can still be fed.
-        CHECK(rtxenh_fruc_process(f, &f0, 0.0, nullptr, nullptr) == RTXENH_OK);
+        CHECK(gpuenh_fruc_process(f, &f0, 0.0, nullptr, nullptr) == GPUENH_OK);
     }
-    rtxenh_fruc_destroy(f);
-    rtxenh_session_destroy(s);
+    gpuenh_fruc_destroy(f);
+    gpuenh_session_destroy(s);
 }
 
 static void test_fruc_bad_timestamps()
 {
-    rtxenh_session* s = open_session();
+    gpuenh_session* s = open_session();
     if (!s) return;
-    rtxenh_fruc* f = nullptr;
-    CHECK(rtxenh_fruc_create(s, kPw, kPh, &f) == RTXENH_OK);
+    gpuenh_fruc* f = nullptr;
+    CHECK(gpuenh_fruc_create(s, kPw, kPh, &f) == GPUENH_OK);
     if (f) {
         std::vector<uint8_t> p0 = make_pattern_rgba(0.0);
         std::vector<uint8_t> p40 = make_pattern_rgba(40.0);
         std::vector<uint8_t> out(size_t(kPw) * kPh * 4, 0);
-        rtxenh_frame f0 = pat_frame(p0, 0.0);
-        CHECK(rtxenh_fruc_process(f, &f0, 0.0, nullptr, nullptr) == RTXENH_OK);
+        gpuenh_frame f0 = pat_frame(p0, 0.0);
+        CHECK(gpuenh_fruc_process(f, &f0, 0.0, nullptr, nullptr) == GPUENH_OK);
 
-        rtxenh_frame same = pat_frame(p40, 0.0);     // same timestamp as the previous frame
-        rtxenh_frame smaller = pat_frame(p40, -40.0);  // smaller timestamp
-        CHECK(rtxenh_fruc_process(f, &same, 0.0, nullptr, nullptr) == RTXENH_ERR_INVALID_ARG);
-        CHECK(rtxenh_fruc_process(f, &smaller, 0.0, nullptr, nullptr) == RTXENH_ERR_INVALID_ARG);
+        gpuenh_frame same = pat_frame(p40, 0.0);     // same timestamp as the previous frame
+        gpuenh_frame smaller = pat_frame(p40, -40.0);  // smaller timestamp
+        CHECK(gpuenh_fruc_process(f, &same, 0.0, nullptr, nullptr) == GPUENH_ERR_INVALID_ARG);
+        CHECK(gpuenh_fruc_process(f, &smaller, 0.0, nullptr, nullptr) == GPUENH_ERR_INVALID_ARG);
 
-        rtxenh_frame f40 = pat_frame(p40, 40.0);
-        rtxenh_frame fo = pat_frame(out, 20.0);
+        gpuenh_frame f40 = pat_frame(p40, 40.0);
+        gpuenh_frame fo = pat_frame(out, 20.0);
         int32_t rep = -1;
-        CHECK(rtxenh_fruc_process(f, &f40, 40.0, &fo, &rep) == RTXENH_ERR_INVALID_ARG);  // equal to the end
-        CHECK(rtxenh_fruc_process(f, &f40, 0.0, &fo, &rep) == RTXENH_ERR_INVALID_ARG);   // equal to the start
-        CHECK(rtxenh_fruc_process(f, &f40, 50.0, &fo, &rep) == RTXENH_ERR_INVALID_ARG);  // outside the pair
-        CHECK(rtxenh_fruc_process(f, &f40, 20.0, &fo, nullptr) == RTXENH_ERR_INVALID_ARG);  // no out_repeated
+        CHECK(gpuenh_fruc_process(f, &f40, 40.0, &fo, &rep) == GPUENH_ERR_INVALID_ARG);  // equal to the end
+        CHECK(gpuenh_fruc_process(f, &f40, 0.0, &fo, &rep) == GPUENH_ERR_INVALID_ARG);   // equal to the start
+        CHECK(gpuenh_fruc_process(f, &f40, 50.0, &fo, &rep) == GPUENH_ERR_INVALID_ARG);  // outside the pair
+        CHECK(gpuenh_fruc_process(f, &f40, 20.0, &fo, nullptr) == GPUENH_ERR_INVALID_ARG);  // no out_repeated
 
         // None of the rejected calls changed the state: the valid midpoint still works.
-        CHECK(rtxenh_fruc_process(f, &f40, 20.0, &fo, &rep) == RTXENH_OK);
+        CHECK(gpuenh_fruc_process(f, &f40, 20.0, &fo, &rep) == GPUENH_OK);
     }
-    rtxenh_fruc_destroy(f);
-    rtxenh_session_destroy(s);
+    gpuenh_fruc_destroy(f);
+    gpuenh_session_destroy(s);
 }
 
 static void test_fruc_size_mismatch()
 {
-    rtxenh_session* s = open_session();
+    gpuenh_session* s = open_session();
     if (!s) return;
-    rtxenh_fruc* f = nullptr;
-    CHECK(rtxenh_fruc_create(s, kPw, kPh, &f) == RTXENH_OK);
+    gpuenh_fruc* f = nullptr;
+    CHECK(gpuenh_fruc_create(s, kPw, kPh, &f) == GPUENH_OK);
     if (f) {
         std::vector<uint8_t> p0 = make_pattern_rgba(0.0);
         std::vector<uint8_t> p40 = make_pattern_rgba(40.0);
         std::vector<uint8_t> lowres(size_t(320) * 240 * 4, 128);
-        rtxenh_frame f0 = pat_frame(p0, 0.0);
-        CHECK(rtxenh_fruc_process(f, &f0, 0.0, nullptr, nullptr) == RTXENH_OK);
+        gpuenh_frame f0 = pat_frame(p0, 0.0);
+        CHECK(gpuenh_fruc_process(f, &f0, 0.0, nullptr, nullptr) == GPUENH_OK);
 
-        rtxenh_frame fsmall = make_frame(320, 240, 320 * 4, lowres.data());
+        gpuenh_frame fsmall = make_frame(320, 240, 320 * 4, lowres.data());
         fsmall.timestamp_ms = 40.0;
-        CHECK(rtxenh_fruc_process(f, &fsmall, 0.0, nullptr, nullptr) == RTXENH_ERR_INVALID_ARG);
+        CHECK(gpuenh_fruc_process(f, &fsmall, 0.0, nullptr, nullptr) == GPUENH_ERR_INVALID_ARG);
 
-        rtxenh_frame f40 = pat_frame(p40, 40.0);
-        rtxenh_frame fo_small = make_frame(320, 240, 320 * 4, lowres.data());
+        gpuenh_frame f40 = pat_frame(p40, 40.0);
+        gpuenh_frame fo_small = make_frame(320, 240, 320 * 4, lowres.data());
         int32_t rep = -1;
-        CHECK(rtxenh_fruc_process(f, &f40, 20.0, &fo_small, &rep) == RTXENH_ERR_INVALID_ARG);
+        CHECK(gpuenh_fruc_process(f, &f40, 20.0, &fo_small, &rep) == GPUENH_ERR_INVALID_ARG);
     }
-    rtxenh_fruc_destroy(f);
-    rtxenh_session_destroy(s);
+    gpuenh_fruc_destroy(f);
+    gpuenh_session_destroy(s);
 }
 
 // Only one instance per process: a second create fails; after destroying the first, create works again.
 static void test_fruc_single_instance()
 {
-    rtxenh_session* s = open_session();
+    gpuenh_session* s = open_session();
     if (!s) return;
-    rtxenh_fruc* f1 = nullptr;
-    CHECK(rtxenh_fruc_create(s, kPw, kPh, &f1) == RTXENH_OK);
+    gpuenh_fruc* f1 = nullptr;
+    CHECK(gpuenh_fruc_create(s, kPw, kPh, &f1) == GPUENH_OK);
     if (f1) {
-        rtxenh_fruc* f2 = nullptr;
-        CHECK(rtxenh_fruc_create(s, kPw, kPh, &f2) == RTXENH_ERR_FRUC_UNAVAILABLE);
+        gpuenh_fruc* f2 = nullptr;
+        CHECK(gpuenh_fruc_create(s, kPw, kPh, &f2) == GPUENH_ERR_FRUC_UNAVAILABLE);
         CHECK(f2 == nullptr);
-        rtxenh_fruc_destroy(f1);
+        gpuenh_fruc_destroy(f1);
     }
-    rtxenh_fruc* f3 = nullptr;
-    CHECK(rtxenh_fruc_create(s, kPw, kPh, &f3) == RTXENH_OK);
+    gpuenh_fruc* f3 = nullptr;
+    CHECK(gpuenh_fruc_create(s, kPw, kPh, &f3) == GPUENH_OK);
     if (f3) {
         std::vector<uint8_t> p0 = make_pattern_rgba(0.0);
         std::vector<uint8_t> p40 = make_pattern_rgba(40.0);
         std::vector<uint8_t> out(size_t(kPw) * kPh * 4, 0);
-        rtxenh_frame f0 = pat_frame(p0, 0.0);
-        rtxenh_frame f40 = pat_frame(p40, 40.0);
-        rtxenh_frame fo = pat_frame(out, 20.0);
+        gpuenh_frame f0 = pat_frame(p0, 0.0);
+        gpuenh_frame f40 = pat_frame(p40, 40.0);
+        gpuenh_frame fo = pat_frame(out, 20.0);
         int32_t rep = -1;
-        CHECK(rtxenh_fruc_process(f3, &f0, 0.0, nullptr, nullptr) == RTXENH_OK);
-        CHECK(rtxenh_fruc_process(f3, &f40, 20.0, &fo, &rep) == RTXENH_OK);
+        CHECK(gpuenh_fruc_process(f3, &f0, 0.0, nullptr, nullptr) == GPUENH_OK);
+        CHECK(gpuenh_fruc_process(f3, &f40, 20.0, &fo, &rep) == GPUENH_OK);
         CHECK(mse_rgba(out, make_pattern_rgba(20.0)) < mse_rgba(out, p0));
     }
-    rtxenh_fruc_destroy(f3);
-    rtxenh_session_destroy(s);
+    gpuenh_fruc_destroy(f3);
+    gpuenh_session_destroy(s);
 }
 
 static void test_fruc_nv12()
 {
-    rtxenh_session* s = open_session();
+    gpuenh_session* s = open_session();
     if (!s) return;
-    rtxenh_fruc* f = nullptr;
-    CHECK(rtxenh_fruc_create(s, kPw, kPh, &f) == RTXENH_OK);
+    gpuenh_fruc* f = nullptr;
+    CHECK(gpuenh_fruc_create(s, kPw, kPh, &f) == GPUENH_OK);
     if (f) {
         std::vector<uint8_t> n0 = make_pattern_nv12(0.0);
         std::vector<uint8_t> n40 = make_pattern_nv12(40.0);
         std::vector<uint8_t> t20 = make_pattern_nv12(20.0);
         std::vector<uint8_t> out(nv12_bytes(kPw, kPh), 0);
-        rtxenh_frame f0 = pat_frame(n0, 0.0, true);
-        rtxenh_frame f40 = pat_frame(n40, 40.0, true);
-        rtxenh_frame fo = pat_frame(out, 20.0, true);
-        CHECK(rtxenh_fruc_process(f, &f0, 0.0, nullptr, nullptr) == RTXENH_OK);
+        gpuenh_frame f0 = pat_frame(n0, 0.0, true);
+        gpuenh_frame f40 = pat_frame(n40, 40.0, true);
+        gpuenh_frame fo = pat_frame(out, 20.0, true);
+        CHECK(gpuenh_fruc_process(f, &f0, 0.0, nullptr, nullptr) == GPUENH_OK);
         int32_t rep = -1;
-        CHECK(rtxenh_fruc_process(f, &f40, 20.0, &fo, &rep) == RTXENH_OK);
+        CHECK(gpuenh_fruc_process(f, &f40, 20.0, &fo, &rep) == GPUENH_OK);
         CHECK(rep == 0);
 
         const double m_mid = mse_luma(out, t20);
@@ -1359,152 +1359,152 @@ static void test_fruc_nv12()
         CHECK(cb <= 4.0);
         CHECK(cr <= 4.0);
     }
-    rtxenh_fruc_destroy(f);
-    rtxenh_session_destroy(s);
+    gpuenh_fruc_destroy(f);
+    gpuenh_session_destroy(s);
 }
 
 // Two unrelated noise frames: the call succeeds and the repetition flag reports what the library did.
 static void test_fruc_repeat_reported()
 {
-    rtxenh_session* s = open_session();
+    gpuenh_session* s = open_session();
     if (!s) return;
-    rtxenh_fruc* f = nullptr;
-    CHECK(rtxenh_fruc_create(s, kPw, kPh, &f) == RTXENH_OK);
+    gpuenh_fruc* f = nullptr;
+    CHECK(gpuenh_fruc_create(s, kPw, kPh, &f) == GPUENH_OK);
     if (f) {
         std::mt19937 rng(1234u);
         std::vector<uint8_t> n0(size_t(kPw) * kPh * 4), n1(size_t(kPw) * kPh * 4);
         for (auto& v : n0) v = static_cast<uint8_t>(rng());
         for (auto& v : n1) v = static_cast<uint8_t>(rng());
         std::vector<uint8_t> out(size_t(kPw) * kPh * 4, 0);
-        rtxenh_frame f0 = pat_frame(n0, 0.0);
-        rtxenh_frame f1 = pat_frame(n1, 40.0);
-        rtxenh_frame fo = pat_frame(out, 20.0);
-        CHECK(rtxenh_fruc_process(f, &f0, 0.0, nullptr, nullptr) == RTXENH_OK);
+        gpuenh_frame f0 = pat_frame(n0, 0.0);
+        gpuenh_frame f1 = pat_frame(n1, 40.0);
+        gpuenh_frame fo = pat_frame(out, 20.0);
+        CHECK(gpuenh_fruc_process(f, &f0, 0.0, nullptr, nullptr) == GPUENH_OK);
         int32_t rep = -1;
-        CHECK(rtxenh_fruc_process(f, &f1, 20.0, &fo, &rep) == RTXENH_OK);
+        CHECK(gpuenh_fruc_process(f, &f1, 20.0, &fo, &rep) == GPUENH_OK);
         std::printf("  info: fruc_repeat_reported noise pair repeated=%d\n", (int)rep);
         CHECK(rep == 1);
     }
-    rtxenh_fruc_destroy(f);
-    rtxenh_session_destroy(s);
+    gpuenh_fruc_destroy(f);
+    gpuenh_session_destroy(s);
 }
 
 // VSR and FRUC share one session (and one device) and run alternately.
 static void test_fruc_with_vsr()
 {
-    rtxenh_session* s = open_session();
+    gpuenh_session* s = open_session();
     if (!s) return;
     const uint32_t ow = 1280, oh = 720;
-    rtxenh_vsr* v = nullptr;
-    rtxenh_fruc* f = nullptr;
-    CHECK(rtxenh_vsr_create(s, kPw, kPh, ow, oh, 4, &v) == RTXENH_OK);
-    CHECK(rtxenh_fruc_create(s, kPw, kPh, &f) == RTXENH_OK);
+    gpuenh_vsr* v = nullptr;
+    gpuenh_fruc* f = nullptr;
+    CHECK(gpuenh_vsr_create(s, kPw, kPh, ow, oh, 4, &v) == GPUENH_OK);
+    CHECK(gpuenh_fruc_create(s, kPw, kPh, &f) == GPUENH_OK);
     if (v && f) {
         std::vector<uint8_t> p0 = make_pattern_rgba(0.0);
-        rtxenh_frame f0 = pat_frame(p0, 0.0);
-        CHECK(rtxenh_fruc_process(f, &f0, 0.0, nullptr, nullptr) == RTXENH_OK);
+        gpuenh_frame f0 = pat_frame(p0, 0.0);
+        CHECK(gpuenh_fruc_process(f, &f0, 0.0, nullptr, nullptr) == GPUENH_OK);
         std::vector<uint8_t> vout(size_t(ow) * oh * 4, 0);
         for (int i = 1; i <= 5; ++i) {
             std::vector<uint8_t> in = make_pattern_rgba(kPFrameMs * i);
-            rtxenh_frame vi = make_frame(kPw, kPh, kPw * 4, in.data());
-            rtxenh_frame vo = make_frame(ow, oh, ow * 4, vout.data());
-            CHECK(rtxenh_vsr_process(v, &vi, &vo) == RTXENH_OK);
+            gpuenh_frame vi = make_frame(kPw, kPh, kPw * 4, in.data());
+            gpuenh_frame vo = make_frame(ow, oh, ow * 4, vout.data());
+            CHECK(gpuenh_vsr_process(v, &vi, &vo) == GPUENH_OK);
 
             std::vector<uint8_t> fout(size_t(kPw) * kPh * 4, 0);
-            rtxenh_frame fi = pat_frame(in, kPFrameMs * i);
-            rtxenh_frame fo = pat_frame(fout, kPFrameMs * i - 20.0);
+            gpuenh_frame fi = pat_frame(in, kPFrameMs * i);
+            gpuenh_frame fo = pat_frame(fout, kPFrameMs * i - 20.0);
             int32_t rep = -1;
-            CHECK(rtxenh_fruc_process(f, &fi, kPFrameMs * i - 20.0, &fo, &rep) == RTXENH_OK);
+            CHECK(gpuenh_fruc_process(f, &fi, kPFrameMs * i - 20.0, &fo, &rep) == GPUENH_OK);
         }
     }
-    rtxenh_fruc_destroy(f);
-    rtxenh_vsr_destroy(v);
-    rtxenh_session_destroy(s);
+    gpuenh_fruc_destroy(f);
+    gpuenh_vsr_destroy(v);
+    gpuenh_session_destroy(s);
 }
 
 static void test_fruc_reuse()
 {
-    rtxenh_session* s = open_session();
+    gpuenh_session* s = open_session();
     if (!s) return;
     for (int round = 0; round < 3; ++round) {
-        rtxenh_fruc* f = nullptr;
-        CHECK(rtxenh_fruc_create(s, kPw, kPh, &f) == RTXENH_OK);
+        gpuenh_fruc* f = nullptr;
+        CHECK(gpuenh_fruc_create(s, kPw, kPh, &f) == GPUENH_OK);
         if (f) {
             std::vector<uint8_t> p0 = make_pattern_rgba(0.0);
             std::vector<uint8_t> p40 = make_pattern_rgba(40.0);
             std::vector<uint8_t> p80 = make_pattern_rgba(80.0);
             std::vector<uint8_t> out(size_t(kPw) * kPh * 4, 0);
-            rtxenh_frame f0 = pat_frame(p0, 0.0);
-            rtxenh_frame f40 = pat_frame(p40, 40.0);
-            rtxenh_frame f80 = pat_frame(p80, 80.0);
-            rtxenh_frame fo = pat_frame(out, 20.0);
+            gpuenh_frame f0 = pat_frame(p0, 0.0);
+            gpuenh_frame f40 = pat_frame(p40, 40.0);
+            gpuenh_frame f80 = pat_frame(p80, 80.0);
+            gpuenh_frame fo = pat_frame(out, 20.0);
             int32_t rep = -1;
-            CHECK(rtxenh_fruc_process(f, &f0, 0.0, nullptr, nullptr) == RTXENH_OK);
-            CHECK(rtxenh_fruc_process(f, &f40, 20.0, &fo, &rep) == RTXENH_OK);
-            CHECK(rtxenh_fruc_process(f, &f80, 60.0, &fo, &rep) == RTXENH_OK);
+            CHECK(gpuenh_fruc_process(f, &f0, 0.0, nullptr, nullptr) == GPUENH_OK);
+            CHECK(gpuenh_fruc_process(f, &f40, 20.0, &fo, &rep) == GPUENH_OK);
+            CHECK(gpuenh_fruc_process(f, &f80, 60.0, &fo, &rep) == GPUENH_OK);
         }
-        rtxenh_fruc_destroy(f);
+        gpuenh_fruc_destroy(f);
     }
-    rtxenh_session_destroy(s);
+    gpuenh_session_destroy(s);
 }
 
-// Informational: average time of one rtxenh_fruc_process call with output, 640x360 and 1920x1080.
+// Informational: average time of one gpuenh_fruc_process call with output, 640x360 and 1920x1080.
 static void test_fruc_timing()
 {
-    rtxenh_session* s = open_session();
+    gpuenh_session* s = open_session();
     if (!s) return;
     const uint32_t sizes[2][2] = { { 640, 360 }, { 1920, 1080 } };
     for (const auto& sz : sizes) {
         const uint32_t w = sz[0], h = sz[1];
-        rtxenh_fruc* f = nullptr;
-        CHECK(rtxenh_fruc_create(s, w, h, &f) == RTXENH_OK);
+        gpuenh_fruc* f = nullptr;
+        CHECK(gpuenh_fruc_create(s, w, h, &f) == GPUENH_OK);
         if (!f) continue;
         std::vector<uint8_t> a(size_t(w) * h * 4), b(size_t(w) * h * 4), out(size_t(w) * h * 4);
         for (size_t i = 0; i < a.size(); ++i) {
             a[i] = static_cast<uint8_t>(i * 7u + 13u);
             b[i] = static_cast<uint8_t>(i * 5u + 97u);
         }
-        rtxenh_frame fa = make_frame(w, h, w * 4, a.data());
+        gpuenh_frame fa = make_frame(w, h, w * 4, a.data());
         fa.timestamp_ms = 0.0;
-        CHECK(rtxenh_fruc_process(f, &fa, 0.0, nullptr, nullptr) == RTXENH_OK);
+        CHECK(gpuenh_fruc_process(f, &fa, 0.0, nullptr, nullptr) == GPUENH_OK);
 
         const int calls = 20;
         bool all_ok = true;
         const auto t0 = std::chrono::steady_clock::now();
         for (int i = 1; i <= calls; ++i) {
-            rtxenh_frame fb = make_frame(w, h, w * 4, (i % 2) ? b.data() : a.data());
+            gpuenh_frame fb = make_frame(w, h, w * 4, (i % 2) ? b.data() : a.data());
             fb.timestamp_ms = 40.0 * i;
-            rtxenh_frame fo = make_frame(w, h, w * 4, out.data());
+            gpuenh_frame fo = make_frame(w, h, w * 4, out.data());
             int32_t rep = 0;
-            if (rtxenh_fruc_process(f, &fb, 40.0 * i - 20.0, &fo, &rep) != RTXENH_OK) all_ok = false;
+            if (gpuenh_fruc_process(f, &fb, 40.0 * i - 20.0, &fo, &rep) != GPUENH_OK) all_ok = false;
         }
         const auto t1 = std::chrono::steady_clock::now();
         const double ms = std::chrono::duration<double, std::milli>(t1 - t0).count() / calls;
         std::printf("  info: fruc_process %ux%u avg=%.3f ms per call (%d calls)\n", (unsigned)w, (unsigned)h, ms, calls);
         CHECK(all_ok);
-        rtxenh_fruc_destroy(f);
+        gpuenh_fruc_destroy(f);
     }
-    rtxenh_session_destroy(s);
+    gpuenh_session_destroy(s);
 }
 
 // ---------------------------------------------------------------------------
-// Sessions with and without VSR (rtxenh_session_create_ex)
+// Sessions with and without VSR (gpuenh_session_create_ex)
 
 // Interpolated frame at 20 between patterns 0 and 40 is closer to its own truth than to either neighbour.
-static void check_fruc_midpoint(rtxenh_session* s)
+static void check_fruc_midpoint(gpuenh_session* s)
 {
     std::vector<uint8_t> a = make_pattern_rgba(0.0);
     std::vector<uint8_t> b = make_pattern_rgba(40.0);
     std::vector<uint8_t> out(size_t(kPw) * kPh * 4, 0);
-    rtxenh_fruc* f = nullptr;
-    CHECK(rtxenh_fruc_create(s, kPw, kPh, &f) == RTXENH_OK);
+    gpuenh_fruc* f = nullptr;
+    CHECK(gpuenh_fruc_create(s, kPw, kPh, &f) == GPUENH_OK);
     if (f) {
-        rtxenh_frame fa = pat_frame(a, 0.0);
-        rtxenh_frame fb = pat_frame(b, 40.0);
-        rtxenh_frame fo = pat_frame(out, 20.0);
-        CHECK(rtxenh_fruc_process(f, &fa, 0.0, nullptr, nullptr) == RTXENH_OK);
+        gpuenh_frame fa = pat_frame(a, 0.0);
+        gpuenh_frame fb = pat_frame(b, 40.0);
+        gpuenh_frame fo = pat_frame(out, 20.0);
+        CHECK(gpuenh_fruc_process(f, &fa, 0.0, nullptr, nullptr) == GPUENH_OK);
         int32_t rep = -1;
-        CHECK(rtxenh_fruc_process(f, &fb, 20.0, &fo, &rep) == RTXENH_OK);
+        CHECK(gpuenh_fruc_process(f, &fb, 20.0, &fo, &rep) == GPUENH_OK);
         CHECK(rep == 0);
         const double m_mid = mse_rgba(out, make_pattern_rgba(20.0));
         const double m_prev = mse_rgba(out, a);
@@ -1514,40 +1514,40 @@ static void check_fruc_midpoint(rtxenh_session* s)
         CHECK(m_mid < m_prev);
         CHECK(m_mid < m_next);
     }
-    rtxenh_fruc_destroy(f);
+    gpuenh_fruc_destroy(f);
 }
 
 static void test_session_ex_zero_flags()
 {
-    rtxenh_session* s = nullptr;
-    CHECK(rtxenh_session_create_ex(nullptr, 0, &s) == RTXENH_OK);
+    gpuenh_session* s = nullptr;
+    CHECK(gpuenh_session_create_ex(nullptr, 0, &s) == GPUENH_OK);
     if (!s) return;
-    rtxenh_capabilities caps = {};
+    gpuenh_capabilities caps = {};
     caps.struct_size = sizeof(caps);
-    CHECK(rtxenh_query_capabilities(s, &caps) == RTXENH_OK);
+    CHECK(gpuenh_query_capabilities(s, &caps) == GPUENH_OK);
     CHECK(caps.vsr_available == 1);
-    rtxenh_session_destroy(s);
+    gpuenh_session_destroy(s);
 }
 
 static void test_session_ex_bad_flags()
 {
-    rtxenh_session* s = nullptr;
-    CHECK(rtxenh_session_create_ex(nullptr, 0x80u, &s) == RTXENH_ERR_INVALID_ARG);
+    gpuenh_session* s = nullptr;
+    CHECK(gpuenh_session_create_ex(nullptr, 0x80u, &s) == GPUENH_ERR_INVALID_ARG);
     CHECK(s == nullptr);
-    CHECK(rtxenh_session_create_ex(nullptr, RTXENH_SESSION_NO_VSR | 0x2u, &s) == RTXENH_ERR_INVALID_ARG);
+    CHECK(gpuenh_session_create_ex(nullptr, GPUENH_SESSION_NO_VSR | 0x2u, &s) == GPUENH_ERR_INVALID_ARG);
     CHECK(s == nullptr);
-    CHECK(rtxenh_session_create_ex(nullptr, 1u, nullptr) == RTXENH_ERR_INVALID_ARG);
-    rtxenh_session_destroy(s);
+    CHECK(gpuenh_session_create_ex(nullptr, 1u, nullptr) == GPUENH_ERR_INVALID_ARG);
+    gpuenh_session_destroy(s);
 }
 
 static void test_session_no_vsr_caps()
 {
-    rtxenh_session* s = nullptr;
-    CHECK(rtxenh_session_create_ex(nullptr, RTXENH_SESSION_NO_VSR, &s) == RTXENH_OK);
+    gpuenh_session* s = nullptr;
+    CHECK(gpuenh_session_create_ex(nullptr, GPUENH_SESSION_NO_VSR, &s) == GPUENH_OK);
     if (!s) return;
-    rtxenh_capabilities caps = {};
+    gpuenh_capabilities caps = {};
     caps.struct_size = sizeof(caps);
-    CHECK(rtxenh_query_capabilities(s, &caps) == RTXENH_OK);
+    CHECK(gpuenh_query_capabilities(s, &caps) == GPUENH_OK);
     CHECK(caps.vsr_available == 0);
     CHECK(caps.fruc_available == 1);
     CHECK(std::strlen(caps.gpu_name) > 0);
@@ -1556,30 +1556,30 @@ static void test_session_no_vsr_caps()
     CHECK(caps.vsr_min_driver_minor == 0);
     CHECK(caps.vsr_quality_min == 1);
     CHECK(caps.vsr_quality_max == 4);
-    rtxenh_session_destroy(s);
+    gpuenh_session_destroy(s);
 }
 
 static void test_session_no_vsr_rejects_vsr()
 {
-    rtxenh_session* s = nullptr;
-    CHECK(rtxenh_session_create_ex(nullptr, RTXENH_SESSION_NO_VSR, &s) == RTXENH_OK);
+    gpuenh_session* s = nullptr;
+    CHECK(gpuenh_session_create_ex(nullptr, GPUENH_SESSION_NO_VSR, &s) == GPUENH_OK);
     if (!s) return;
-    rtxenh_vsr* v = nullptr;
-    CHECK(rtxenh_vsr_create(s, 640, 360, 1280, 720, 4, &v) == RTXENH_ERR_VSR_UNAVAILABLE);
+    gpuenh_vsr* v = nullptr;
+    CHECK(gpuenh_vsr_create(s, 640, 360, 1280, 720, 4, &v) == GPUENH_ERR_VSR_UNAVAILABLE);
     CHECK(v == nullptr);
-    const char* msg = rtxenh_last_error_message();
+    const char* msg = gpuenh_last_error_message();
     CHECK(msg != nullptr && std::strlen(msg) > 0);
     CHECK(msg != nullptr && std::strstr(msg, "sin VSR") != nullptr);
-    rtxenh_session_destroy(s);
+    gpuenh_session_destroy(s);
 }
 
 static void test_session_no_vsr_fruc_works()
 {
-    rtxenh_session* s = nullptr;
-    CHECK(rtxenh_session_create_ex(nullptr, RTXENH_SESSION_NO_VSR, &s) == RTXENH_OK);
+    gpuenh_session* s = nullptr;
+    CHECK(gpuenh_session_create_ex(nullptr, GPUENH_SESSION_NO_VSR, &s) == GPUENH_OK);
     if (!s) return;
     check_fruc_midpoint(s);
-    rtxenh_session_destroy(s);
+    gpuenh_session_destroy(s);
 }
 
 // A folder with NvOFFRUC.dll and cudart64_110.dll but without nvngx_vsr.dll: a NO_VSR session is created and
@@ -1590,7 +1590,7 @@ static void test_session_no_vsr_without_vsr_dll()
     GetModuleFileNameW(nullptr, exe, MAX_PATH);
     const std::filesystem::path bin = std::filesystem::path(exe).parent_path();
     const std::filesystem::path dir =
-        std::filesystem::temp_directory_path() / (std::wstring(L"rtxenh_novsr_") + std::to_wstring(GetCurrentProcessId()));
+        std::filesystem::temp_directory_path() / (std::wstring(L"gpuenh_novsr_") + std::to_wstring(GetCurrentProcessId()));
     std::error_code ec;
     std::filesystem::create_directories(dir, ec);
     CHECK(!ec);
@@ -1601,24 +1601,24 @@ static void test_session_no_vsr_without_vsr_dll()
                                std::filesystem::copy_options::overwrite_existing, ec);
     CHECK(!ec);
 
-    rtxenh_session* s = nullptr;
-    CHECK(rtxenh_session_create_ex(dir.c_str(), RTXENH_SESSION_NO_VSR, &s) == RTXENH_OK);
+    gpuenh_session* s = nullptr;
+    CHECK(gpuenh_session_create_ex(dir.c_str(), GPUENH_SESSION_NO_VSR, &s) == GPUENH_OK);
     if (s) {
-        rtxenh_capabilities caps = {};
+        gpuenh_capabilities caps = {};
         caps.struct_size = sizeof(caps);
-        CHECK(rtxenh_query_capabilities(s, &caps) == RTXENH_OK);
+        CHECK(gpuenh_query_capabilities(s, &caps) == GPUENH_OK);
         CHECK(caps.vsr_available == 0);
         CHECK(caps.fruc_available == 1);
         check_fruc_midpoint(s);
-        rtxenh_session_destroy(s);
+        gpuenh_session_destroy(s);
     }
 
-    rtxenh_session* normal = nullptr;
-    CHECK(rtxenh_session_create_ex(dir.c_str(), 0, &normal) == RTXENH_ERR_MISSING_DLL);
+    gpuenh_session* normal = nullptr;
+    CHECK(gpuenh_session_create_ex(dir.c_str(), 0, &normal) == GPUENH_ERR_MISSING_DLL);
     CHECK(normal == nullptr);
-    const char* msg = rtxenh_last_error_message();
+    const char* msg = gpuenh_last_error_message();
     CHECK(msg != nullptr && std::strstr(msg, "nvngx_vsr.dll") != nullptr);
-    rtxenh_session_destroy(normal);
+    gpuenh_session_destroy(normal);
 
     std::filesystem::remove_all(dir, ec);
 }
@@ -1636,19 +1636,19 @@ static void test_session_no_vsr_is_fast()
 {
     double no_vsr[3] = {}, normal[3] = {};
     for (int i = 0; i < 3; ++i) {
-        rtxenh_session* s = nullptr;
+        gpuenh_session* s = nullptr;
         const auto t0 = std::chrono::steady_clock::now();
-        CHECK(rtxenh_session_create_ex(nullptr, RTXENH_SESSION_NO_VSR, &s) == RTXENH_OK);
+        CHECK(gpuenh_session_create_ex(nullptr, GPUENH_SESSION_NO_VSR, &s) == GPUENH_OK);
         const auto t1 = std::chrono::steady_clock::now();
         no_vsr[i] = std::chrono::duration<double, std::milli>(t1 - t0).count();
-        rtxenh_session_destroy(s);
+        gpuenh_session_destroy(s);
 
-        rtxenh_session* n = nullptr;
+        gpuenh_session* n = nullptr;
         const auto t2 = std::chrono::steady_clock::now();
-        CHECK(rtxenh_session_create(nullptr, &n) == RTXENH_OK);
+        CHECK(gpuenh_session_create(nullptr, &n) == GPUENH_OK);
         const auto t3 = std::chrono::steady_clock::now();
         normal[i] = std::chrono::duration<double, std::milli>(t3 - t2).count();
-        rtxenh_session_destroy(n);
+        gpuenh_session_destroy(n);
     }
     const double m_no = median_of_three(no_vsr[0], no_vsr[1], no_vsr[2]);
     const double m_normal = median_of_three(normal[0], normal[1], normal[2]);
@@ -1661,10 +1661,10 @@ static void test_session_no_vsr_is_fast()
 // ---------------------------------------------------------------------------
 // HDR (RTX Video TrueHDR): NV12 SDR in, P010 HDR10 out.
 
-static rtxenh_frame make_p010_frame(uint32_t w, uint32_t h, uint32_t stride, void* data)
+static gpuenh_frame make_p010_frame(uint32_t w, uint32_t h, uint32_t stride, void* data)
 {
-    rtxenh_frame f = make_frame(w, h, stride, data);
-    f.format = RTXENH_FMT_P010;
+    gpuenh_frame f = make_frame(w, h, stride, data);
+    f.format = GPUENH_FMT_P010;
     return f;
 }
 
@@ -1696,15 +1696,15 @@ static double mean_chroma10(const std::vector<uint8_t>& px, uint32_t w, uint32_t
 }
 
 // Converts one solid NV12 grey of luma `y` and returns the mean 10-bit luma of the result (-1 on failure).
-static double hdr_luma_of_grey(rtxenh_hdr* hdr, uint32_t w, uint32_t h, uint8_t y, double* cb = nullptr, double* cr = nullptr)
+static double hdr_luma_of_grey(gpuenh_hdr* hdr, uint32_t w, uint32_t h, uint8_t y, double* cb = nullptr, double* cr = nullptr)
 {
     std::vector<uint8_t> in = make_nv12_solid(w, h, w, y, 128, 128);
     std::vector<uint8_t> out(size_t(w) * 2 * h * 3 / 2, 0);
-    rtxenh_frame fi = make_nv12_frame(w, h, w, in.data());
-    rtxenh_frame fo = make_p010_frame(w, h, w * 2, out.data());
+    gpuenh_frame fi = make_nv12_frame(w, h, w, in.data());
+    gpuenh_frame fo = make_p010_frame(w, h, w * 2, out.data());
     // A few frames: the conversion adapts over time, so the settled value is the one compared.
     for (int i = 0; i < 8; ++i) {
-        if (rtxenh_hdr_process(hdr, &fi, &fo) != RTXENH_OK) return -1.0;
+        if (gpuenh_hdr_process(hdr, &fi, &fo) != GPUENH_OK) return -1.0;
     }
     if (cb) *cb = mean_chroma10(out, w, h, w * 2, 0);
     if (cr) *cr = mean_chroma10(out, w, h, w * 2, 1);
@@ -1713,72 +1713,72 @@ static double hdr_luma_of_grey(rtxenh_hdr* hdr, uint32_t w, uint32_t h, uint8_t 
 
 static void test_hdr_query()
 {
-    rtxenh_session* s = open_session();
+    gpuenh_session* s = open_session();
     if (!s) return;
     int32_t available = -1;
     uint32_t major = 12345, minor = 12345;
-    CHECK(rtxenh_hdr_query(s, &available, &major, &minor) == RTXENH_OK);
+    CHECK(gpuenh_hdr_query(s, &available, &major, &minor) == GPUENH_OK);
     CHECK(available == 1);   // this machine has the library and the driver
     std::printf("  info: hdr available=%d min driver %u.%u\n", (int)available, (unsigned)major, (unsigned)minor);
-    CHECK(rtxenh_hdr_query(s, nullptr, nullptr, nullptr) == RTXENH_OK);
-    CHECK(rtxenh_hdr_query(nullptr, &available, nullptr, nullptr) == RTXENH_ERR_INVALID_ARG);
-    rtxenh_session_destroy(s);
+    CHECK(gpuenh_hdr_query(s, nullptr, nullptr, nullptr) == GPUENH_OK);
+    CHECK(gpuenh_hdr_query(nullptr, &available, nullptr, nullptr) == GPUENH_ERR_INVALID_ARG);
+    gpuenh_session_destroy(s);
 }
 
 static void test_hdr_bad_args()
 {
-    rtxenh_session* s = open_session();
+    gpuenh_session* s = open_session();
     if (!s) return;
-    rtxenh_hdr* h = nullptr;
-    CHECK(rtxenh_hdr_create(s, 0, 360, &h) == RTXENH_ERR_INVALID_ARG);
-    CHECK(rtxenh_hdr_create(s, 641, 360, &h) == RTXENH_ERR_INVALID_ARG);     // odd width
-    CHECK(rtxenh_hdr_create(s, 640, 361, &h) == RTXENH_ERR_INVALID_ARG);     // odd height
-    CHECK(rtxenh_hdr_create(s, 640, 360, nullptr) == RTXENH_ERR_INVALID_ARG);
-    CHECK(rtxenh_hdr_create(nullptr, 640, 360, &h) == RTXENH_ERR_INVALID_ARG);
+    gpuenh_hdr* h = nullptr;
+    CHECK(gpuenh_hdr_create(s, 0, 360, &h) == GPUENH_ERR_INVALID_ARG);
+    CHECK(gpuenh_hdr_create(s, 641, 360, &h) == GPUENH_ERR_INVALID_ARG);     // odd width
+    CHECK(gpuenh_hdr_create(s, 640, 361, &h) == GPUENH_ERR_INVALID_ARG);     // odd height
+    CHECK(gpuenh_hdr_create(s, 640, 360, nullptr) == GPUENH_ERR_INVALID_ARG);
+    CHECK(gpuenh_hdr_create(nullptr, 640, 360, &h) == GPUENH_ERR_INVALID_ARG);
     CHECK(h == nullptr);
 
-    CHECK(rtxenh_hdr_create(s, 640, 360, &h) == RTXENH_OK);
+    CHECK(gpuenh_hdr_create(s, 640, 360, &h) == GPUENH_OK);
     if (h) {
-        CHECK(rtxenh_hdr_set_settings(h, 201, 100, 50, 1000) == RTXENH_ERR_INVALID_ARG);
-        CHECK(rtxenh_hdr_set_settings(h, 100, 201, 50, 1000) == RTXENH_ERR_INVALID_ARG);
-        CHECK(rtxenh_hdr_set_settings(h, 100, 100, 9, 1000) == RTXENH_ERR_INVALID_ARG);
-        CHECK(rtxenh_hdr_set_settings(h, 100, 100, 101, 1000) == RTXENH_ERR_INVALID_ARG);
-        CHECK(rtxenh_hdr_set_settings(h, 100, 100, 50, 399) == RTXENH_ERR_INVALID_ARG);
-        CHECK(rtxenh_hdr_set_settings(h, 100, 100, 50, 2001) == RTXENH_ERR_INVALID_ARG);
-        CHECK(rtxenh_hdr_set_settings(h, 0, 200, 10, 400) == RTXENH_OK);
-        CHECK(rtxenh_hdr_set_settings(h, 200, 0, 100, 2000) == RTXENH_OK);
-        CHECK(rtxenh_hdr_set_colorspace(h, 7, 0) == RTXENH_ERR_INVALID_ARG);
-        CHECK(rtxenh_hdr_set_colorspace(h, RTXENH_MATRIX_BT601, 2) == RTXENH_ERR_INVALID_ARG);
-        CHECK(rtxenh_hdr_set_colorspace(h, RTXENH_MATRIX_BT601, 1) == RTXENH_OK);
+        CHECK(gpuenh_hdr_set_settings(h, 201, 100, 50, 1000) == GPUENH_ERR_INVALID_ARG);
+        CHECK(gpuenh_hdr_set_settings(h, 100, 201, 50, 1000) == GPUENH_ERR_INVALID_ARG);
+        CHECK(gpuenh_hdr_set_settings(h, 100, 100, 9, 1000) == GPUENH_ERR_INVALID_ARG);
+        CHECK(gpuenh_hdr_set_settings(h, 100, 100, 101, 1000) == GPUENH_ERR_INVALID_ARG);
+        CHECK(gpuenh_hdr_set_settings(h, 100, 100, 50, 399) == GPUENH_ERR_INVALID_ARG);
+        CHECK(gpuenh_hdr_set_settings(h, 100, 100, 50, 2001) == GPUENH_ERR_INVALID_ARG);
+        CHECK(gpuenh_hdr_set_settings(h, 0, 200, 10, 400) == GPUENH_OK);
+        CHECK(gpuenh_hdr_set_settings(h, 200, 0, 100, 2000) == GPUENH_OK);
+        CHECK(gpuenh_hdr_set_colorspace(h, 7, 0) == GPUENH_ERR_INVALID_ARG);
+        CHECK(gpuenh_hdr_set_colorspace(h, GPUENH_MATRIX_BT601, 2) == GPUENH_ERR_INVALID_ARG);
+        CHECK(gpuenh_hdr_set_colorspace(h, GPUENH_MATRIX_BT601, 1) == GPUENH_OK);
 
         std::vector<uint8_t> in = make_nv12_solid(640, 360, 640, 100, 128, 128);
         std::vector<uint8_t> out(size_t(640) * 2 * 360 * 3 / 2, 0);
-        rtxenh_frame fi = make_nv12_frame(640, 360, 640, in.data());
-        rtxenh_frame fo = make_p010_frame(640, 360, 1280, out.data());
-        CHECK(rtxenh_hdr_process(nullptr, &fi, &fo) == RTXENH_ERR_INVALID_ARG);
-        CHECK(rtxenh_hdr_process(h, nullptr, &fo) == RTXENH_ERR_INVALID_ARG);
-        rtxenh_frame wrong_out = make_nv12_frame(640, 360, 1280, out.data());   // the output must be P010
-        CHECK(rtxenh_hdr_process(h, &fi, &wrong_out) == RTXENH_ERR_INVALID_ARG);
-        rtxenh_frame wrong_in = make_frame(640, 360, 640 * 4, in.data());       // the input must be NV12
-        CHECK(rtxenh_hdr_process(h, &wrong_in, &fo) == RTXENH_ERR_INVALID_ARG);
-        rtxenh_frame small_stride = make_p010_frame(640, 360, 1279, out.data());
-        CHECK(rtxenh_hdr_process(h, &fi, &small_stride) == RTXENH_ERR_INVALID_ARG);
-        rtxenh_frame wrong_size = make_p010_frame(642, 360, 1284, out.data());
-        CHECK(rtxenh_hdr_process(h, &fi, &wrong_size) == RTXENH_ERR_INVALID_ARG);
+        gpuenh_frame fi = make_nv12_frame(640, 360, 640, in.data());
+        gpuenh_frame fo = make_p010_frame(640, 360, 1280, out.data());
+        CHECK(gpuenh_hdr_process(nullptr, &fi, &fo) == GPUENH_ERR_INVALID_ARG);
+        CHECK(gpuenh_hdr_process(h, nullptr, &fo) == GPUENH_ERR_INVALID_ARG);
+        gpuenh_frame wrong_out = make_nv12_frame(640, 360, 1280, out.data());   // the output must be P010
+        CHECK(gpuenh_hdr_process(h, &fi, &wrong_out) == GPUENH_ERR_INVALID_ARG);
+        gpuenh_frame wrong_in = make_frame(640, 360, 640 * 4, in.data());       // the input must be NV12
+        CHECK(gpuenh_hdr_process(h, &wrong_in, &fo) == GPUENH_ERR_INVALID_ARG);
+        gpuenh_frame small_stride = make_p010_frame(640, 360, 1279, out.data());
+        CHECK(gpuenh_hdr_process(h, &fi, &small_stride) == GPUENH_ERR_INVALID_ARG);
+        gpuenh_frame wrong_size = make_p010_frame(642, 360, 1284, out.data());
+        CHECK(gpuenh_hdr_process(h, &fi, &wrong_size) == GPUENH_ERR_INVALID_ARG);
     }
-    rtxenh_hdr_destroy(h);
-    rtxenh_hdr_destroy(nullptr);
-    rtxenh_session_destroy(s);
+    gpuenh_hdr_destroy(h);
+    gpuenh_hdr_destroy(nullptr);
+    gpuenh_session_destroy(s);
 }
 
 // Black stays black, greys keep their order, a neutral grey stays neutral, and the codes are in the limited range.
 static void test_hdr_grey_levels()
 {
-    rtxenh_session* s = open_session();
+    gpuenh_session* s = open_session();
     if (!s) return;
     const uint32_t w = 640, h = 360;
-    rtxenh_hdr* hdr = nullptr;
-    CHECK(rtxenh_hdr_create(s, w, h, &hdr) == RTXENH_OK);
+    gpuenh_hdr* hdr = nullptr;
+    CHECK(gpuenh_hdr_create(s, w, h, &hdr) == GPUENH_OK);
     if (hdr) {
         double cb = 0, cr = 0;
         const double black = hdr_luma_of_grey(hdr, w, h, 16);
@@ -1792,45 +1792,45 @@ static void test_hdr_grey_levels()
         CHECK(std::fabs(cb - 512.0) <= 4.0);
         CHECK(std::fabs(cr - 512.0) <= 4.0);
     }
-    rtxenh_hdr_destroy(hdr);
-    rtxenh_session_destroy(s);
+    gpuenh_hdr_destroy(hdr);
+    gpuenh_session_destroy(s);
 }
 
 // A brighter target display gives a brighter white.
 static void test_hdr_max_luminance()
 {
-    rtxenh_session* s = open_session();
+    gpuenh_session* s = open_session();
     if (!s) return;
     const uint32_t w = 640, h = 360;
     double at400 = -1.0, at2000 = -1.0;
     for (uint32_t nits : { 400u, 2000u }) {
-        rtxenh_hdr* hdr = nullptr;
-        CHECK(rtxenh_hdr_create(s, w, h, &hdr) == RTXENH_OK);
+        gpuenh_hdr* hdr = nullptr;
+        CHECK(gpuenh_hdr_create(s, w, h, &hdr) == GPUENH_OK);
         if (hdr) {
-            CHECK(rtxenh_hdr_set_settings(hdr, 100, 100, 50, nits) == RTXENH_OK);
+            CHECK(gpuenh_hdr_set_settings(hdr, 100, 100, 50, nits) == GPUENH_OK);
             (nits == 400u ? at400 : at2000) = hdr_luma_of_grey(hdr, w, h, 235);
         }
-        rtxenh_hdr_destroy(hdr);
+        gpuenh_hdr_destroy(hdr);
     }
     std::printf("  info: white luma at 400 nits=%.1f, at 2000 nits=%.1f\n", at400, at2000);
     CHECK(at400 > 0.0 && at2000 > at400);
-    rtxenh_session_destroy(s);
+    gpuenh_session_destroy(s);
 }
 
 // A wider output stride: the bytes after each row are left alone.
 static void test_hdr_stride()
 {
-    rtxenh_session* s = open_session();
+    gpuenh_session* s = open_session();
     if (!s) return;
     const uint32_t w = 320, h = 180, in_stride = 352, out_stride = 704;
-    rtxenh_hdr* hdr = nullptr;
-    CHECK(rtxenh_hdr_create(s, w, h, &hdr) == RTXENH_OK);
+    gpuenh_hdr* hdr = nullptr;
+    CHECK(gpuenh_hdr_create(s, w, h, &hdr) == GPUENH_OK);
     if (hdr) {
         std::vector<uint8_t> in = make_nv12_solid(w, h, in_stride, 180, 128, 128);
         std::vector<uint8_t> out(size_t(out_stride) * h * 3 / 2, 0xAB);
-        rtxenh_frame fi = make_nv12_frame(w, h, in_stride, in.data());
-        rtxenh_frame fo = make_p010_frame(w, h, out_stride, out.data());
-        CHECK(rtxenh_hdr_process(hdr, &fi, &fo) == RTXENH_OK);
+        gpuenh_frame fi = make_nv12_frame(w, h, in_stride, in.data());
+        gpuenh_frame fo = make_p010_frame(w, h, out_stride, out.data());
+        CHECK(gpuenh_hdr_process(hdr, &fi, &fo) == GPUENH_OK);
         bool padding_kept = true;
         for (uint32_t y = 0; y < h * 3 / 2 && padding_kept; ++y)
             for (uint32_t x = w * 2; x < out_stride; ++x)
@@ -1838,51 +1838,51 @@ static void test_hdr_stride()
         CHECK(padding_kept);
         CHECK(mean_y10(out, w, h, out_stride) > 100.0);
     }
-    rtxenh_hdr_destroy(hdr);
-    rtxenh_session_destroy(s);
+    gpuenh_hdr_destroy(hdr);
+    gpuenh_session_destroy(s);
 }
 
 // HDR and VSR on the same session, used in turn, as the pipeline does.
 static void test_hdr_with_vsr()
 {
-    rtxenh_session* s = open_session();
+    gpuenh_session* s = open_session();
     if (!s) return;
     const uint32_t iw = 320, ih = 180, ow = 640, oh = 360;
-    rtxenh_vsr* v = nullptr;
-    rtxenh_hdr* hdr = nullptr;
-    CHECK(rtxenh_vsr_create(s, iw, ih, ow, oh, 4, &v) == RTXENH_OK);
-    CHECK(rtxenh_hdr_create(s, ow, oh, &hdr) == RTXENH_OK);
+    gpuenh_vsr* v = nullptr;
+    gpuenh_hdr* hdr = nullptr;
+    CHECK(gpuenh_vsr_create(s, iw, ih, ow, oh, 4, &v) == GPUENH_OK);
+    CHECK(gpuenh_hdr_create(s, ow, oh, &hdr) == GPUENH_OK);
     if (v && hdr) {
         std::vector<uint8_t> in = make_nv12_gradient(iw, ih, iw, 0);
         std::vector<uint8_t> up(nv12_bytes(ow, oh), 0);
         std::vector<uint8_t> out(size_t(ow) * 2 * oh * 3 / 2, 0);
-        rtxenh_frame fi = make_nv12_frame(iw, ih, iw, in.data());
-        rtxenh_frame fu = make_nv12_frame(ow, oh, ow, up.data());
-        rtxenh_frame fo = make_p010_frame(ow, oh, ow * 2, out.data());
+        gpuenh_frame fi = make_nv12_frame(iw, ih, iw, in.data());
+        gpuenh_frame fu = make_nv12_frame(ow, oh, ow, up.data());
+        gpuenh_frame fo = make_p010_frame(ow, oh, ow * 2, out.data());
         for (int i = 0; i < 3; ++i) {
-            CHECK(rtxenh_vsr_process(v, &fi, &fu) == RTXENH_OK);
-            CHECK(rtxenh_hdr_process(hdr, &fu, &fo) == RTXENH_OK);
+            CHECK(gpuenh_vsr_process(v, &fi, &fu) == GPUENH_OK);
+            CHECK(gpuenh_hdr_process(hdr, &fu, &fo) == GPUENH_OK);
         }
         CHECK(mean_y10(out, ow, oh, ow * 2) > 80.0);
     }
-    rtxenh_hdr_destroy(hdr);
-    rtxenh_vsr_destroy(v);
-    rtxenh_session_destroy(s);
+    gpuenh_hdr_destroy(hdr);
+    gpuenh_vsr_destroy(v);
+    gpuenh_session_destroy(s);
 }
 
 // A session made without VSR never touches NGX, so it has no HDR either.
 static void test_hdr_no_vsr_session()
 {
-    rtxenh_session* s = nullptr;
-    CHECK(rtxenh_session_create_ex(nullptr, RTXENH_SESSION_NO_VSR, &s) == RTXENH_OK);
+    gpuenh_session* s = nullptr;
+    CHECK(gpuenh_session_create_ex(nullptr, GPUENH_SESSION_NO_VSR, &s) == GPUENH_OK);
     if (!s) return;
     int32_t available = -1;
-    CHECK(rtxenh_hdr_query(s, &available, nullptr, nullptr) == RTXENH_OK);
+    CHECK(gpuenh_hdr_query(s, &available, nullptr, nullptr) == GPUENH_OK);
     CHECK(available == 0);
-    rtxenh_hdr* hdr = nullptr;
-    CHECK(rtxenh_hdr_create(s, 640, 360, &hdr) == RTXENH_ERR_HDR_UNAVAILABLE);
+    gpuenh_hdr* hdr = nullptr;
+    CHECK(gpuenh_hdr_create(s, 640, 360, &hdr) == GPUENH_ERR_HDR_UNAVAILABLE);
     CHECK(hdr == nullptr);
-    rtxenh_session_destroy(s);
+    gpuenh_session_destroy(s);
 }
 
 struct TestCase {

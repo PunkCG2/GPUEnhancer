@@ -10,7 +10,7 @@ Un video se puede convertir a HDR10 con RTX Video HDR (TrueHDR) como último pas
 
 | Pieza | Dónde |
 |---|---|
-| Convertidor SDR a HDR10 en GPU: NV12 de 8 bits entra, P010 de 10 bits sale | `src\core\hdr.cpp`, `rtxenh_hdr_*` |
+| Convertidor SDR a HDR10 en GPU: NV12 de 8 bits entra, P010 de 10 bits sale | `src\core\hdr.cpp`, `gpuenh_hdr_*` |
 | Conversión en el escritor de la tubería; codificador de 10 bits con las marcas HDR10 | `FfmpegPipePipeline`, `FfmpegArguments.Encoder` |
 | Consola | `--hdr`, `--hdr-contrast`, `--hdr-saturation`, `--hdr-middle-gray`, `--hdr-max-nits` |
 | Servicio y autoprueba de la app | `EnhancerService`, `SelfTest` |

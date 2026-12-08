@@ -1,0 +1,357 @@
+<UserControl x:Class="GpuEnhancer.App.Controls.SettingsPanel"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:loc="clr-namespace:GpuEnhancer.App.Localization"
+             xmlns:controls="clr-namespace:GpuEnhancer.App.Controls"
+             xmlns:logic="clr-namespace:GpuEnhancer.App.Logic;assembly=GpuEnhancer.App.Logic"
+             xmlns:vm="clr-namespace:GpuEnhancer.App.ViewModels">
+    <Grid>
+        <Grid.RowDefinitions>
+            <RowDefinition Height="*"/>
+            <RowDefinition Height="Auto"/>
+        </Grid.RowDefinitions>
+
+        <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+            <StackPanel>
+                <TextBlock Text="{Binding Path=[Settings_NoSelectionHint], Mode=OneWay, Source={x:Static loc:Loc.Source}}" Style="{StaticResource Secondary}"
+                           Visibility="{Binding Selected, Converter={StaticResource NotNullToVisibility}, ConverterParameter=invert}"/>
+
+                <!-- Two columns in the portrait and ultrawide layouts, one in the landscape layout. -->
+                <!-- Two columns in the portrait and ultrawide layouts, one in the landscape layout. Each block keeps
+                     its own height: no equal-height cells. -->
+                <Grid IsEnabled="{Binding Selected.IsEditable, FallbackValue=False}" Margin="0,4,0,0"
+                      Visibility="{Binding Selected, Converter={StaticResource NotNullToVisibility}}">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="*"/>
+                        <ColumnDefinition Width="*"/>
+                    </Grid.ColumnDefinitions>
+                    <Grid.RowDefinitions>
+                        <RowDefinition Height="Auto"/>
+                        <RowDefinition Height="Auto"/>
+                        <RowDefinition Height="Auto"/>
+                    </Grid.RowDefinitions>
+
+                    <!-- Scale -->
+                    <StackPanel Margin="0,0,12,0">
+                        <StackPanel.Style>
+                            <Style TargetType="StackPanel">
+                                <Setter Property="Grid.Row" Value="0"/>
+                                <Setter Property="Grid.Column" Value="0"/>
+                                <Setter Property="Grid.ColumnSpan" Value="1"/>
+                                <Style.Triggers>
+                                    <DataTrigger Binding="{Binding Mode, RelativeSource={RelativeSource AncestorType={x:Type controls:SettingsPanel}}}" Value="{x:Static logic:LayoutMode.Landscape}">
+                                        <Setter Property="Grid.Row" Value="0"/>
+                                        <Setter Property="Grid.Column" Value="0"/>
+                                        <Setter Property="Grid.ColumnSpan" Value="2"/>
+                                    </DataTrigger>
+                                </Style.Triggers>
+                            </Style>
+                        </StackPanel.Style>
+                        <!-- Preset: a shortcut that sets only the method, the VSR quality and the intensity. None is selected when those
+                             three match no preset. Each preset is disabled when its method cannot be used, with the reason on it. -->
+                        <TextBlock Text="{Binding Path=[Settings_Preset], Mode=OneWay, Source={x:Static loc:Loc.Source}}" Style="{StaticResource SectionTitle}"/>
+                        <ListBox ItemsSource="{Binding Selected.PresetOptions}" SelectedItem="{Binding Selected.SelectedPreset, Mode=TwoWay}"
+                                 IsEnabled="{Binding Selected.IsMethodEditable, FallbackValue=False}"
+                                 ItemContainerStyle="{StaticResource ChoiceItem}"
+                                 Background="Transparent" BorderThickness="0" Padding="0"
+                                 ScrollViewer.VerticalScrollBarVisibility="Disabled" ScrollViewer.HorizontalScrollBarVisibility="Disabled">
+                            <ListBox.ItemsPanel>
+                                <ItemsPanelTemplate>
+                                    <WrapPanel/>
+                                </ItemsPanelTemplate>
+                            </ListBox.ItemsPanel>
+                        </ListBox>
+
+                        <!-- Method: VSR or the generative model. The warning beside the generative choice says that it is slower
+                             and can change details. The choice is disabled when the row cannot use it, with the reason on it. -->
+                        <TextBlock Text="{Binding Path=[Settings_Method], Mode=OneWay, Source={x:Static loc:Loc.Source}}" Style="{StaticResource SectionTitle}"/>
+                        <Grid>
+                            <!-- Both columns take their content's width, so the warning sits right beside the choices. -->
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="Auto"/>
+                                <ColumnDefinition Width="Auto"/>
+                            </Grid.ColumnDefinitions>
+                            <ListBox ItemsSource="{Binding Selected.MethodOptions}" SelectedItem="{Binding Selected.SelectedMethod, Mode=TwoWay}"
+                                     IsEnabled="{Binding Selected.IsMethodEditable, FallbackValue=False}"
+                                     ItemContainerStyle="{StaticResource ChoiceItem}"
+                                     Background="Transparent" BorderThickness="0" Padding="0"
+                                     ScrollViewer.VerticalScrollBarVisibility="Disabled" ScrollViewer.HorizontalScrollBarVisibility="Disabled">
+                                <ListBox.ItemsPanel>
+                                    <ItemsPanelTemplate>
+                                        <WrapPanel/>
+                                    </ItemsPanelTemplate>
+                                </ListBox.ItemsPanel>
+                            </ListBox>
+                            <TextBlock Grid.Column="1" Text="{x:Static controls:Glyphs.Warning}" FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets"
+                                       FontSize="16" VerticalAlignment="Center" Margin="4,0,0,0"
+                                       Foreground="{DynamicResource SystemFillColorCautionBrush}"
+                                       Visibility="{Binding Selected.IsGenerativeModelSelected, Converter={StaticResource BoolToVisibility}, FallbackValue=Collapsed}"
+                                       ToolTip="{Binding Path=[Settings_MethodGenerativeTip], Mode=OneWay, Source={x:Static loc:Loc.Source}}"
+                                       ToolTipService.InitialShowDelay="200"
+                                       AutomationProperties.Name="{Binding Path=[Settings_MethodGenerativeTip], Mode=OneWay, Source={x:Static loc:Loc.Source}}"/>
+                        </Grid>
+
+                        <!-- Intensity: only with the mixed method. The share of the generative result, 10 to 90 in tens. -->
+                        <StackPanel Visibility="{Binding Selected.IsMixIntensityVisible, Converter={StaticResource BoolToVisibility}, FallbackValue=Collapsed}">
+                            <TextBlock Text="{Binding Path=[Settings_Intensity], Mode=OneWay, Source={x:Static loc:Loc.Source}}" Style="{StaticResource SectionTitle}"/>
+                            <Grid>
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*"/>
+                                    <ColumnDefinition Width="40"/>
+                                </Grid.ColumnDefinitions>
+                                <Slider x:Name="MixIntensitySlider" Minimum="10" Maximum="90" TickFrequency="10" IsSnapToTickEnabled="True"
+                                        SmallChange="10" LargeChange="10" VerticalAlignment="Center"
+                                        Value="{Binding Selected.MixIntensity, Mode=TwoWay}"
+                                        AutomationProperties.Name="{Binding Path=[Settings_Intensity], Mode=OneWay, Source={x:Static loc:Loc.Source}}"/>
+                                <TextBlock Grid.Column="1" Text="{Binding Selected.MixIntensity}" HorizontalAlignment="Right" VerticalAlignment="Center"/>
+                            </Grid>
+                        </StackPanel>
+
+                        <TextBlock Text="{Binding Path=[Settings_Scale], Mode=OneWay, Source={x:Static loc:Loc.Source}}" Style="{StaticResource SectionTitle}"/>
+                        <ListBox ItemsSource="{Binding Selected.ScaleOptions}" SelectedItem="{Binding Selected.SelectedScale, Mode=TwoWay}"
+                                 ItemContainerStyle="{StaticResource ChoiceItem}"
+                                 Background="Transparent" BorderThickness="0" Padding="0"
+                                 ScrollViewer.VerticalScrollBarVisibility="Disabled" ScrollViewer.HorizontalScrollBarVisibility="Disabled">
+                            <ListBox.ItemsPanel>
+                                <ItemsPanelTemplate>
+                                    <WrapPanel/>
+                                </ItemsPanelTemplate>
+                            </ListBox.ItemsPanel>
+                        </ListBox>
+
+                        <!-- Clean image: only 1x of a video can untick it. Other choices and images always clean. -->
+                        <CheckBox Margin="0,6,0,0" IsChecked="{Binding Selected.CleanImage, Mode=TwoWay}"
+                                  IsEnabled="{Binding Selected.IsCleanImageEditable, FallbackValue=False}"
+                                  Content="{Binding Path=[Settings_CleanImage], Mode=OneWay, Source={x:Static loc:Loc.Source}}"
+                                  ToolTip="{Binding Path=[Settings_CleanImageTip], Mode=OneWay, Source={x:Static loc:Loc.Source}}"
+                                  ToolTipService.ShowOnDisabled="True"/>
+
+                        <!-- Exact size: only with "Exacto". Inputs and presets share one line. -->
+                        <WrapPanel Margin="0,6,0,0" Visibility="{Binding Selected.IsExactScale, Converter={StaticResource BoolToVisibility}, FallbackValue=Collapsed}">
+                            <TextBox x:Name="WidthBox" Width="64" MinWidth="0" Padding="6,3" Margin="0,0,0,4" Text="{Binding Selected.ExactWidthText, UpdateSourceTrigger=PropertyChanged}"
+                                     VerticalContentAlignment="Center" ToolTip="{Binding Path=[Settings_WidthTip], Mode=OneWay, Source={x:Static loc:Loc.Source}}"
+                                     AutomationProperties.Name="{Binding Path=[Settings_WidthTip], Mode=OneWay, Source={x:Static loc:Loc.Source}}"/>
+                            <TextBlock Text="{Binding Path=[Settings_Times], Mode=OneWay, Source={x:Static loc:Loc.Source}}" Margin="6,0,6,4" VerticalAlignment="Center"/>
+                            <TextBox x:Name="HeightBox" Width="64" MinWidth="0" Padding="6,3" Margin="0,0,10,4" Text="{Binding Selected.ExactHeightText, UpdateSourceTrigger=PropertyChanged}"
+                                     VerticalContentAlignment="Center" ToolTip="{Binding Path=[Settings_HeightTip], Mode=OneWay, Source={x:Static loc:Loc.Source}}"
+                                     AutomationProperties.Name="{Binding Path=[Settings_HeightTip], Mode=OneWay, Source={x:Static loc:Loc.Source}}"/>
+                            <Button Content="{Binding Path=[Settings_Preset1080p], Mode=OneWay, Source={x:Static loc:Loc.Source}}" Margin="0,0,4,4" Padding="7,2" FontSize="12" VerticalAlignment="Center" Command="{Binding Selected.PresetCommand}" CommandParameter="1080p"/>
+                            <Button Content="{Binding Path=[Settings_Preset1440p], Mode=OneWay, Source={x:Static loc:Loc.Source}}" Margin="0,0,4,4" Padding="7,2" FontSize="12" VerticalAlignment="Center" Command="{Binding Selected.PresetCommand}" CommandParameter="1440p"/>
+                            <Button Content="{Binding Path=[Settings_Preset4K], Mode=OneWay, Source={x:Static loc:Loc.Source}}" Margin="0,0,0,4" Padding="7,2" FontSize="12" VerticalAlignment="Center" Command="{Binding Selected.PresetCommand}" CommandParameter="4K"/>
+                        </WrapPanel>
+
+                        <!-- The reason is shown in the error colour when the size cannot be used. -->
+                        <TextBlock Text="{Binding Selected.OutputSizeText}" Margin="0,4,0,0" TextWrapping="Wrap">
+                            <TextBlock.Style>
+                                <Style TargetType="TextBlock" BasedOn="{StaticResource Secondary}">
+                                    <Style.Triggers>
+                                        <DataTrigger Binding="{Binding Selected.OutputSizeIsError, FallbackValue=False}" Value="True">
+                                            <Setter Property="Foreground" Value="{DynamicResource SystemFillColorCriticalBrush}"/>
+                                            <Setter Property="Opacity" Value="1"/>
+                                        </DataTrigger>
+                                    </Style.Triggers>
+                                </Style>
+                            </TextBlock.Style>
+                        </TextBlock>
+
+                        <!-- Quality sits with the scale: both describe the upscaling. -->
+                        <TextBlock Text="{Binding Path=[Settings_Quality], Mode=OneWay, Source={x:Static loc:Loc.Source}}" Style="{StaticResource SectionTitle}"/>
+                        <ComboBox ItemsSource="{Binding Selected.QualityOptions}" SelectedItem="{Binding Selected.SelectedQuality, Mode=TwoWay}"
+                                  DisplayMemberPath="Label" IsEnabled="{Binding Selected.IsQualityEnabled, FallbackValue=False}"
+                                  ItemContainerStyle="{StaticResource ComboItem}"
+                                  ToolTip="{Binding Selected.QualityTip}" ToolTipService.ShowOnDisabled="True"/>
+                    </StackPanel>
+
+                    <!-- The video or image options -->
+                    <StackPanel Margin="0,0,0,0">
+                        <StackPanel.Style>
+                            <Style TargetType="StackPanel">
+                                <Setter Property="Grid.Row" Value="0"/>
+                                <Setter Property="Grid.Column" Value="1"/>
+                                <Setter Property="Grid.ColumnSpan" Value="1"/>
+                                <Style.Triggers>
+                                    <DataTrigger Binding="{Binding Mode, RelativeSource={RelativeSource AncestorType={x:Type controls:SettingsPanel}}}" Value="{x:Static logic:LayoutMode.Landscape}">
+                                        <Setter Property="Grid.Row" Value="1"/>
+                                        <Setter Property="Grid.Column" Value="0"/>
+                                        <Setter Property="Grid.ColumnSpan" Value="2"/>
+                                    </DataTrigger>
+                                </Style.Triggers>
+                            </Style>
+                        </StackPanel.Style>
+
+                        <StackPanel Visibility="{Binding Selected.IsVideo, Converter={StaticResource BoolToVisibility}, FallbackValue=Collapsed}">
+                            <TextBlock Text="{Binding Path=[Settings_Fps], Mode=OneWay, Source={x:Static loc:Loc.Source}}" Style="{StaticResource SectionTitle}"/>
+                            <ListBox ItemsSource="{Binding Selected.FpsOptions}" SelectedItem="{Binding Selected.SelectedFps, Mode=TwoWay}"
+                                     ItemContainerStyle="{StaticResource ChoiceItem}"
+                                     Background="Transparent" BorderThickness="0" Padding="0"
+                                     ScrollViewer.VerticalScrollBarVisibility="Disabled" ScrollViewer.HorizontalScrollBarVisibility="Disabled">
+                                <ListBox.ItemsPanel>
+                                    <ItemsPanelTemplate>
+                                        <WrapPanel/>
+                                    </ItemsPanelTemplate>
+                                </ListBox.ItemsPanel>
+                            </ListBox>
+
+                            <!-- Codec, video quality, audio and audio bitrate: the shared control, bound to the selected row. -->
+                            <controls:VideoExportControls x:Name="VideoExport" DataContext="{Binding Selected.Export}"
+                                                          IsEnabled="{Binding DataContext.Selected.IsEditable, RelativeSource={RelativeSource AncestorType={x:Type controls:SettingsPanel}}, FallbackValue=False}"/>
+
+                            <!-- HDR: the SDR to HDR10 conversion of the video. It needs 10 bits, so H.264 is off while it is
+                                 ticked; the choice is disabled with the reason when the service lacks it. The preview never shows it. -->
+                            <CheckBox x:Name="HdrCheck" Margin="0,8,0,0"
+                                      Content="{Binding Path=[Settings_Hdr], Mode=OneWay, Source={x:Static loc:Loc.Source}}"
+                                      IsChecked="{Binding Selected.Hdr, Mode=TwoWay}"
+                                      IsEnabled="{Binding Selected.IsHdrEnabled, FallbackValue=False}"
+                                      ToolTip="{Binding Selected.HdrDisabledReason}" ToolTipService.ShowOnDisabled="True"
+                                      AutomationProperties.Name="{Binding Path=[Settings_Hdr], Mode=OneWay, Source={x:Static loc:Loc.Source}}"
+                                      Visibility="{Binding Selected.IsHdrVisible, Converter={StaticResource BoolToVisibility}, FallbackValue=Collapsed}"/>
+                            <TextBlock x:Name="HdrPreviewNote" Text="{Binding Path=[Settings_HdrPreviewNote], Mode=OneWay, Source={x:Static loc:Loc.Source}}"
+                                       Style="{StaticResource Secondary}" Margin="0,2,0,0" TextWrapping="Wrap"
+                                       AutomationProperties.Name="{Binding Path=[Settings_HdrPreviewNote], Mode=OneWay, Source={x:Static loc:Loc.Source}}"
+                                       Visibility="{Binding Selected.IsHdrSettingsVisible, Converter={StaticResource BoolToVisibility}, FallbackValue=Collapsed}"/>
+
+                            <!-- The four settings of the conversion: only while it is ticked. -->
+                            <StackPanel Visibility="{Binding Selected.IsHdrSettingsVisible, Converter={StaticResource BoolToVisibility}, FallbackValue=Collapsed}">
+                                <TextBlock Text="{Binding Path=[Settings_HdrContrast], Mode=OneWay, Source={x:Static loc:Loc.Source}}" Style="{StaticResource SectionTitle}"/>
+                                <Grid>
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="*"/>
+                                        <ColumnDefinition Width="48"/>
+                                    </Grid.ColumnDefinitions>
+                                    <Slider x:Name="HdrContrastSlider" Minimum="0" Maximum="200" TickFrequency="10" IsSnapToTickEnabled="True"
+                                            SmallChange="10" LargeChange="10" VerticalAlignment="Center"
+                                            Value="{Binding Selected.HdrContrast, Mode=TwoWay}"
+                                            AutomationProperties.Name="{Binding Path=[Settings_HdrContrast], Mode=OneWay, Source={x:Static loc:Loc.Source}}"/>
+                                    <TextBlock Grid.Column="1" Text="{Binding Selected.HdrContrast}" HorizontalAlignment="Right" VerticalAlignment="Center"/>
+                                </Grid>
+
+                                <TextBlock Text="{Binding Path=[Settings_HdrSaturation], Mode=OneWay, Source={x:Static loc:Loc.Source}}" Style="{StaticResource SectionTitle}"/>
+                                <Grid>
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="*"/>
+                                        <ColumnDefinition Width="48"/>
+                                    </Grid.ColumnDefinitions>
+                                    <Slider x:Name="HdrSaturationSlider" Minimum="0" Maximum="200" TickFrequency="10" IsSnapToTickEnabled="True"
+                                            SmallChange="10" LargeChange="10" VerticalAlignment="Center"
+                                            Value="{Binding Selected.HdrSaturation, Mode=TwoWay}"
+                                            AutomationProperties.Name="{Binding Path=[Settings_HdrSaturation], Mode=OneWay, Source={x:Static loc:Loc.Source}}"/>
+                                    <TextBlock Grid.Column="1" Text="{Binding Selected.HdrSaturation}" HorizontalAlignment="Right" VerticalAlignment="Center"/>
+                                </Grid>
+
+                                <TextBlock Text="{Binding Path=[Settings_HdrMiddleGray], Mode=OneWay, Source={x:Static loc:Loc.Source}}" Style="{StaticResource SectionTitle}"/>
+                                <Grid>
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="*"/>
+                                        <ColumnDefinition Width="48"/>
+                                    </Grid.ColumnDefinitions>
+                                    <Slider x:Name="HdrMiddleGraySlider" Minimum="10" Maximum="100" TickFrequency="10" IsSnapToTickEnabled="True"
+                                            SmallChange="10" LargeChange="10" VerticalAlignment="Center"
+                                            Value="{Binding Selected.HdrMiddleGray, Mode=TwoWay}"
+                                            AutomationProperties.Name="{Binding Path=[Settings_HdrMiddleGray], Mode=OneWay, Source={x:Static loc:Loc.Source}}"/>
+                                    <TextBlock Grid.Column="1" Text="{Binding Selected.HdrMiddleGray}" HorizontalAlignment="Right" VerticalAlignment="Center"/>
+                                </Grid>
+
+                                <TextBlock Text="{Binding Path=[Settings_HdrMaxNits], Mode=OneWay, Source={x:Static loc:Loc.Source}}" Style="{StaticResource SectionTitle}"/>
+                                <Grid>
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="*"/>
+                                        <ColumnDefinition Width="48"/>
+                                    </Grid.ColumnDefinitions>
+                                    <Slider x:Name="HdrMaxNitsSlider" Minimum="400" Maximum="2000" TickFrequency="100" IsSnapToTickEnabled="True"
+                                            SmallChange="100" LargeChange="100" VerticalAlignment="Center"
+                                            Value="{Binding Selected.HdrMaxNits, Mode=TwoWay}"
+                                            ToolTip="{Binding Path=[Settings_HdrMaxNitsTip], Mode=OneWay, Source={x:Static loc:Loc.Source}}"
+                                            AutomationProperties.Name="{Binding Path=[Settings_HdrMaxNits], Mode=OneWay, Source={x:Static loc:Loc.Source}}"/>
+                                    <TextBlock Grid.Column="1" Text="{Binding Selected.HdrMaxNits}" HorizontalAlignment="Right" VerticalAlignment="Center"/>
+                                </Grid>
+                            </StackPanel>
+                        </StackPanel>
+
+                        <StackPanel Visibility="{Binding Selected.IsImage, Converter={StaticResource BoolToVisibility}, FallbackValue=Collapsed}">
+                            <TextBlock Text="{Binding Path=[Settings_OutputFormat], Mode=OneWay, Source={x:Static loc:Loc.Source}}" Style="{StaticResource SectionTitle}"/>
+                            <ListBox ItemsSource="{Binding Selected.FormatOptions}" SelectedItem="{Binding Selected.SelectedFormat, Mode=TwoWay}"
+                                     ItemContainerStyle="{StaticResource ChoiceItem}"
+                                     Background="Transparent" BorderThickness="0" Padding="0"
+                                     ScrollViewer.VerticalScrollBarVisibility="Disabled" ScrollViewer.HorizontalScrollBarVisibility="Disabled">
+                                <ListBox.ItemsPanel>
+                                    <ItemsPanelTemplate>
+                                        <WrapPanel/>
+                                    </ItemsPanelTemplate>
+                                </ListBox.ItemsPanel>
+                            </ListBox>
+                        </StackPanel>
+
+                        <!-- Lossless has no quality to set: the slider is hidden while it is ticked. -->
+                        <CheckBox x:Name="LosslessCheck" Content="{Binding Path=[Settings_Lossless], Mode=OneWay, Source={x:Static loc:Loc.Source}}"
+                                  IsChecked="{Binding Selected.Lossless, Mode=TwoWay}" Margin="0,8,0,0"
+                                  AutomationProperties.Name="{Binding Path=[Settings_Lossless], Mode=OneWay, Source={x:Static loc:Loc.Source}}"
+                                  Visibility="{Binding Selected.IsLosslessVisible, Converter={StaticResource BoolToVisibility}, FallbackValue=Collapsed}"/>
+
+                        <StackPanel Visibility="{Binding Selected.IsImageQualityVisible, Converter={StaticResource BoolToVisibility}, FallbackValue=Collapsed}">
+                            <TextBlock Text="{Binding Path=[Settings_ExportQuality], Mode=OneWay, Source={x:Static loc:Loc.Source}}" Style="{StaticResource SectionTitle}"/>
+                            <Grid>
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*"/>
+                                    <ColumnDefinition Width="40"/>
+                                </Grid.ColumnDefinitions>
+                                <Slider x:Name="ImageQualitySlider" Minimum="10" Maximum="100" TickFrequency="10" IsSnapToTickEnabled="True"
+                                        SmallChange="10" LargeChange="10" VerticalAlignment="Center"
+                                        Value="{Binding Selected.ImageQuality, Mode=TwoWay}"
+                                        AutomationProperties.Name="{Binding Path=[Settings_ExportQuality], Mode=OneWay, Source={x:Static loc:Loc.Source}}"/>
+                                <TextBlock Grid.Column="1" Text="{Binding Selected.ImageQuality}" HorizontalAlignment="Right" VerticalAlignment="Center"/>
+                            </Grid>
+                        </StackPanel>
+                    </StackPanel>
+
+                    <!-- Output name, the adaptation of the row and its notices -->
+                    <StackPanel>
+                        <StackPanel.Style>
+                            <Style TargetType="StackPanel">
+                                <Setter Property="Grid.Row" Value="1"/>
+                                <Setter Property="Grid.Column" Value="0"/>
+                                <Setter Property="Grid.ColumnSpan" Value="2"/>
+                                <Style.Triggers>
+                                    <DataTrigger Binding="{Binding Mode, RelativeSource={RelativeSource AncestorType={x:Type controls:SettingsPanel}}}" Value="{x:Static logic:LayoutMode.Landscape}">
+                                        <Setter Property="Grid.Row" Value="2"/>
+                                        <Setter Property="Grid.Column" Value="0"/>
+                                        <Setter Property="Grid.ColumnSpan" Value="2"/>
+                                    </DataTrigger>
+                                </Style.Triggers>
+                            </Style>
+                        </StackPanel.Style>
+                        <TextBlock Text="{Binding Path=[Settings_OutputName], Mode=OneWay, Source={x:Static loc:Loc.Source}}" Style="{StaticResource SectionTitle}"/>
+                        <Grid>
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*"/>
+                                <ColumnDefinition Width="Auto"/>
+                            </Grid.ColumnDefinitions>
+                            <TextBox Grid.Column="0" Text="{Binding Selected.OutputName, Mode=TwoWay}" VerticalContentAlignment="Center"
+                                     ToolTip="{Binding Path=[Settings_OutputNameTip], Mode=OneWay, Source={x:Static loc:Loc.Source}}"/>
+                            <Button Grid.Column="1" Content="{Binding Path=[Settings_ResetNameIcon], Mode=OneWay, Source={x:Static loc:Loc.Source}}" Width="32" Margin="6,0,0,0" ToolTip="{Binding Path=[Settings_ResetNameTip], Mode=OneWay, Source={x:Static loc:Loc.Source}}"
+                                    AutomationProperties.Name="{Binding Path=[Settings_ResetNameTip], Mode=OneWay, Source={x:Static loc:Loc.Source}}"
+                                    Command="{Binding Selected.ResetOutputNameCommand}"
+                                    Visibility="{Binding Selected.OutputNameEdited, Converter={StaticResource BoolToVisibility}, FallbackValue=Collapsed}"/>
+                        </Grid>
+                        <TextBlock Text="{Binding Selected.InvalidReason}" TextWrapping="Wrap" Margin="0,4,0,0"
+                                   Foreground="{DynamicResource SystemFillColorCriticalBrush}"
+                                   Visibility="{Binding Selected.InvalidReason, Converter={StaticResource TextToVisibility}, FallbackValue=Collapsed}"/>
+                        <TextBlock Text="{Binding Path=[Queue_AdjustedNotice], Mode=OneWay, Source={x:Static loc:Loc.Source}}" Style="{StaticResource Secondary}" Margin="0,4,0,0"
+                                   Visibility="{Binding Selected.AdjustedNotice, Converter={StaticResource BoolToVisibility}, FallbackValue=Collapsed}"/>
+                        <ItemsControl ItemsSource="{Binding Selected.Notices}">
+                            <ItemsControl.ItemTemplate>
+                                <DataTemplate>
+                                    <TextBlock Text="{Binding}" Style="{StaticResource Secondary}" Margin="0,2,0,0"/>
+                                </DataTemplate>
+                            </ItemsControl.ItemTemplate>
+                        </ItemsControl>
+                    </StackPanel>
+                </Grid>
+
+                <!-- A finished row can go back to the queue; its settings unlock then. -->
+                <Button Content="{Binding Path=[Settings_Requeue], Mode=OneWay, Source={x:Static loc:Loc.Source}}" Command="{Binding Selected.RequeueCommand}"
+                        Margin="0,10,0,0" Padding="12,4" HorizontalAlignment="Left"
+                        Visibility="{Binding Selected.State, Converter={StaticResource EnumListToVisibility}, FallbackValue=Collapsed, ConverterParameter='Done,Failed,Cancelled'}"/>
+            </StackPanel>
+        </ScrollViewer>
+    </Grid>
+</UserControl>

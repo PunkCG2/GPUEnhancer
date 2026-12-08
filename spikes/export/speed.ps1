@@ -1,5 +1,5 @@
 # Speed and file size of the export choices, through the console.
-# Usage: pwsh -File speed.ps1 <rtxenh.exe> <video> <work folder> [seconds]
+# Usage: pwsh -File speed.ps1 <gpuenh.exe> <video> <work folder> [seconds]
 param([string]$Exe, [string]$Video, [string]$Work, [int]$Seconds = 20)
 New-Item -ItemType Directory -Force -Path $Work | Out-Null
 $out = Join-Path $Work 'speed_out.mp4'

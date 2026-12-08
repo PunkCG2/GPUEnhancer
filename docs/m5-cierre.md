@@ -12,7 +12,7 @@ Diseño: `docs/superpowers/specs/2026-11-20-cola-y-disposicion-design.md`.
 - **Carpeta de lote única** con subcarpetas `Video` e `Img` (nombres fijos en el código, independientes del idioma). Nombres repetidos resueltos con `(2)`, `(3)`…, sin preguntar.
 - **Abrir la carpeta al terminar**, con casilla recordada, y botón "Abrir carpeta".
 - **Tres disposiciones** elegidas por la relación de aspecto de la ventana, con histéresis del 5 %. Solo la vista previa crece.
-- Carpeta y casilla recordadas en `%APPDATA%\RtxEnhancer\settings.json`.
+- Carpeta y casilla recordadas en `%APPDATA%\GpuEnhancer\settings.json`.
 
 Núcleo C++, motor y consola: sin cambios.
 
@@ -46,9 +46,9 @@ Seis archivos añadidos como argumentos: `asco.mp4`, `Ceiba.png`, `Fortnite.mp4`
 | Estructura | `Img\` con tres imágenes, `Video\` con dos videos |
 | Nombre con la tasa real | `asco_2x_59.94fps.mp4`, `Fortnite_2x_60fps.mp4` |
 | Abrir carpeta al terminar | El Explorador se abrió en la carpeta del lote |
-| Cierre de la ventana | Código de salida 0, cero procesos `ffmpeg` o `rtxenh` |
+| Cierre de la ventana | Código de salida 0, cero procesos `ffmpeg` o `gpuenh` |
 
-**Incidencia de esta verificación.** El modelo principal quiso dirigir el lote a una carpeta del proyecto escribiendo a mano `settings.json`, y lo escribió con JSON inválido. La app lo trató como dañado (comportamiento correcto), usó la carpeta por defecto y procesó en `D:\My Videos\RTX Enhancer` del usuario: 5 archivos, unos 241 MB, y una ventana del Explorador abierta. No se borró nada ni se tocó ningún archivo existente; se comunicó al usuario.
+**Incidencia de esta verificación.** El modelo principal quiso dirigir el lote a una carpeta del proyecto escribiendo a mano `settings.json`, y lo escribió con JSON inválido. La app lo trató como dañado (comportamiento correcto), usó la carpeta por defecto y procesó en `D:\My Videos\GPU Enhancer` del usuario: 5 archivos, unos 241 MB, y una ventana del Explorador abierta. No se borró nada ni se tocó ningún archivo existente; se comunicó al usuario.
 
 ## Disposiciones
 
@@ -86,7 +86,7 @@ La prueba de disposición vertical se actualizó a estas medidas (124 y 344), co
 ## Resuelto tras el cierre
 
 - **Cuatro archivos obsoletos** (`MainViewModel.cs`, `UiCommands.cs`, `MainViewModelTests.cs`, `CommandThreadTests.cs`): borrados por el usuario con `git rm`. Las exclusiones de compilación que los ocultaban se retiraron de los dos `.csproj`. App: 127 de 127 tras el cambio.
-- **Resultados de la verificación** en `D:\My Videos\RTX Enhancer` (5 archivos, 241 MB): borrados por el modelo principal con autorización del usuario, tras comprobar que la carpeta solo contenía esos cinco archivos.
+- **Resultados de la verificación** en `D:\My Videos\GPU Enhancer` (5 archivos, 241 MB): borrados por el modelo principal con autorización del usuario, tras comprobar que la carpeta solo contenía esos cinco archivos.
 
 ## No comprobado
 

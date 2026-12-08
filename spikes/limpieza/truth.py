@@ -1,6 +1,6 @@
 """How much of a known original does each upscaling variant bring back?
 
-Usage: python -I truth.py <rtxenh.exe> <models folder of that exe> <variants folder> <prepared folder> <work> <clip>...
+Usage: python -I truth.py <gpuenh.exe> <models folder of that exe> <variants folder> <prepared folder> <work> <clip>...
 For each clip: 5 s of it at 30 fps is the original. It is reduced 4x twice: "clean" (area average, stored without
 loss) and "old" (the same plus noise and a heavy H.264 compression, to stand for an old low-quality file). Each
 reduced clip is enlarged 4x with every variant and scored against the original (VMAF, SSIM, PSNR).

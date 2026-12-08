@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Final measurement run for the NVDEC toolkit-free spike. Output: spikes/out/c_decode/final_run.log
-E=/e/IA/RTX_Enhancer/spikes/c_decode/bin/decode_spike.exe
-O=/e/IA/RTX_Enhancer/spikes/out/c_decode
+E=/e/IA/GPU_Enhancer/spikes/c_decode/bin/decode_spike.exe
+O=/e/IA/GPU_Enhancer/spikes/out/c_decode
 cd "$O" || exit 1
 
 FILES="h264_1080.h264:h264:1920:1080 h264_2160.h264:h264:3840:2160 h264_1080_b.h264:h264:1920:1080 hevc_1080.h265:hevc:1920:1080 hevc_2160.h265:hevc:3840:2160"

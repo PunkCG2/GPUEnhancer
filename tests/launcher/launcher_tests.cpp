@@ -1,9 +1,9 @@
 // launcher_tests.cpp - native tests for the launcher library (no UI, no internet).
 // run_tests.ps1 starts a local HTTP server on 127.0.0.1 and builds the fixtures (ZIPs) in --work.
 //
-// The same executable doubles as the fake app: the launcher starts app\RtxEnhancer.exe, which here is a copy of
+// The same executable doubles as the fake app: the launcher starts app\GpuEnhancer.exe, which here is a copy of
 // this file with another name. Any executable name other than launcher_tests.exe runs FakeAppMain(), which
-// writes what it received (module, DOTNET_ROOT, arguments) to the file named by RTXENH_TEST_RECORD.
+// writes what it received (module, DOTNET_ROOT, arguments) to the file named by GPUENH_TEST_RECORD.
 //
 // No framework: CHECK counts failures and prints file, line and expression. main prints PASS or FAIL per test
 // and returns the number of failed tests.
@@ -90,7 +90,7 @@ std::wstring Url(const std::wstring& path)
 
 std::wstring MutexName(const std::wstring& tag)
 {
-    return L"Local\\RtxEnhancerTest-" + g.id + L"-" + tag;
+    return L"Local\\GpuEnhancerTest-" + g.id + L"-" + tag;
 }
 
 uint64_t FileSize(const std::wstring& full)
@@ -151,13 +151,13 @@ void MakeFakeLayout(const std::wstring& root, bool withHostfxr, bool withDesktop
     if (withDesktop) TouchFile(rl::JoinPath(root, L"shared\\Microsoft.WindowsDesktop.App\\10.0.15\\y.dll"));
 }
 
-// EnsureDotnet request whose roots live under `dir`: <dir>\launcher\dotnet and <dir>\la\RtxEnhancer\dotnet.
+// EnsureDotnet request whose roots live under `dir`: <dir>\launcher\dotnet and <dir>\la\GpuEnhancer\dotnet.
 rl::EnsureRequest Request(const std::wstring& dir, const std::wstring& tag, const std::wstring& runtimeUrl,
                           const std::wstring& desktopUrl)
 {
     rl::EnsureRequest r;
     r.roots.beside = rl::JoinPath(rl::JoinPath(dir, L"launcher"), L"dotnet");
-    r.roots.privateRoot = rl::JoinPath(dir, L"la\\RtxEnhancer\\dotnet");
+    r.roots.privateRoot = rl::JoinPath(dir, L"la\\GpuEnhancer\\dotnet");
     r.runtime = rl::Package{runtimeUrl, Fx().runtimeSize, Fx().runtimeHash};
     r.desktop = rl::Package{desktopUrl, Fx().desktopSize, Fx().desktopHash};
     r.mutexName = MutexName(tag);
@@ -232,7 +232,7 @@ std::wstring BaseNameLower(const std::wstring& full)
 
 int FakeAppMain()
 {
-    const auto record = rl::EnvVar(L"RTXENH_TEST_RECORD");
+    const auto record = rl::EnvVar(L"GPUENH_TEST_RECORD");
     if (!record) return 0;
 
     std::vector<wchar_t> module(32768);
@@ -349,10 +349,10 @@ void test_sec_hostile_archive_writes_nothing_outside()
     Note("hostile archive result", r.detail);
 
     // Where the entries would land if they were honoured.
-    CHECK(!rl::FileExists(rl::JoinPath(dir, L"rtxenh_escape_" + g.id + L".txt")));   // "..\x"
-    CHECK(!rl::FileExists(rl::JoinPath(drive, L"rtxenh_drive_" + g.id + L".txt")));   // "E:\x"
-    CHECK(!rl::FileExists(rl::JoinPath(drive, L"rtxenh_abs_" + g.id + L".txt")));     // "\x"
-    CHECK(!rl::FileExists(rl::JoinPath(dir, L"rtxenh_link_" + g.id + L".txt")));      // "lnk\x" through a link to ".."
+    CHECK(!rl::FileExists(rl::JoinPath(dir, L"gpuenh_escape_" + g.id + L".txt")));   // "..\x"
+    CHECK(!rl::FileExists(rl::JoinPath(drive, L"gpuenh_drive_" + g.id + L".txt")));   // "E:\x"
+    CHECK(!rl::FileExists(rl::JoinPath(drive, L"gpuenh_abs_" + g.id + L".txt")));     // "\x"
+    CHECK(!rl::FileExists(rl::JoinPath(dir, L"gpuenh_link_" + g.id + L".txt")));      // "lnk\x" through a link to ".."
 }
 
 void test_sec_symlink_entry_writes_nothing_outside()
@@ -368,7 +368,7 @@ void test_sec_symlink_entry_writes_nothing_outside()
     Note("link created in destination", rl::ContainsReparsePoint(dest) ? L"yes" : L"no");
     CHECK(!r.ok());
     // Through the link the file would land beside the destination.
-    CHECK(!rl::FileExists(rl::JoinPath(dir, L"rtxenh_link_" + g.id + L".txt")));
+    CHECK(!rl::FileExists(rl::JoinPath(dir, L"gpuenh_link_" + g.id + L".txt")));
 }
 
 void test_sec_planted_tar_not_run()
@@ -427,7 +427,7 @@ void test_sec_downloaded_file_locked_against_writers()
 
 void test_sec_command_line_round_trip()
 {
-    const std::wstring appPath = L"C:\\Program Files\\Rtx App\\app\\RtxEnhancer.exe";
+    const std::wstring appPath = L"C:\\Program Files\\Rtx App\\app\\GpuEnhancer.exe";
     // Quotes, a trailing backslash, a blank-containing argument, non-ASCII text and a surrogate pair.
     const std::wstring tail = L"--one \"two words\" \"say \\\"hi\\\"\" \"C:\\dir\\\\\" C:\\dir\\ \"ñ 😀\" x";
 
@@ -451,9 +451,9 @@ void test_sec_command_line_round_trip()
     // A quote in the application path cannot be quoted safely: refused.
     CHECK(!rl::BuildChildCommandLine(L"C:\\a\"b\\x.exe", L"").has_value());
     // Tail extraction from the launcher's own command line.
-    CHECK(rl::RawArgumentTail(L"\"C:\\a b\\RtxEnhancer.exe\"   --x \"y z\"") == L"--x \"y z\"");
-    CHECK(rl::RawArgumentTail(L"RtxEnhancer.exe a  b") == L"a  b");
-    CHECK(rl::RawArgumentTail(L"RtxEnhancer.exe") == L"");
+    CHECK(rl::RawArgumentTail(L"\"C:\\a b\\GpuEnhancer.exe\"   --x \"y z\"") == L"--x \"y z\"");
+    CHECK(rl::RawArgumentTail(L"GpuEnhancer.exe a  b") == L"a  b");
+    CHECK(rl::RawArgumentTail(L"GpuEnhancer.exe") == L"");
 }
 
 void test_sec_unquoted_prefix_not_started()
@@ -461,7 +461,7 @@ void test_sec_unquoted_prefix_not_started()
     const std::wstring dir = Scratch(L"sec_prefix");
     const std::wstring appDir = rl::JoinPath(dir, L"my app");
     rl::CreateDirectories(appDir);
-    const std::wstring app = rl::JoinPath(appDir, L"RtxEnhancer.exe");
+    const std::wstring app = rl::JoinPath(appDir, L"GpuEnhancer.exe");
     CHECK(CopyFileW(rl::LongPath(g.self).c_str(), rl::LongPath(app).c_str(), FALSE) != 0);
     // With an unquoted command line the system would try "<dir>\my.exe" first. The planted copy writes a
     // record with its own module path, so a wrong launch shows up in the record.
@@ -469,17 +469,17 @@ void test_sec_unquoted_prefix_not_started()
     CHECK(CopyFileW(rl::LongPath(g.self).c_str(), rl::LongPath(planted).c_str(), FALSE) != 0);
 
     const std::wstring record = rl::JoinPath(dir, L"record.txt");
-    SetEnvironmentVariableW(L"RTXENH_TEST_RECORD", record.c_str());
+    SetEnvironmentVariableW(L"GPUENH_TEST_RECORD", record.c_str());
     CHECK(rl::StartApp(app, L"--marker", dir).ok());
 
     std::wstring text;
     const bool got = WaitForRecord(record, text, 15000);
-    SetEnvironmentVariableW(L"RTXENH_TEST_RECORD", nullptr);
+    SetEnvironmentVariableW(L"GPUENH_TEST_RECORD", nullptr);
     CHECK(got);
     if (!got) return;
     const std::wstring module = RecordValue(text, L"module");
     Note("started module", module);
-    CHECK(BaseNameLower(module) == L"rtxenhancer.exe");
+    CHECK(BaseNameLower(module) == L"gpuenhancer.exe");
     CHECK(module.find(L"my app") != std::wstring::npos);
     CHECK(RecordValue(text, L"arg") == L"--marker");
 }
@@ -489,7 +489,7 @@ void test_sec_unquoted_prefix_not_started()
 void test_child_env_root_vars_replaced()
 {
     const std::wstring dir = Scratch(L"env_root");
-    const std::wstring app = rl::JoinPath(dir, L"RtxEnhancer.exe");
+    const std::wstring app = rl::JoinPath(dir, L"GpuEnhancer.exe");
     CHECK(CopyFileW(rl::LongPath(g.self).c_str(), rl::LongPath(app).c_str(), FALSE) != 0);
     const std::wstring record = rl::JoinPath(dir, L"record.txt");
     const std::wstring root = rl::JoinPath(dir, L"found");
@@ -501,13 +501,13 @@ void test_child_env_root_vars_replaced()
     SetEnvironmentVariableW(L"DOTNET_ROOT", rl::JoinPath(dir, L"other").c_str());
     SetEnvironmentVariableW(L"DOTNET_ROOT_X64", rl::JoinPath(dir, L"x64").c_str());
     SetEnvironmentVariableW(L"DOTNET_ROOT(x86)", rl::JoinPath(dir, L"x86").c_str());
-    SetEnvironmentVariableW(L"RTXENH_TEST_RECORD", record.c_str());
+    SetEnvironmentVariableW(L"GPUENH_TEST_RECORD", record.c_str());
 
     const rl::Result started = rl::StartApp(app, L"--env", root);
     std::wstring text;
     const bool got = started.ok() && WaitForRecord(record, text, 15000);
 
-    SetEnvironmentVariableW(L"RTXENH_TEST_RECORD", nullptr);
+    SetEnvironmentVariableW(L"GPUENH_TEST_RECORD", nullptr);
     SetEnvironmentVariableW(L"DOTNET_ROOT", oldRoot ? oldRoot->c_str() : nullptr);
     SetEnvironmentVariableW(L"DOTNET_ROOT_X64", oldX64 ? oldX64->c_str() : nullptr);
     SetEnvironmentVariableW(L"DOTNET_ROOT(x86)", oldX86 ? oldX86->c_str() : nullptr);
@@ -782,22 +782,22 @@ void test_stab_start_app_from_long_path()
     const std::wstring dir = Scratch(L"long_start");
     const std::wstring folder = LongFolder(dir, L"app ñ 😀");
     rl::CreateDirectories(folder);
-    const std::wstring app = rl::JoinPath(folder, L"RtxEnhancer.exe");
+    const std::wstring app = rl::JoinPath(folder, L"GpuEnhancer.exe");
     CHECK(app.size() > 260);
     CHECK(CopyFileW(rl::LongPath(g.self).c_str(), rl::LongPath(app).c_str(), FALSE) != 0);
 
     const std::wstring record = rl::JoinPath(dir, L"record.txt");
-    SetEnvironmentVariableW(L"RTXENH_TEST_RECORD", record.c_str());
+    SetEnvironmentVariableW(L"GPUENH_TEST_RECORD", record.c_str());
     const rl::Result started = rl::StartApp(app, L"--long", dir);
     if (!started.ok()) Note("start from long path", started.detail);
     CHECK(started.ok());
 
     std::wstring text;
     const bool got = started.ok() && WaitForRecord(record, text, 15000);
-    SetEnvironmentVariableW(L"RTXENH_TEST_RECORD", nullptr);
+    SetEnvironmentVariableW(L"GPUENH_TEST_RECORD", nullptr);
     CHECK(got);
     if (got) {
-        CHECK(BaseNameLower(RecordValue(text, L"module")) == L"rtxenhancer.exe");
+        CHECK(BaseNameLower(RecordValue(text, L"module")) == L"gpuenhancer.exe");
         CHECK(RecordValue(text, L"arg") == L"--long");
     }
 }
@@ -874,6 +874,48 @@ void test_dotnet_present_rejects_preview()
     CHECK(rl::DotnetPresent(rc));
 }
 
+// The folder RTX Enhancer 1.0.x used: a usable copy there is found when no other root has one.
+void test_locate_legacy_root_only()
+{
+    const std::wstring dir = Scratch(L"legacy_only");
+    rl::DotnetRoots roots;
+    roots.beside = rl::JoinPath(rl::JoinPath(dir, L"launcher"), L"dotnet");
+    roots.privateRoot = rl::JoinPath(dir, L"la\\GpuEnhancer\\dotnet");
+    roots.legacyRoot = rl::JoinPath(dir, L"la\\RtxEnhancer\\dotnet");
+    MakeFakeLayout(roots.legacyRoot, true, true);
+
+    const auto found = rl::LocateDotnet(roots, false);
+    CHECK(found.has_value());
+    if (!found) return;
+    CHECK(found->root == roots.legacyRoot);
+    CHECK(found->isPrivate);
+
+    // The same folder without hostfxr.dll is not .NET 10 for the app: nothing is found.
+    rl::DotnetRoots broken = roots;
+    broken.legacyRoot = rl::JoinPath(dir, L"la\\RtxEnhancer\\broken");
+    MakeFakeLayout(broken.legacyRoot, false, true);
+    CHECK(!rl::LocateDotnet(broken, false).has_value());
+}
+
+// The legacy folder is only searched: a download with it present but unusable lands in the private root.
+void test_legacy_root_not_download_target()
+{
+    const std::wstring dir = Scratch(L"legacy_target");
+    rl::EnsureRequest r = Request(dir, L"legacytarget", Url(L"/ok/runtime.zip"), Url(L"/ok/desktop.zip"));
+    r.roots.legacyRoot = rl::JoinPath(dir, L"la\\RtxEnhancer\\dotnet");
+    TouchFile(rl::JoinPath(r.roots.legacyRoot, L"dotnet.exe"));
+    // The launcher folder is a file here, so the download cannot use it.
+    const std::wstring blocker = rl::JoinPath(dir, L"blocker.txt");
+    TouchFile(blocker);
+    r.roots.beside = rl::JoinPath(blocker, L"dotnet");
+
+    const rl::EnsureOutcome o = rl::EnsureDotnet(r, nullptr, nullptr);
+    CHECK(o.result.ok());
+    CHECK(o.root == r.roots.privateRoot);
+    CHECK(rl::DotnetPresent(r.roots.privateRoot));
+    CHECK(!rl::DotnetPresent(r.roots.legacyRoot));
+}
+
 // ---------------------------------------------------------------------------
 
 struct TestCase {
@@ -910,6 +952,8 @@ const TestCase kTests[] = {
     {"stab_redirect_followed_on_local_server", test_stab_redirect_followed_on_local_server},
     {"dotnet_present_rule", test_dotnet_present_rule},
     {"dotnet_present_rejects_preview", test_dotnet_present_rejects_preview},
+    {"locate_legacy_root_only", test_locate_legacy_root_only},
+    {"legacy_root_not_download_target", test_legacy_root_not_download_target},
     {"child_env_root_vars_replaced", test_child_env_root_vars_replaced},
     {"default_roots_dotnet_root_x64_first", test_default_roots_dotnet_root_x64_first},
 };

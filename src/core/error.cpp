@@ -9,7 +9,7 @@
 #include <cstdarg>
 #include <cstdio>
 
-namespace rtxenh_core {
+namespace gpuenh_core {
 
 namespace {
 
@@ -26,7 +26,7 @@ void clear_error() noexcept
     }
 }
 
-void set_error(rtxenh_status status, const char* fmt, ...) noexcept
+void set_error(gpuenh_status status, const char* fmt, ...) noexcept
 {
     (void)status;  // the status is returned by the caller; only the text is kept here
     try {
@@ -72,4 +72,4 @@ std::string to_utf8(const wchar_t* text)
     return out;
 }
 
-}  // namespace rtxenh_core
+}  // namespace gpuenh_core

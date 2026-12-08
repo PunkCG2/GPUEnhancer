@@ -1,8 +1,8 @@
 # M6: GPU and process load during a long 1080p -> 4K quality 4 run (1500 frames, input looped 5x).
 # Samples nvidia-smi every 500 ms until the process exits (hard timeout 300 s, then kill the process we started).
 $ErrorActionPreference = 'Stop'
-$exe = 'E:\IA\RTX_Enhancer\spikes\c_e2e\bin\c_e2e.exe'
-$out = 'E:\IA\RTX_Enhancer\spikes\out\c_e2e'
+$exe = 'E:\IA\GPU_Enhancer\spikes\c_e2e\bin\c_e2e.exe'
+$out = 'E:\IA\GPU_Enhancer\spikes\out\c_e2e'
 $log = Join-Path $out 'm6_load.log'
 $errLog = Join-Path $out 'm6_load.err.log'
 $p = Start-Process -FilePath $exe -ArgumentList @('run', 'in_1920x1080.h264', 'h264', '1920', '1080', '3840', '2160', '4', '-', '5', '10') `

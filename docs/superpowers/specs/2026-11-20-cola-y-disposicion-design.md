@@ -1,8 +1,8 @@
-# RTX Enhancer — Cola de archivos y disposición adaptable: diseño
+# GPU Enhancer — Cola de archivos y disposición adaptable: diseño
 
 Fecha: 2026-11-20. Estado: aprobado por el usuario el 2026-11-20.
 
-Amplía `2026-11-20-rtx-enhancer-design.md`. Donde lo contradiga, manda este documento.
+Amplía `2026-11-20-gpu-enhancer-design.md`. Donde lo contradiga, manda este documento.
 Las decisiones marcadas **[usuario]** las tomó el usuario. Las marcadas **[propuesta]** son de Claude y se pueden corregir.
 
 ## 1. Intención
@@ -104,7 +104,7 @@ Además, la ventana debe reorganizarse según su forma, porque se usará maximiz
 - Nombre sugerido: el de hoy (`<nombre>_<etiqueta>.<ext>`).
 - Nunca se pregunta por archivo. Si el nombre ya existe en disco, o coincide con el de otra fila del lote, se usa `nombre (2)`, `nombre (3)`… El nombre definitivo se fija al empezar a procesar la fila. **[propuesta]**
 - Nunca se escribe sobre un archivo de entrada.
-- Carpeta por defecto: la última usada; la primera vez, `Videos\RTX Enhancer` del usuario. La elección se recuerda entre sesiones. **[propuesta]**
+- Carpeta por defecto: la última usada; la primera vez, `Videos\GPU Enhancer` del usuario. La elección se recuerda entre sesiones. **[propuesta]**
 - Sin carpeta válida o sin permiso de escritura: "Procesar cola" desactivado con su motivo.
 
 **Abrir la carpeta al terminar [usuario]**
@@ -179,11 +179,11 @@ Umbrales 1,25 y 2,1 **[propuesta]**. Para evitar parpadeo al arrastrar el borde,
 
 ## 7. Cómo encaja en lo construido
 
-- **Sin cambios:** `rtxenh.dll`, `RtxEnhancer.Engine`, consola, `IEnhancerService` salvo lo indicado.
+- **Sin cambios:** `gpuenh.dll`, `GpuEnhancer.Engine`, consola, `IEnhancerService` salvo lo indicado.
 - **`MainViewModel` actual** contiene la lógica de un archivo: opciones, tamaño, vista previa, validación. Esa lógica pasa a ser la de cada fila (`QueueItemViewModel`). Encima va un modelo de vista de cola (`QueueViewModel`) con la lista, la selección, la carpeta del lote, "Aplicar a todos", el recorrido lineal y el progreso del lote.
 - **Servicio:** hace falta sugerir nombre dentro de una carpeta dada y resolver nombres únicos dentro del lote. La confirmación de reemplazo por archivo desaparece de la interfaz.
 - **Ventana:** tres plantillas de disposición sobre los mismos controles; un selector de modo por relación de aspecto con histéresis, probado como lógica pura.
-- **Ajuste recordado** (carpeta del lote): archivo de configuración del usuario en `%APPDATA%\RtxEnhancer\`. **[propuesta]**
+- **Ajuste recordado** (carpeta del lote): archivo de configuración del usuario en `%APPDATA%\GpuEnhancer\`. **[propuesta]**
 - **Pruebas existentes:** las 51 del modelo de vista de un archivo se adaptan al de fila; el comportamiento que cubren no cambia, salvo la confirmación de reemplazo, que se elimina.
 - **Autoprueba** (`--selftest`): se amplía para aceptar varios archivos y comprobar la estructura `Video` / `Img`.
 

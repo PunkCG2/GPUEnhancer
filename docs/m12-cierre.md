@@ -5,10 +5,10 @@ Diseño: `docs/superpowers/specs/2026-11-20-distribucion-portable-design.md`. Pl
 
 ## Qué se hizo
 
-`tools\publicar.ps1` genera `dist\RtxEnhancer-1.0.0-win-x64.zip`: una carpeta `RtxEnhancer\` con .NET incluido, que se descomprime y se ejecuta.
+`tools\publicar.ps1` genera `dist\GpuEnhancer-1.0.0-win-x64.zip`: una carpeta `GpuEnhancer\` con .NET incluido, que se descomprime y se ejecuta.
 
 - **Detección de componentes del método generativo.** Se comprueban seis archivos (los dos del modelo y cuatro bibliotecas). Si falta uno, "Generativo" aparece deshabilitado y el motivo dice la ruta del archivo. Si el modelo no se puede abrir, el trabajo o la vista previa falla, la opción queda deshabilitada hasta cerrar la app y las filas que la tenían vuelven a VSR con el aviso de ajustes adaptados. Las filas ya terminadas no se tocan.
-- **El auxiliar de FRUC es `RtxEnhancer.exe fruc-worker`.** Desaparecen la carpeta `worker\` y la dependencia de la app sobre la consola. El modo auxiliar sale antes de usar la interfaz: sin ventana y sin participar en la instancia única. La consola conserva `rtxenh.exe fruc-worker` con el mismo código.
+- **El auxiliar de FRUC es `GpuEnhancer.exe fruc-worker`.** Desaparecen la carpeta `worker\` y la dependencia de la app sobre la consola. El modo auxiliar sale antes de usar la interfaz: sin ventana y sin participar en la instancia única. La consola conserva `gpuenh.exe fruc-worker` con el mismo código.
 - **Versión 1.0.0** en la app.
 - **Script de publicación**, un solo comando: compila el núcleo nativo, publica con .NET incluido en carpetas propias bajo `dist\`, copia ffmpeg y lo comprueba, comprueba el modelo, escribe `LICENCIAS.txt`, copia los archivos de licencia de los paquetes NuGet, limpia archivos de depuración, comprueba el contenido y el auxiliar, y comprime. `-SinFfmpeg` empaqueta sin ffmpeg y lo dice en el resumen.
 

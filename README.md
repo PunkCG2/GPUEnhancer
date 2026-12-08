@@ -1,10 +1,12 @@
-# RTXEnhancer
+# GPUEnhancer
 
 [Español](README.es.md) · [Full project document](docs/PROJECT.md)
 
-RTX Enhancer is a Windows desktop app that uses an NVIDIA RTX graphics card to upscale and improve images and videos, add frames to videos (60 and 120 fps), and convert SDR video to HDR10. It also ships a command-line tool, `rtxenh.exe`, with the same features.
+GPU Enhancer is a Windows desktop app that uses an NVIDIA RTX graphics card to upscale and improve images and videos, add frames to videos (60 and 120 fps), and convert SDR video to HDR10. It also ships a command-line tool, `gpuenh.exe`, with the same features.
 
-![icon](assets/RtxEnhancer.png)
+Until version 1.0.1 the project was called RTX Enhancer. It was renamed so that its name does not use NVIDIA's RTX trademark. Settings, FFmpeg and .NET downloaded by 1.0.x are reused after updating.
+
+![icon](assets/GpuEnhancer.png)
 
 ## Features
 
@@ -33,28 +35,28 @@ RTX Enhancer is a Windows desktop app that uses an NVIDIA RTX graphics card to u
 
 ## Enabling 60 and 120 fps
 
-Adding frames uses NVIDIA's Optical Flow FRUC library. Its licence does not allow RTX Enhancer to ship it, so the package leaves out `NvOFFRUC.dll` and `cudart64_110.dll`. Without them, everything else works (upscaling, HDR, editing, slow motion with CPU frames), and the 60/120 fps options are disabled with a message that says what is missing.
+Adding frames uses NVIDIA's Optical Flow FRUC library. Its licence does not allow GPU Enhancer to ship it, so the package leaves out `NvOFFRUC.dll` and `cudart64_110.dll`. Without them, everything else works (upscaling, HDR, editing, slow motion with CPU frames), and the 60/120 fps options are disabled with a message that says what is missing.
 
 To add them:
 
 1. Join the [NVIDIA Developer Program](https://developer.nvidia.com/developer-program) (free).
 2. Download **Optical Flow 5.0** (`optical_flow_sdk_5.0.7.zip`) from the [Optical Flow SDK download page](https://developer.nvidia.com/opticalflow/download) with *Accept & Download*. Doing so accepts NVIDIA's SDK licence.
 3. From `Optical_Flow_SDK_5.0.7\NvOFFRUC\NvOFFRUCSample\bin\win64\` in the zip, copy `NvOFFRUC.dll` and `cudart64_110.dll`.
-4. Paste both into the `app` folder of RTX Enhancer, next to `app\RtxEnhancer.exe`.
-5. Restart RTX Enhancer. The header shows *FRUC* and the 60/120 fps options are enabled.
+4. Paste both into the `app` folder of GPU Enhancer, next to `app\GpuEnhancer.exe`.
+5. Restart GPU Enhancer. The header shows *FRUC* and the 60/120 fps options are enabled.
 
-This needs an RTX 20 series card or newer, up to the RTX 50 series, and driver 522.25 or later. Copy the files only from NVIDIA's own download. After updating RTX Enhancer, copy them into the new `app` folder again. The same steps ship in the package as `FRUC-SETUP.txt` (English, Spanish and Portuguese).
+This needs an RTX 20 series card or newer, up to the RTX 50 series, and driver 522.25 or later. Copy the files only from NVIDIA's own download. After updating GPU Enhancer, copy them into the new `app` folder again. The same steps ship in the package as `FRUC-SETUP.txt` (English, Spanish and Portuguese).
 
 ## Using the console
 
 ```powershell
-rtxenh info
-rtxenh image photo.jpg --scale 4 --format png --preset quality
-rtxenh video clip.mp4 --scale 2 --fps 60 --codec av1 --encode-quality 90
-rtxenh video clip.mp4 --no-upscale --hdr --start 10 --duration 20 -o clip_hdr.mp4
+gpuenh info
+gpuenh image photo.jpg --scale 4 --format png --preset quality
+gpuenh video clip.mp4 --scale 2 --fps 60 --codec av1 --encode-quality 90
+gpuenh video clip.mp4 --no-upscale --hdr --start 10 --duration 20 -o clip_hdr.mp4
 ```
 
-Run `rtxenh --help` for every option. The console messages are in Spanish. See [docs/PROJECT.md](docs/PROJECT.md#7-command-line-tool) for the full option list.
+Run `gpuenh --help` for every option. The console messages are in Spanish. See [docs/PROJECT.md](docs/PROJECT.md#7-command-line-tool) for the full option list.
 
 ## Building from source
 
@@ -67,23 +69,23 @@ The NVIDIA SDKs are not in this repository and must never be committed. Get them
 Tools: Visual Studio 2026 with the C++ workload (toolset v145), Windows SDK 10.0.26100, .NET SDK 10, and FFmpeg with NVENC on `PATH` for the tests.
 
 ```powershell
-msbuild src\core\rtxenh.vcxproj -p:Configuration=Release -p:Platform=x64
-dotnet build RtxEnhancer.sln -c Release
+msbuild src\core\gpuenh.vcxproj -p:Configuration=Release -p:Platform=x64
+dotnet build GpuEnhancer.sln -c Release
 pwsh -File tools\publicar.ps1
 ```
 
-The last command builds everything and writes a portable package to `dist\RtxEnhancer-<version>-win-x64.zip`. Details on the folder layout, tests and packaging are in [docs/PROJECT.md](docs/PROJECT.md).
+The last command builds everything and writes a portable package to `dist\GpuEnhancer-<version>-win-x64.zip`. Details on the folder layout, tests and packaging are in [docs/PROJECT.md](docs/PROJECT.md).
 
 ## Repository layout
 
 | Folder | Content |
 |---|---|
-| `include/` | `rtxenh.h`, the C API of the native core |
-| `src/core/` | `rtxenh.dll`, the C++ core (D3D11, NGX VSR/TrueHDR, FRUC) |
-| `src/RtxEnhancer.Engine/` | C# engine: pipelines, FFmpeg, upscalers, interpolation |
-| `src/RtxEnhancer.App/` | WPF app |
-| `src/RtxEnhancer.App.Logic/` | App logic without WPF |
-| `src/RtxEnhancer.Cli/` | Console `rtxenh.exe` |
+| `include/` | `gpuenh.h`, the C API of the native core |
+| `src/core/` | `gpuenh.dll`, the C++ core (D3D11, NGX VSR/TrueHDR, FRUC) |
+| `src/GpuEnhancer.Engine/` | C# engine: pipelines, FFmpeg, upscalers, interpolation |
+| `src/GpuEnhancer.App/` | WPF app |
+| `src/GpuEnhancer.App.Logic/` | App logic without WPF |
+| `src/GpuEnhancer.Cli/` | Console `gpuenh.exe` |
 | `src/launcher/` | Native launcher that installs .NET on first run |
 | `tests/` | Native and xUnit tests |
 | `tools/` | Packaging script, model tools, icon generator |
@@ -92,7 +94,7 @@ The last command builds everything and writes a portable package to `dist\RtxEnh
 
 ## License
 
-RTX Enhancer's own code is released under the [MIT License](LICENSE). Third-party components keep their own terms (see below).
+GPU Enhancer's own code is released under the [MIT License](LICENSE). Third-party components keep their own terms (see below).
 
 ## Third-party software
 
@@ -100,4 +102,4 @@ This application uses the NVIDIA RTX Video SDK (RTX Video Super Resolution and R
 
 It also bundles ONNX Runtime (MIT), DirectML (Microsoft terms) and the Real-ESRGAN model (BSD-3). FFmpeg (GPL v3 build by gyan.dev) and .NET (MIT) are downloaded at first run and are not bundled.
 
-NVIDIA and NVIDIA RTX are trademarks and/or registered trademarks of NVIDIA Corporation in the U.S. and other countries. RTX Enhancer is not sponsored or endorsed by NVIDIA.
+NVIDIA and NVIDIA RTX are trademarks and/or registered trademarks of NVIDIA Corporation in the U.S. and other countries. GPU Enhancer is not sponsored or endorsed by NVIDIA.

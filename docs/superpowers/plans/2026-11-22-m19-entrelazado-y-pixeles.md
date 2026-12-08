@@ -19,7 +19,7 @@
 - A progressive, square-pixel video gives exactly the argument lists it gives today, in every path.
 - Texts of the app in the three catalogues with the same keys. Code comments in English.
 - The subagent runs no git commands, downloads nothing, and never writes under `tests\media`, `third_party\` or `dist\`.
-- Tests with `--blame-hang-timeout 5m`; one GPU suite at a time. Build: `dotnet build RtxEnhancer.sln -c Release`.
+- Tests with `--blame-hang-timeout 5m`; one GPU suite at a time. Build: `dotnet build GpuEnhancer.sln -c Release`.
 
 ## Review focus
 
@@ -33,7 +33,7 @@
 
 ## Task 1 — Probe, source filters and their three users
 
-**Files:** modify `src/RtxEnhancer.Engine/Video/VideoInfo.cs`, `Video/VideoProbe.cs`, `Video/FfmpegArguments.cs`, `Media/VideoFrameExtractor.cs`, `src/RtxEnhancer.Cli/Program.cs` (the `probe` printout), `src/RtxEnhancer.App/Services/ServiceTypes.cs`, `EnhancerService.cs` (`ProbeAsync` and the preview's original half), `src/RtxEnhancer.App/ViewModels/QueueItemViewModel.Options.cs` (`FileInfoText`), `src/RtxEnhancer.App.Logic/Localization/Strings.{Es,En,PtBr}.cs`; tests in `tests/RtxEnhancer.Engine.Tests` (`VideoProbeTests.cs`, `FfmpegArgumentsTests.cs`, `FfmpegPipePipelineTests.cs`, the frame extractor's tests), `tests/RtxEnhancer.App.Tests` (`EnhancerServiceTests.cs`, `QueueItemViewModelTests.cs`), `tests/RtxEnhancer.App.Logic.Tests/StringsTests.cs`.
+**Files:** modify `src/GpuEnhancer.Engine/Video/VideoInfo.cs`, `Video/VideoProbe.cs`, `Video/FfmpegArguments.cs`, `Media/VideoFrameExtractor.cs`, `src/GpuEnhancer.Cli/Program.cs` (the `probe` printout), `src/GpuEnhancer.App/Services/ServiceTypes.cs`, `EnhancerService.cs` (`ProbeAsync` and the preview's original half), `src/GpuEnhancer.App/ViewModels/QueueItemViewModel.Options.cs` (`FileInfoText`), `src/GpuEnhancer.App.Logic/Localization/Strings.{Es,En,PtBr}.cs`; tests in `tests/GpuEnhancer.Engine.Tests` (`VideoProbeTests.cs`, `FfmpegArgumentsTests.cs`, `FfmpegPipePipelineTests.cs`, the frame extractor's tests), `tests/GpuEnhancer.App.Tests` (`EnhancerServiceTests.cs`, `QueueItemViewModelTests.cs`), `tests/GpuEnhancer.App.Logic.Tests/StringsTests.cs`.
 
 **Produces:**
 ```csharp

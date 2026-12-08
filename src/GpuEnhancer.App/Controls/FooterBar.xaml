@@ -1,0 +1,103 @@
+<UserControl x:Class="GpuEnhancer.App.Controls.FooterBar"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:loc="clr-namespace:GpuEnhancer.App.Localization"
+             xmlns:controls="clr-namespace:GpuEnhancer.App.Controls"
+             xmlns:logic="clr-namespace:GpuEnhancer.App.Logic;assembly=GpuEnhancer.App.Logic">
+    <Grid>
+        <Grid.RowDefinitions>
+            <RowDefinition Height="Auto"/>
+            <RowDefinition Height="Auto"/>
+            <RowDefinition Height="Auto"/>
+            <RowDefinition Height="Auto"/>
+        </Grid.RowDefinitions>
+
+        <!-- Run and "Aplicar a todos", at opposite ends of one row. "Aplicar a todos" is on the side of the settings:
+             at the right in the landscape and ultrawide layouts, at the left in the portrait layout. -->
+        <Grid Grid.Row="0">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="Auto"/>
+                <ColumnDefinition Width="*"/>
+                <ColumnDefinition Width="Auto"/>
+            </Grid.ColumnDefinitions>
+            <StackPanel Orientation="Horizontal">
+                <StackPanel.Style>
+                    <Style TargetType="StackPanel">
+                        <Setter Property="Grid.Column" Value="0"/>
+                        <Style.Triggers>
+                            <DataTrigger Binding="{Binding Mode, RelativeSource={RelativeSource AncestorType={x:Type controls:FooterBar}}}" Value="{x:Static logic:LayoutMode.Portrait}">
+                                <Setter Property="Grid.Column" Value="2"/>
+                            </DataTrigger>
+                        </Style.Triggers>
+                    </Style>
+                </StackPanel.Style>
+                <Button Content="{Binding Path=[Footer_Process], Mode=OneWay, Source={x:Static loc:Loc.Source}}" Style="{StaticResource AccentButtonStyle}" MinWidth="120" Padding="16,6"
+                        Command="{Binding ProcessCommand}"
+                        ToolTip="{Binding CannotProcessReason}" ToolTipService.ShowOnDisabled="True"/>
+                <Button Content="{Binding Path=[Footer_Cancel], Mode=OneWay, Source={x:Static loc:Loc.Source}}" MinWidth="100" Padding="16,6" Margin="8,0,0,0"
+                        Command="{Binding CancelCommand}"
+                        Visibility="{Binding IsBusy, Converter={StaticResource BoolToVisibility}}"/>
+            </StackPanel>
+            <Button Content="{Binding ApplyToAllText}" Command="{Binding ApplyToAllCommand}" Padding="12,4" VerticalAlignment="Center">
+                <Button.Style>
+                    <Style TargetType="Button" BasedOn="{StaticResource {x:Type Button}}">
+                        <Setter Property="Grid.Column" Value="2"/>
+                        <Style.Triggers>
+                            <DataTrigger Binding="{Binding Mode, RelativeSource={RelativeSource AncestorType={x:Type controls:FooterBar}}}" Value="{x:Static logic:LayoutMode.Portrait}">
+                                <Setter Property="Grid.Column" Value="0"/>
+                            </DataTrigger>
+                        </Style.Triggers>
+                    </Style>
+                </Button.Style>
+            </Button>
+        </Grid>
+
+        <!-- Batch folder -->
+        <Grid Grid.Row="1" Margin="0,8,0,0">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="Auto"/>
+                <ColumnDefinition Width="*"/>
+                <ColumnDefinition Width="Auto"/>
+            </Grid.ColumnDefinitions>
+            <TextBlock Grid.Column="0" Text="{Binding Path=[Footer_BatchFolder], Mode=OneWay, Source={x:Static loc:Loc.Source}}" VerticalAlignment="Center" Margin="0,0,8,0"/>
+            <!-- Typed text is applied when the box loses the focus; a folder picked from the list, at once. -->
+            <ComboBox Grid.Column="1" IsEditable="True" IsTextSearchEnabled="False" HorizontalAlignment="Stretch"
+                      ItemsSource="{Binding RecentBatchFolders}" Text="{Binding BatchFolder, UpdateSourceTrigger=LostFocus}"
+                      SelectionChanged="RecentFolder_SelectionChanged" VerticalContentAlignment="Center"
+                      ToolTip="{Binding BatchFolderError}"
+                      AutomationProperties.Name="{Binding Path=[Footer_BatchFolder], Mode=OneWay, Source={x:Static loc:Loc.Source}}"/>
+            <Button x:Name="BrowseButton" Grid.Column="2" Content="{Binding Path=[Footer_BrowseLabel], Mode=OneWay, Source={x:Static loc:Loc.Source}}" Width="32" Margin="6,0,0,0" ToolTip="{Binding Path=[Footer_BrowseTip], Mode=OneWay, Source={x:Static loc:Loc.Source}}"
+                    AutomationProperties.Name="{Binding Path=[Footer_BrowseTip], Mode=OneWay, Source={x:Static loc:Loc.Source}}"
+                    Click="Browse_Click"/>
+        </Grid>
+        <CheckBox Grid.Row="2" Content="{Binding Path=[Footer_OpenWhenDone], Mode=OneWay, Source={x:Static loc:Loc.Source}}" Margin="0,6,0,0"
+                  IsChecked="{Binding OpenFolderWhenDone, Mode=TwoWay}"/>
+
+        <!-- Batch progress and status -->
+        <!-- Nothing here takes space while there is nothing to show. -->
+        <StackPanel Grid.Row="3">
+            <Grid Margin="0,8,0,0" Visibility="{Binding IsBusy, Converter={StaticResource BoolToVisibility}}">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="*"/>
+                    <ColumnDefinition Width="Auto"/>
+                </Grid.ColumnDefinitions>
+                <ProgressBar Height="10" Minimum="0" Maximum="1" Value="{Binding BatchProgressFraction, Mode=OneWay}"/>
+                <TextBlock Grid.Column="1" Text="{Binding BatchProgressText}" Margin="12,0,0,0"/>
+            </Grid>
+            <TextBlock Text="{Binding MessageText}" TextWrapping="Wrap" Margin="0,4,0,0"
+                       Visibility="{Binding MessageText, Converter={StaticResource TextToVisibility}}">
+                <TextBlock.Style>
+                    <Style TargetType="TextBlock">
+                        <Style.Triggers>
+                            <DataTrigger Binding="{Binding MessageIsError}" Value="True">
+                                <Setter Property="Foreground" Value="{DynamicResource SystemFillColorCriticalBrush}"/>
+                            </DataTrigger>
+                        </Style.Triggers>
+                    </Style>
+                </TextBlock.Style>
+            </TextBlock>
+            <TextBlock Text="{Binding CannotProcessReason}" Style="{StaticResource Secondary}" Margin="0,2,0,0"
+                       Visibility="{Binding CannotProcessReason, Converter={StaticResource TextToVisibility}}"/>
+        </StackPanel>
+    </Grid>
+</UserControl>

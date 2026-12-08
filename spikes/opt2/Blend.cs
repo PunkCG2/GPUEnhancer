@@ -3,7 +3,7 @@
 // upscaling alone.
 using System.Diagnostics;
 using System.Numerics;
-using RtxEnhancer.Engine;
+using GpuEnhancer.Engine;
 
 internal static class BlendSpike
 {

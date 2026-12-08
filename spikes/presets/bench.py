@@ -1,5 +1,5 @@
 # Speed of every speed-relevant option, on the current build, for the presets.
-# Usage: python spikes/presets/bench.py <rtxenh.exe> <out folder> [--seconds 20] [--only <case substring>] [--clips a,b]
+# Usage: python spikes/presets/bench.py <gpuenh.exe> <out folder> [--seconds 20] [--only <case substring>] [--clips a,b]
 # Writes results.csv (one row per clip and case) to the out folder, appending; rerun skips rows already there.
 import argparse
 import csv

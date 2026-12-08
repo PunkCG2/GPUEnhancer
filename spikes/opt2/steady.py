@@ -1,5 +1,5 @@
 """GPU use of the video pipeline in steady state: a long clip, samples from the start-up left out.
-Usage: python -I steady.py <rtxenh.exe> <long clip>"""
+Usage: python -I steady.py <gpuenh.exe> <long clip>"""
 import os, re, subprocess, sys, time
 
 exe, clip = os.path.abspath(sys.argv[1]), os.path.abspath(sys.argv[2])
