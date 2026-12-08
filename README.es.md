@@ -1,0 +1,81 @@
+# RTXEnhancer
+
+[English](README.md) · [Documento completo del proyecto (inglés)](docs/PROJECT.md)
+
+RTX Enhancer es una aplicación de escritorio para Windows que usa una tarjeta gráfica NVIDIA RTX para agrandar y mejorar imágenes y videos, añadir fotogramas a los videos (60 y 120 fps) y convertir video SDR a HDR10. Incluye también una herramienta de consola, `rtxenh.exe`, con las mismas funciones.
+
+![icono](assets/RtxEnhancer.png)
+
+## Funciones
+
+- **Agrandar imágenes**: PNG, JPG y WebP, a 1x, 1,5x, 2x, 3x o 4x, o a un tamaño exacto. Se conserva la transparencia.
+- **Agrandar videos**: entrada MP4, MKV, MOV, AVI, WebM, M4V, WMV y FLV; salida MP4 con HEVC, H.264 o AV1 (NVENC). Se conserva el audio.
+- **Tres métodos de escalado**:
+  - *RTX VSR*: RTX Video Super Resolution de NVIDIA. Rápido, niveles de calidad 1 a 4.
+  - *Generativo*: Real-ESRGAN general x4v3 (FP16) sobre ONNX Runtime con DirectML. Más detalle en texto y gráficos, más lento.
+  - *Mixto*: los dos anteriores, mezclados según una intensidad de 10 a 90.
+- **Preajustes de calidad**: Rápido (VSR), Equilibrado (Mixto) y Calidad (Generativo).
+- **Más fotogramas**: FRUC de NVIDIA Optical Flow sube un video a 60 o 120 fps. Detecta y salta los fotogramas repetidos del original.
+- **SDR a HDR10**: RTX Video TrueHDR, con ajustes de contraste, saturación, gris medio y brillo máximo.
+- **Limpieza automática**: desentrelaza el video entrelazado y corrige los píxeles no cuadrados.
+- **Pestaña Editar**: recorte de tramo, hasta tres secciones en cámara lenta (2x o 4x), recorte de imagen con proporciones predefinidas y volumen.
+- **Cola**: cola mixta de imágenes y videos con ajustes por fila, hasta 8 imágenes a la vez y vista previa antes/después.
+- **Idiomas**: español, inglés y portugués de Brasil.
+- **Primer arranque**: el lanzador descarga .NET 10 si falta y la app descarga FFmpeg si falta. Cada descarga tiene tamaño y hash fijados.
+
+## Requisitos
+
+- Windows 10 versión 1703 o posterior, x64.
+- Tarjeta NVIDIA RTX serie 20 (Turing) o posterior.
+- Driver NVIDIA 550.58 o posterior.
+- La salida AV1 requiere una tarjeta RTX serie 40 o posterior. La interpolación de fotogramas no está disponible en GPU posteriores a la serie RTX 50, porque NVIDIA retira el hardware de Optical Flow.
+- La app solo se ha desarrollado y probado en una RTX 5070 Ti de 16 GB.
+
+## Uso de la consola
+
+```powershell
+rtxenh info
+rtxenh image foto.jpg --scale 4 --format png --preset quality
+rtxenh video clip.mp4 --scale 2 --fps 60 --codec av1 --encode-quality 90
+rtxenh video clip.mp4 --no-upscale --hdr --start 10 --duration 20 -o clip_hdr.mp4
+```
+
+`rtxenh --help` muestra todas las opciones. La lista completa está en [docs/PROJECT.md](docs/PROJECT.md#7-command-line-tool).
+
+## Compilar desde el código
+
+Los SDK de NVIDIA no están en este repositorio y nunca deben subirse. Descárgalos de NVIDIA y extráelos en `third_party/`:
+
+- RTX Video SDK 1.1.0 → `third_party/rtx_video_sdk/`
+- Optical Flow SDK 5.0.7 → `third_party/optical_flow_sdk/`
+- Modelos ONNX de Real-ESRGAN (opcional) → `third_party/realesrgan_model/prepared/`
+
+Herramientas: Visual Studio 2026 con la carga de trabajo de C++ (conjunto de herramientas v145), Windows SDK 10.0.26100, .NET SDK 10 y FFmpeg con NVENC en `PATH` para las pruebas.
+
+```powershell
+msbuild src\core\rtxenh.vcxproj -p:Configuration=Release -p:Platform=x64
+dotnet build RtxEnhancer.sln -c Release
+pwsh -File tools\publicar.ps1
+```
+
+El último comando compila todo y genera un paquete portable en `dist\RtxEnhancer-<versión>-win-x64.zip`. La estructura de carpetas, las pruebas y el empaquetado se detallan en [docs/PROJECT.md](docs/PROJECT.md).
+
+## Estructura del repositorio
+
+| Carpeta | Contenido |
+|---|---|
+| `include/` | `rtxenh.h`, la API en C del núcleo nativo |
+| `src/core/` | `rtxenh.dll`, el núcleo C++ (D3D11, NGX VSR/TrueHDR, FRUC) |
+| `src/RtxEnhancer.Engine/` | Motor C#: tuberías, FFmpeg, escaladores, interpolación |
+| `src/RtxEnhancer.App/` | Aplicación WPF |
+| `src/RtxEnhancer.App.Logic/` | Lógica de la app sin WPF |
+| `src/RtxEnhancer.Cli/` | Consola `rtxenh.exe` |
+| `src/launcher/` | Lanzador nativo que instala .NET en el primer arranque |
+| `tests/` | Pruebas nativas y xUnit |
+| `tools/` | Script de empaquetado, herramientas de modelos, generador del icono |
+| `spikes/` | Prototipos desechables de medición |
+| `docs/` | Diseño, planes e informes de cada hito (en español), y el documento del proyecto en inglés |
+
+## Software de terceros
+
+El paquete incluye archivos de ejecución de NVIDIA RTX Video SDK y Optical Flow FRUC (términos de los SDK de NVIDIA), ONNX Runtime (MIT), DirectML (términos de Microsoft) y el modelo Real-ESRGAN (BSD-3). FFmpeg (compilación GPL v3 de gyan.dev) y .NET (MIT) se descargan en el primer arranque y no van incluidos. RTX Enhancer no está afiliado a NVIDIA ni respaldado por ella.

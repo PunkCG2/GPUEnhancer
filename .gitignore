@@ -24,3 +24,7 @@ tests/media/
 # Resultados y volcados de pruebas
 TestResults/
 *.dmp
+
+# Estado local de herramientas de IA
+.claude/
+.superpowers/
