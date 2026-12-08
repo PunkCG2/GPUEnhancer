@@ -3,7 +3,10 @@ END-USER TERMS FOR THE NVIDIA COMPONENTS IN RTX ENHANCER
 These terms apply to the NVIDIA software components that are distributed with RTX Enhancer ("NVIDIA Components"):
 
   - NVIDIA RTX Video SDK runtime libraries: app\nvngx_vsr.dll and app\nvngx_truehdr.dll
-  - NVIDIA Optical Flow SDK FRUC runtime libraries: app\NvOFFRUC.dll and app\cudart64_110.dll
+
+The NVIDIA Optical Flow FRUC libraries (NvOFFRUC.dll and cudart64_110.dll) are not distributed with RTX Enhancer.
+If you add them yourself (see FRUC-SETUP.txt), you get them from NVIDIA under NVIDIA's own SDK licence, which you
+accept when you download them.
 
 By installing, copying or using RTX Enhancer you accept these terms for the NVIDIA Components. If you do not accept
 them, do not install or use RTX Enhancer. The MIT License of RTX Enhancer covers only RTX Enhancer's own code. It does
@@ -59,5 +62,5 @@ not cover the NVIDIA Components.
 
 11. NVIDIA as beneficiary. NVIDIA is an intended third-party beneficiary of these terms and may enforce them directly.
 
-The full licenses under which the author of RTX Enhancer received the NVIDIA Components are the NVIDIA RTX SDKs License
-(RTX Video SDK) and the NVIDIA DesignWorks SDK License (Optical Flow SDK), available from https://developer.nvidia.com/.
+The author of RTX Enhancer received the NVIDIA Components under the NVIDIA RTX SDKs License (RTX Video SDK),
+available from https://developer.nvidia.com/.

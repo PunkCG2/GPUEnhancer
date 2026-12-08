@@ -31,7 +31,7 @@ public sealed class AboutWindowTests
 
                 var texts = Descendants<TextBlock>(window).Select(t => t.Text).ToList();
                 Assert.Contains(texts, t => t == Localizer.GetFor(language, "About_Nvidia"));
-                Assert.Contains(texts, t => t.Contains("1.0.0", StringComparison.Ordinal));
+                Assert.Contains(texts, t => t.Contains(typeof(AboutWindow).Assembly.GetName().Version!.ToString(3), StringComparison.Ordinal));
                 Assert.Equal(Localizer.GetFor(language, "About_Title"), window.Title);
 
                 // In the test output folder there are no licence files: the buttons are off and the note says why.

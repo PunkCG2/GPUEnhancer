@@ -1,0 +1,93 @@
+RTX ENHANCER - HOW TO ENABLE 60 AND 120 FPS
+(Español más abajo · Português mais abaixo)
+
+Adding frames to a video (60 or 120 fps, and GPU frames in Edit's slow-motion sections) uses NVIDIA's Optical Flow
+FRUC library. Its licence does not allow RTX Enhancer to include it, so the package leaves out two files:
+
+    NvOFFRUC.dll
+    cudart64_110.dll
+
+Everything else works without them: upscaling, HDR, editing, and slow motion with CPU frames. To add them:
+
+1. Join the NVIDIA Developer Program (free) if you are not a member:
+   https://developer.nvidia.com/developer-program
+2. Open the Optical Flow SDK download page and download "Optical Flow 5.0" (file optical_flow_sdk_5.0.7.zip)
+   with "Accept & Download". Downloading means you accept NVIDIA's SDK licence.
+   https://developer.nvidia.com/opticalflow/download
+3. In the zip, open the folder
+       Optical_Flow_SDK_5.0.7\NvOFFRUC\NvOFFRUCSample\bin\win64\
+   and copy NvOFFRUC.dll and cudart64_110.dll.
+4. Paste both files into the "app" folder of RTX Enhancer, next to app\RtxEnhancer.exe:
+       RtxEnhancer\app\NvOFFRUC.dll
+       RtxEnhancer\app\cudart64_110.dll
+5. Close RTX Enhancer and open it again. The header shows "FRUC" and the 60 / 120 fps options are enabled.
+
+Requirements: NVIDIA RTX 20 series or newer (Turing to Blackwell / RTX 50) and driver 522.25 or later. NVIDIA is
+removing the Optical Flow hardware from GPUs after the RTX 50 series; there these options stay disabled.
+
+Only copy the files from NVIDIA's own SDK download. Do not download them from other websites.
+Updating RTX Enhancer to a new version: copy the two files into the new "app" folder again.
+
+
+----------------------------------------------------------------------------------------------------------------------
+ESPAÑOL - CÓMO ACTIVAR 60 Y 120 FPS
+
+Añadir fotogramas a un video (60 o 120 fps, y los fotogramas por GPU en la cámara lenta de Editar) usa la biblioteca
+FRUC de NVIDIA Optical Flow. Su licencia no permite que RTX Enhancer la incluya, así que el paquete no trae dos
+archivos:
+
+    NvOFFRUC.dll
+    cudart64_110.dll
+
+Todo lo demás funciona sin ellos: escalado, HDR, edición y cámara lenta con fotogramas por CPU. Para añadirlos:
+
+1. Únete al NVIDIA Developer Program (gratuito) si aún no eres miembro:
+   https://developer.nvidia.com/developer-program
+2. Abre la página de descarga del Optical Flow SDK y descarga "Optical Flow 5.0" (archivo optical_flow_sdk_5.0.7.zip)
+   con "Accept & Download". Al descargarlo aceptas la licencia del SDK de NVIDIA.
+   https://developer.nvidia.com/opticalflow/download
+3. Dentro del zip, abre la carpeta
+       Optical_Flow_SDK_5.0.7\NvOFFRUC\NvOFFRUCSample\bin\win64\
+   y copia NvOFFRUC.dll y cudart64_110.dll.
+4. Pega los dos archivos en la carpeta "app" de RTX Enhancer, junto a app\RtxEnhancer.exe:
+       RtxEnhancer\app\NvOFFRUC.dll
+       RtxEnhancer\app\cudart64_110.dll
+5. Cierra RTX Enhancer y vuelve a abrirlo. La cabecera muestra "FRUC" y las opciones de 60 / 120 fps se activan.
+
+Requisitos: NVIDIA RTX serie 20 o posterior (de Turing a Blackwell / RTX 50) y driver 522.25 o posterior. NVIDIA
+retira el hardware de Optical Flow en las GPU posteriores a la serie RTX 50; en ellas estas opciones siguen
+desactivadas.
+
+Copia los archivos solo de la descarga oficial del SDK de NVIDIA. No los descargues de otras webs.
+Al actualizar RTX Enhancer a una versión nueva: vuelve a copiar los dos archivos en la nueva carpeta "app".
+
+
+----------------------------------------------------------------------------------------------------------------------
+PORTUGUÊS - COMO ATIVAR 60 E 120 FPS
+
+Adicionar quadros a um vídeo (60 ou 120 fps, e os quadros por GPU na câmera lenta de Editar) usa a biblioteca FRUC do
+NVIDIA Optical Flow. A licença dela não permite que o RTX Enhancer a inclua, então o pacote não traz dois arquivos:
+
+    NvOFFRUC.dll
+    cudart64_110.dll
+
+Todo o resto funciona sem eles: ampliação, HDR, edição e câmera lenta com quadros por CPU. Para adicioná-los:
+
+1. Entre no NVIDIA Developer Program (gratuito), se ainda não for membro:
+   https://developer.nvidia.com/developer-program
+2. Abra a página de download do Optical Flow SDK e baixe "Optical Flow 5.0" (arquivo optical_flow_sdk_5.0.7.zip)
+   com "Accept & Download". Ao baixar, você aceita a licença do SDK da NVIDIA.
+   https://developer.nvidia.com/opticalflow/download
+3. Dentro do zip, abra a pasta
+       Optical_Flow_SDK_5.0.7\NvOFFRUC\NvOFFRUCSample\bin\win64\
+   e copie NvOFFRUC.dll e cudart64_110.dll.
+4. Cole os dois arquivos na pasta "app" do RTX Enhancer, ao lado de app\RtxEnhancer.exe:
+       RtxEnhancer\app\NvOFFRUC.dll
+       RtxEnhancer\app\cudart64_110.dll
+5. Feche o RTX Enhancer e abra de novo. O cabeçalho mostra "FRUC" e as opções de 60 / 120 fps ficam ativas.
+
+Requisitos: NVIDIA RTX série 20 ou mais nova (de Turing a Blackwell / RTX 50) e driver 522.25 ou mais novo. A NVIDIA
+retira o hardware de Optical Flow das GPUs posteriores à série RTX 50; nelas estas opções continuam desativadas.
+
+Copie os arquivos somente do download oficial do SDK da NVIDIA. Não os baixe de outros sites.
+Ao atualizar o RTX Enhancer para uma nova versão: copie os dois arquivos de novo para a nova pasta "app".

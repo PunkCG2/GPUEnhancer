@@ -15,7 +15,7 @@ RTX Enhancer is a Windows desktop app that uses an NVIDIA RTX graphics card to u
   - *Generative*: Real-ESRGAN general x4v3 (FP16) on ONNX Runtime with DirectML. More detail on text and graphics, slower.
   - *Mixed*: both of them, blended by an intensity setting from 10 to 90.
 - **Quality presets**: Fast (VSR), Balanced (Mixed) and Quality (Generative).
-- **More frames**: NVIDIA Optical Flow FRUC raises a video to 60 or 120 fps. Duplicate source frames are detected and skipped.
+- **More frames**: NVIDIA Optical Flow FRUC raises a video to 60 or 120 fps. Duplicate source frames are detected and skipped. Needs two NVIDIA files that you add yourself; see [Enabling 60 and 120 fps](#enabling-60-and-120-fps).
 - **SDR to HDR10**: RTX Video TrueHDR, with contrast, saturation, middle gray and peak brightness settings.
 - **Automatic cleanup**: interlaced video is deinterlaced; non-square pixels are corrected.
 - **Edit tab**: trim, up to three slow-motion sections (2x or 4x), crop with aspect presets, and volume.
@@ -30,6 +30,20 @@ RTX Enhancer is a Windows desktop app that uses an NVIDIA RTX graphics card to u
 - NVIDIA driver 550.58 or later.
 - AV1 output needs an RTX 40 series card or newer. Frame interpolation is not available on GPUs after the RTX 50 series, because NVIDIA retires the Optical Flow hardware.
 - The app was developed and tested only on an RTX 5070 Ti 16 GB.
+
+## Enabling 60 and 120 fps
+
+Adding frames uses NVIDIA's Optical Flow FRUC library. Its licence does not allow RTX Enhancer to ship it, so the package leaves out `NvOFFRUC.dll` and `cudart64_110.dll`. Without them, everything else works (upscaling, HDR, editing, slow motion with CPU frames), and the 60/120 fps options are disabled with a message that says what is missing.
+
+To add them:
+
+1. Join the [NVIDIA Developer Program](https://developer.nvidia.com/developer-program) (free).
+2. Download **Optical Flow 5.0** (`optical_flow_sdk_5.0.7.zip`) from the [Optical Flow SDK download page](https://developer.nvidia.com/opticalflow/download) with *Accept & Download*. Doing so accepts NVIDIA's SDK licence.
+3. From `Optical_Flow_SDK_5.0.7\NvOFFRUC\NvOFFRUCSample\bin\win64\` in the zip, copy `NvOFFRUC.dll` and `cudart64_110.dll`.
+4. Paste both into the `app` folder of RTX Enhancer, next to `app\RtxEnhancer.exe`.
+5. Restart RTX Enhancer. The header shows *FRUC* and the 60/120 fps options are enabled.
+
+This needs an RTX 20 series card or newer, up to the RTX 50 series, and driver 522.25 or later. Copy the files only from NVIDIA's own download. After updating RTX Enhancer, copy them into the new `app` folder again. The same steps ship in the package as `FRUC-SETUP.txt` (English, Spanish and Portuguese).
 
 ## Using the console
 
@@ -82,7 +96,7 @@ RTX Enhancer's own code is released under the [MIT License](LICENSE). Third-part
 
 ## Third-party software
 
-This application uses the NVIDIA RTX Video SDK (RTX Video Super Resolution and RTX Video TrueHDR) and the NVIDIA Optical Flow SDK (frame rate up-conversion). The package bundles their runtime libraries, which are owned by NVIDIA and are used under the end-user terms in [tools/NVIDIA-EULA.txt](tools/NVIDIA-EULA.txt) (shipped as `NVIDIA-EULA.txt`). The MIT License does not cover them.
+This application uses the NVIDIA RTX Video SDK (RTX Video Super Resolution and RTX Video TrueHDR) and the NVIDIA Optical Flow SDK (frame rate up-conversion). The package bundles the RTX Video runtime libraries, which are owned by NVIDIA and are used under the end-user terms in [tools/NVIDIA-EULA.txt](tools/NVIDIA-EULA.txt) (shipped as `NVIDIA-EULA.txt`). The MIT License does not cover them. The Optical Flow FRUC libraries are not bundled: you get them from NVIDIA yourself (see [Enabling 60 and 120 fps](#enabling-60-and-120-fps)).
 
 It also bundles ONNX Runtime (MIT), DirectML (Microsoft terms) and the Real-ESRGAN model (BSD-3). FFmpeg (GPL v3 build by gyan.dev) and .NET (MIT) are downloaded at first run and are not bundled.
 

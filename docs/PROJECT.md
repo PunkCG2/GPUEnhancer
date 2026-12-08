@@ -117,7 +117,7 @@ The window, engine messages and launcher are in Spanish, English and Brazilian P
 | Runtime | .NET 10 Runtime and Desktop Runtime (downloaded on first run if missing) |
 | FFmpeg | with `h264_nvenc`, `hevc_nvenc` and `aac` (downloaded on first run if missing) |
 | AV1 output | RTX 40 series or newer |
-| Frame interpolation | not available on GPUs after the RTX 50 series (NVIDIA retires the Optical Flow hardware) |
+| Frame interpolation | `NvOFFRUC.dll` and `cudart64_110.dll` added by the user (section 9); driver 522.25 or later; not available on GPUs after the RTX 50 series (NVIDIA retires the Optical Flow hardware) |
 | VRAM | developed on 16 GB. 4K with added frames used 12.5 GB; it may not fit on an 8 GB card (untested) |
 
 HDR conversion needs `nvngx_truehdr.dll` and a driver that supports it; the minimum driver is reported by NGX at run time. Only the RTX 5070 Ti was tested.
@@ -264,13 +264,16 @@ rtxenh video in.mp4 --no-upscale --crop 0,0,608,1080 --slow 3.5-5:4:cpu --slow-a
 ```
 RtxEnhancer\
   RtxEnhancer.exe        native launcher (245 KB)
-  app\                   WPF app, engine, core, NVIDIA runtime DLLs, ONNX Runtime, DirectML, models\
+  app\                   WPF app, engine, core, RTX Video DLLs, ONNX Runtime, DirectML, models\
   LICENCIAS.txt          third-party licence list (Spanish)
   NVIDIA-EULA.txt        end-user terms for the NVIDIA components
+  FRUC-SETUP.txt         how to add the FRUC DLLs for 60/120 fps (en, es, pt-BR)
   licencias\
 ```
 
 v1.0.0: 72 MB folder, 43.2 MB ZIP, 28 files.
+
+**FRUC libraries (from v1.0.1).** NVIDIA's Optical Flow licence does not allow shipping `NvOFFRUC.dll` and `cudart64_110.dll`, so the package leaves them out. `publicar.ps1` still runs `fruc-worker --probe` with them, then deletes them and fails if either is left. At start the app looks for both next to `app\RtxEnhancer.exe` (`FrucDlls.Missing`). If one is missing it skips the FRUC probe, and the 60/120 fps options and GPU slow-motion frames are disabled with a message that names the files, the folder and `FRUC-SETUP.txt`. The user downloads Optical Flow SDK 5.0.7 from NVIDIA (free NVIDIA Developer Program account), copies the two files from `NvOFFRUC\NvOFFRUCSample\bin\win64\` into `app\` and restarts. The steps are in the README and in `FRUC-SETUP.txt`.
 
 **Launcher** (`src/launcher`, C++):
 1. Restricts DLL loading to System32.
@@ -448,7 +451,7 @@ Third-party components (from `tools/LICENCIAS.plantilla.txt`; informative, not l
 | Component | Shipped | Terms |
 |---|---|---|
 | NVIDIA RTX Video SDK (`nvngx_vsr.dll`, `nvngx_truehdr.dll`) | yes | NVIDIA SDK licence |
-| NVIDIA Optical Flow FRUC (`NvOFFRUC.dll`, `cudart64_110.dll`) | yes | NVIDIA SDK licence |
+| NVIDIA Optical Flow FRUC (`NvOFFRUC.dll`, `cudart64_110.dll`) | no, added by the user | NVIDIA Optical Flow SDK licence, accepted by the user at download |
 | ONNX Runtime | yes | MIT |
 | DirectML | yes | Microsoft terms |
 | Real-ESRGAN general x4v3 model | yes | BSD-3 (ONNX export by Qualcomm AI Hub) |
@@ -457,10 +460,10 @@ Third-party components (from `tools/LICENCIAS.plantilla.txt`; informative, not l
 
 The NVIDIA SDK archives and headers are never stored in this repository.
 
-**NVIDIA components.** The package ships the NVIDIA runtime libraries with end-user terms, `NVIDIA-EULA.txt` (source: `tools/NVIDIA-EULA.txt`), which pass on the protections the NVIDIA licences require: NVIDIA ownership, use only inside RTX Enhancer, no reverse engineering or separate redistribution, no critical-use applications, no warranty, export rules, and NVIDIA as third-party beneficiary. The app's About window (the info button in the header) attributes the RTX Video SDK and the Optical Flow SDK, states NVIDIA's trademarks, and opens `LICENCIAS.txt` and `NVIDIA-EULA.txt`.
+**NVIDIA components.** The package ships the RTX Video runtime libraries with end-user terms, `NVIDIA-EULA.txt` (source: `tools/NVIDIA-EULA.txt`), which pass on the protections the NVIDIA licences require: NVIDIA ownership, use only inside RTX Enhancer, no reverse engineering or separate redistribution, no critical-use applications, no warranty, export rules, and NVIDIA as third-party beneficiary. The app's About window (the info button in the header) attributes the RTX Video SDK and the Optical Flow SDK, states NVIDIA's trademarks, and opens `LICENCIAS.txt` and `NVIDIA-EULA.txt`.
 
 Open licensing points, from a reading of the NVIDIA licences (not legal advice):
-- The NVIDIA DesignWorks SDK License of the Optical Flow SDK grants distribution of sample source code only. It does not clearly cover `NvOFFRUC.dll` and `cudart64_110.dll`, so the v1.0.0 download was withdrawn until NVIDIA confirms or another route is found.
+- The NVIDIA DesignWorks SDK License of the Optical Flow SDK grants distribution of sample source code only. It does not cover `NvOFFRUC.dll` and `cudart64_110.dll`, so the v1.0.0 download was withdrawn and from v1.0.1 the package leaves them out (section 9).
 - The RTX supplement asks for notice to NVIDIA before a commercial release that uses NGX, and for NVIDIA's approval of uses of its marks. "RTX" in the product name is one of them.
 
 RTX Enhancer is not sponsored or endorsed by NVIDIA; the icon avoids the NVIDIA logo and brand color on purpose.

@@ -141,6 +141,7 @@ internal static partial class Strings
         ["Msg_GenerativeUnavailable"] = "Generative upscaling is not available: {0}",
         ["Msg_GenerativeInputTooLarge"] = "Generative upscaling accepts inputs up to {0} pixels per side.",
         ["Msg_FrucUnavailable"] = "FRUC is not available on this computer.",
+        ["Msg_FrucDllsMissing"] = "60 and 120 fps need NvOFFRUC.dll and cudart64_110.dll from the NVIDIA Optical Flow SDK, which RTX Enhancer may not include. Copy them into {0} and restart the program. The steps are in FRUC-SETUP.txt.",
         ["Msg_HdrUnavailable"] = "HDR conversion is not available: nvngx_truehdr.dll is missing or this GPU does not support it.",
         ["Msg_HdrDriver"] = "HDR conversion needs the NVIDIA driver {0}.{1} or newer.",
         ["Msg_Analyzing"] = "Analyzing the file…",

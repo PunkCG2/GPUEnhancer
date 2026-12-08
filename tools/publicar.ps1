@@ -18,6 +18,7 @@ $lanzProj  = Join-Path $raiz 'src\launcher\launcher.vcxproj'
 $lanzExe   = Join-Path $raiz 'build\Release\launcher\RtxEnhancer.exe'
 $plantilla = Join-Path $raiz 'tools\LICENCIAS.plantilla.txt'
 $eulaNvidia = Join-Path $raiz 'tools\NVIDIA-EULA.txt'
+$frucSetup = Join-Path $raiz 'tools\FRUC-SETUP.txt'
 
 $avisos = [System.Collections.Generic.List[string]]::new()
 
@@ -107,6 +108,11 @@ if (-not (Test-Path -LiteralPath $eulaNvidia)) { Stop-Publicacion "Falta el arch
 $textoEula = (Get-Content -LiteralPath $eulaNvidia -Raw -Encoding utf8) -replace "`r?`n", "`r`n"
 Set-Content -LiteralPath (Join-Path $salida 'NVIDIA-EULA.txt') -Value $textoEula -Encoding utf8
 
+# FRUC instructions: root of the package. They tell the user how to add the FRUC DLLs that this package leaves out.
+if (-not (Test-Path -LiteralPath $frucSetup)) { Stop-Publicacion "Falta el archivo de instrucciones FRUC: '$frucSetup'." }
+$textoFruc = (Get-Content -LiteralPath $frucSetup -Raw -Encoding utf8) -replace "`r?`n", "`r`n"
+Set-Content -LiteralPath (Join-Path $salida 'FRUC-SETUP.txt') -Value $textoFruc -Encoding utf8
+
 # Package versions come from the restore of the publish (project.assets.json under dist\obj).
 $assetsFile = Get-ChildItem -LiteralPath $obj -Recurse -Filter project.assets.json -File -ErrorAction SilentlyContinue |
     Where-Object { (Get-Content -LiteralPath $_.FullName -Raw) -match 'Microsoft\.AI\.DirectML/' } |
@@ -148,11 +154,11 @@ Get-ChildItem -LiteralPath $salida -Recurse -File |
     Remove-Item -Force
 
 $requeridos = 'RtxEnhancer.exe', 'RtxEnhancer.dll', 'RtxEnhancer.runtimeconfig.json', 'rtxenh.dll', 'nvngx_vsr.dll',
-              'NvOFFRUC.dll', 'cudart64_110.dll', 'onnxruntime.dll', 'DirectML.dll'
+              'onnxruntime.dll', 'DirectML.dll'
 foreach ($f in $requeridos) {
     if (-not (Test-Path -LiteralPath (Join-Path $appDir $f))) { Stop-Publicacion "Falta app\$f en el paquete." }
 }
-foreach ($f in 'LICENCIAS.txt', 'NVIDIA-EULA.txt') {
+foreach ($f in 'LICENCIAS.txt', 'NVIDIA-EULA.txt', 'FRUC-SETUP.txt') {
     if (-not (Test-Path -LiteralPath (Join-Path $salida $f))) { Stop-Publicacion "Falta $f en la raíz del paquete." }
 }
 # A self-contained publish would carry the runtime: this package must not.
@@ -167,6 +173,16 @@ if (Test-Path -LiteralPath (Join-Path $appDir 'ffmpeg')) {
 $probe = Start-Process -FilePath $exe -ArgumentList 'fruc-worker', '--probe' -Wait -PassThru -NoNewWindow
 if ($probe.ExitCode -ne 0) { Stop-Publicacion "app\RtxEnhancer.exe fruc-worker --probe devolvió $($probe.ExitCode)." }
 Write-Host 'Comprobación fruc-worker --probe: correcta.'
+
+# NVIDIA's Optical Flow licence does not allow shipping these: the probe used them, the package leaves them out. FRUC-SETUP.txt tells the user how to add them.
+$frucDlls = 'NvOFFRUC.dll', 'cudart64_110.dll'
+foreach ($f in $frucDlls) {
+    Remove-Item -LiteralPath (Join-Path $appDir $f) -Force -ErrorAction SilentlyContinue
+}
+foreach ($f in $frucDlls) {
+    $restos = @(Get-ChildItem -LiteralPath $salida -Recurse -File -Filter $f -ErrorAction SilentlyContinue)
+    if ($restos.Count -gt 0) { Stop-Publicacion "El paquete no debe incluir $f." }
+}
 
 # The launcher must find .NET and the application. NO_START: it does everything but open the window.
 $env:RTXENH_LAUNCHER_NO_START = '1'
@@ -200,6 +216,7 @@ Write-Host "ZIP: $zip ($mbZip MB)"
 Write-Host '.NET y ffmpeg: no incluidos (sistema o descarga en la primera ejecución)'
 Write-Host "Generativo: $genEstado"
 Write-Host "HDR: $hdrEstado"
+Write-Host 'FRUC DLLs: no incluidas (ver FRUC-SETUP.txt)'
 if ($avisos.Count -gt 0) {
     Write-Host 'Avisos:'
     $avisos | ForEach-Object { Write-Host "  - $_" -ForegroundColor Yellow }

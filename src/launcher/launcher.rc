@@ -1,8 +1,8 @@
 // launcher.rc - version resource and application manifest of RtxEnhancer.exe (the launcher).
 #include <windows.h>
 
-#define LAUNCHER_VERSION 1,0,0,0
-#define LAUNCHER_VERSION_TEXT "1.0.0.0"
+#define LAUNCHER_VERSION 1,0,1,0
+#define LAUNCHER_VERSION_TEXT "1.0.1.0"
 
 1 VERSIONINFO
  FILEVERSION LAUNCHER_VERSION
@@ -23,7 +23,7 @@ BEGIN
             VALUE "InternalName", "RtxEnhancer"
             VALUE "OriginalFilename", "RtxEnhancer.exe"
             VALUE "ProductName", "RtxEnhancer"
-            VALUE "ProductVersion", "1.0.0"
+            VALUE "ProductVersion", "1.0.1"
         END
     END
     BLOCK "VarFileInfo"

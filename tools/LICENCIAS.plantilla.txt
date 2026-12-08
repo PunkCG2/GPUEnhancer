@@ -12,22 +12,17 @@ A. COMPONENTES INCLUIDOS EN ESTE PAQUETE
    Licencia: propiedad de NVIDIA Corporation. Se distribuyen solo como parte de RTX Enhancer y se usan bajo los términos de NVIDIA-EULA.txt (junto a este archivo). El autor los recibió bajo la NVIDIA RTX SDKs License.
    Enlace: https://developer.nvidia.com/
 
-2. NVIDIA Optical Flow FRUC: app\NvOFFRUC.dll y app\cudart64_110.dll
-   Publicador: NVIDIA.
-   Licencia: propiedad de NVIDIA Corporation. Se distribuyen solo como parte de RTX Enhancer y se usan bajo los términos de NVIDIA-EULA.txt (junto a este archivo). El autor los recibió bajo la NVIDIA DesignWorks SDK License.
-   Enlace: https://developer.nvidia.com/
-
-3. ONNX Runtime: app\onnxruntime.dll, app\onnxruntime_providers_shared.dll, app\Microsoft.ML.OnnxRuntime.dll
+2. ONNX Runtime: app\onnxruntime.dll, app\onnxruntime_providers_shared.dll, app\Microsoft.ML.OnnxRuntime.dll
    Publicador: Microsoft.
    Licencia: MIT. Texto en licencias\microsoft.ml.onnxruntime.directml\LICENSE.
    Enlace: https://github.com/microsoft/onnxruntime
 
-4. DirectML: app\DirectML.dll
+3. DirectML: app\DirectML.dll
    Publicador: Microsoft.
    Licencia: términos propios de Microsoft, incluidos en el paquete NuGet. Textos en licencias\microsoft.ai.directml\ y licencias\microsoft.ml.onnxruntime.directml\. Consultar la licencia del componente.
    Enlace: https://github.com/microsoft/DirectML
 
-5. Modelo realesr-general-x4v3 (los archivos de app\models\)
+4. Modelo realesr-general-x4v3 (los archivos de app\models\)
    Proyecto original: Real-ESRGAN.
    Licencia: BSD de 3 cláusulas.
    Enlace: https://github.com/xinntao/Real-ESRGAN
@@ -39,16 +34,26 @@ B. COMPONENTES QUE NO VAN EN EL PAQUETE
 
 El programa usa los que ya estén instalados en el equipo. Si faltan, los descarga él mismo la primera vez, desde su publicador, comprobando su huella antes de usarlos.
 
-6. .NET 10 (runtime y Desktop Runtime)
+5. .NET 10 (runtime y Desktop Runtime)
    Publicador: Microsoft.
    Licencia: MIT.
    Origen de la descarga: https://builds.dotnet.microsoft.com/ (versión 10.0.15, archivos sueltos para Windows x64).
    Dónde queda: carpeta dotnet\ junto al programa, o %LOCALAPPDATA%\RtxEnhancer\dotnet\.
    Enlace: https://github.com/dotnet/runtime
 
-7. ffmpeg y ffprobe
+6. ffmpeg y ffprobe
    Publicador: FFmpeg Project. Compilación de gyan.dev (versión 9.1, "essentials").
    Licencia: GPL versión 3. Su texto se guarda junto a los ejecutables descargados (LICENSE.txt).
    Origen de la descarga: https://github.com/GyanD/codexffmpeg/releases/tag/9.1
    Dónde queda: carpeta app\ffmpeg\, o %LOCALAPPDATA%\RtxEnhancer\ffmpeg\.
    Enlace: https://ffmpeg.org/legal.html
+
+C. COMPONENTES QUE AÑADE EL USUARIO (OPCIONALES)
+
+El paquete no los incluye porque su licencia no permite redistribuirlos. Sin ellos, todo funciona salvo añadir fotogramas con la GPU (60 / 120 fps y la cámara lenta con FRUC).
+
+7. NVIDIA Optical Flow FRUC: NvOFFRUC.dll y cudart64_110.dll
+   Publicador: NVIDIA.
+   Licencia: la del NVIDIA Optical Flow SDK, que acepta quien lo descarga.
+   Cómo conseguirlos y dónde copiarlos: FRUC-SETUP.txt, junto a este archivo.
+   Origen de la descarga: https://developer.nvidia.com/opticalflow/download (Optical Flow SDK 5.0.7, requiere una cuenta gratuita del NVIDIA Developer Program).

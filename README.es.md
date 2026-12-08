@@ -15,7 +15,7 @@ RTX Enhancer es una aplicación de escritorio para Windows que usa una tarjeta g
   - *Generativo*: Real-ESRGAN general x4v3 (FP16) sobre ONNX Runtime con DirectML. Más detalle en texto y gráficos, más lento.
   - *Mixto*: los dos anteriores, mezclados según una intensidad de 10 a 90.
 - **Preajustes de calidad**: Rápido (VSR), Equilibrado (Mixto) y Calidad (Generativo).
-- **Más fotogramas**: FRUC de NVIDIA Optical Flow sube un video a 60 o 120 fps. Detecta y salta los fotogramas repetidos del original.
+- **Más fotogramas**: FRUC de NVIDIA Optical Flow sube un video a 60 o 120 fps. Detecta y salta los fotogramas repetidos del original. Necesita dos archivos de NVIDIA que añades tú; ver [Activar 60 y 120 fps](#activar-60-y-120-fps).
 - **SDR a HDR10**: RTX Video TrueHDR, con ajustes de contraste, saturación, gris medio y brillo máximo.
 - **Limpieza automática**: desentrelaza el video entrelazado y corrige los píxeles no cuadrados.
 - **Pestaña Editar**: recorte de tramo, hasta tres secciones en cámara lenta (2x o 4x), recorte de imagen con proporciones predefinidas y volumen.
@@ -30,6 +30,20 @@ RTX Enhancer es una aplicación de escritorio para Windows que usa una tarjeta g
 - Driver NVIDIA 550.58 o posterior.
 - La salida AV1 requiere una tarjeta RTX serie 40 o posterior. La interpolación de fotogramas no está disponible en GPU posteriores a la serie RTX 50, porque NVIDIA retira el hardware de Optical Flow.
 - La app solo se ha desarrollado y probado en una RTX 5070 Ti de 16 GB.
+
+## Activar 60 y 120 fps
+
+Añadir fotogramas usa la biblioteca FRUC de NVIDIA Optical Flow. Su licencia no permite que RTX Enhancer la incluya, así que el paquete no trae `NvOFFRUC.dll` ni `cudart64_110.dll`. Sin ellos funciona todo lo demás (escalado, HDR, edición, cámara lenta con fotogramas por CPU), y las opciones de 60/120 fps aparecen desactivadas con un mensaje que dice qué falta.
+
+Para añadirlos:
+
+1. Únete al [NVIDIA Developer Program](https://developer.nvidia.com/developer-program) (gratuito).
+2. Descarga **Optical Flow 5.0** (`optical_flow_sdk_5.0.7.zip`) desde la [página de descarga del Optical Flow SDK](https://developer.nvidia.com/opticalflow/download) con *Accept & Download*. Al hacerlo aceptas la licencia del SDK de NVIDIA.
+3. Dentro del zip, en `Optical_Flow_SDK_5.0.7\NvOFFRUC\NvOFFRUCSample\bin\win64\`, copia `NvOFFRUC.dll` y `cudart64_110.dll`.
+4. Pega los dos en la carpeta `app` de RTX Enhancer, junto a `app\RtxEnhancer.exe`.
+5. Reinicia RTX Enhancer. La cabecera muestra *FRUC* y las opciones de 60/120 fps se activan.
+
+Requiere una tarjeta RTX serie 20 o posterior, hasta la serie RTX 50, y driver 522.25 o posterior. Copia los archivos solo de la descarga oficial de NVIDIA. Al actualizar RTX Enhancer, vuelve a copiarlos en la nueva carpeta `app`. Los mismos pasos van en el paquete como `FRUC-SETUP.txt` (inglés, español y portugués).
 
 ## Uso de la consola
 
@@ -82,7 +96,7 @@ El código propio de RTX Enhancer se publica bajo la [licencia MIT](LICENSE). Lo
 
 ## Software de terceros
 
-Esta aplicación usa el NVIDIA RTX Video SDK (RTX Video Super Resolution y RTX Video TrueHDR) y el NVIDIA Optical Flow SDK (aumento de fotogramas). El paquete incluye sus bibliotecas de ejecución, que son propiedad de NVIDIA y se usan bajo los términos para el usuario final de [tools/NVIDIA-EULA.txt](tools/NVIDIA-EULA.txt) (en el paquete, `NVIDIA-EULA.txt`). La licencia MIT no las cubre.
+Esta aplicación usa el NVIDIA RTX Video SDK (RTX Video Super Resolution y RTX Video TrueHDR) y el NVIDIA Optical Flow SDK (aumento de fotogramas). El paquete incluye las bibliotecas de ejecución de RTX Video, que son propiedad de NVIDIA y se usan bajo los términos para el usuario final de [tools/NVIDIA-EULA.txt](tools/NVIDIA-EULA.txt) (en el paquete, `NVIDIA-EULA.txt`). La licencia MIT no las cubre. Las bibliotecas FRUC de Optical Flow no van incluidas: las consigues tú de NVIDIA (ver [Activar 60 y 120 fps](#activar-60-y-120-fps)).
 
 También incluye ONNX Runtime (MIT), DirectML (términos de Microsoft) y el modelo Real-ESRGAN (BSD-3). FFmpeg (compilación GPL v3 de gyan.dev) y .NET (MIT) se descargan en el primer arranque y no van incluidos.
 

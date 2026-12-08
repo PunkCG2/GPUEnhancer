@@ -111,11 +111,16 @@ public sealed class EnhancerService : IEnhancerService
             // The FRUC check starts a helper process (about 0.4 s) and the core takes 2 to 3 s to create: both at once.
             // The worker is this application's own executable, started with 'fruc-worker' (see Program.cs).
             var worker = new Engine.WorkerCommand(Path.Combine(_appDirectory, "RtxEnhancer.exe"), [Engine.FrucWorkerProgram.Argument]);
-            Task<(bool Available, string Reason)> frucCheck = Task.Run(() =>
-            {
-                bool available = Engine.FrucLaneInterpolator.IsAvailable(worker, out string reason);
-                return (available, reason);
-            });
+
+            // Without the NVIDIA libraries the worker probe is skipped: it would only fail with a raw native error.
+            IReadOnlyList<string> missingFruc = FrucDlls.Missing(_appDirectory);
+            Task<(bool Available, string Reason)> frucCheck = missingFruc.Count > 0
+                ? Task.FromResult((false, _localizer.Format("Msg_FrucDllsMissing", _appDirectory)))
+                : Task.Run(() =>
+                {
+                    bool available = Engine.FrucLaneInterpolator.IsAvailable(worker, out string reason);
+                    return (available, reason);
+                });
 
             Engine.NativeCore core;
             try

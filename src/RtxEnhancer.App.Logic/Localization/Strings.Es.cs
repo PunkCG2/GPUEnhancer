@@ -141,6 +141,7 @@ internal static partial class Strings
         ["Msg_GenerativeUnavailable"] = "El escalado generativo no está disponible: {0}",
         ["Msg_GenerativeInputTooLarge"] = "El escalado generativo admite entradas de hasta {0} píxeles por lado.",
         ["Msg_FrucUnavailable"] = "FRUC no está disponible en este equipo.",
+        ["Msg_FrucDllsMissing"] = "60 y 120 fps necesitan NvOFFRUC.dll y cudart64_110.dll del NVIDIA Optical Flow SDK, que RTX Enhancer no puede incluir. Cópialos en {0} y reinicia el programa. Los pasos están en FRUC-SETUP.txt.",
         ["Msg_HdrUnavailable"] = "La conversión a HDR no está disponible: falta nvngx_truehdr.dll o esta GPU no la admite.",
         ["Msg_HdrDriver"] = "La conversión a HDR necesita el controlador NVIDIA {0}.{1} o superior.",
         ["Msg_Analyzing"] = "Analizando el archivo…",
