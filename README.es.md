@@ -76,6 +76,10 @@ El último comando compila todo y genera un paquete portable en `dist\RtxEnhance
 | `spikes/` | Prototipos desechables de medición |
 | `docs/` | Diseño, planes e informes de cada hito (en español), y el documento del proyecto en inglés |
 
+## Licencia
+
+El código propio de RTX Enhancer se publica bajo la [licencia MIT](LICENSE). Los componentes de terceros conservan sus propios términos (ver abajo).
+
 ## Software de terceros
 
 El paquete incluye archivos de ejecución de NVIDIA RTX Video SDK y Optical Flow FRUC (términos de los SDK de NVIDIA), ONNX Runtime (MIT), DirectML (términos de Microsoft) y el modelo Real-ESRGAN (BSD-3). FFmpeg (compilación GPL v3 de gyan.dev) y .NET (MIT) se descargan en el primer arranque y no van incluidos. RTX Enhancer no está afiliado a NVIDIA ni respaldado por ella.

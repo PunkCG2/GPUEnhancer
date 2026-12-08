@@ -440,7 +440,7 @@ Each spike in `spikes/` has a written conclusion in `docs/*-conclusiones.md`.
 
 ## 16. Licensing
 
-No licence for RTX Enhancer's own code has been chosen yet; until one is added, all rights are reserved by the author.
+RTX Enhancer's own code is released under the [MIT License](../LICENSE). The MIT License covers only this repository's code, not the third-party components below.
 
 Third-party components (from `tools/LICENCIAS.plantilla.txt`; informative, not legal advice):
 

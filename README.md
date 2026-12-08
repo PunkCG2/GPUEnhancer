@@ -76,6 +76,10 @@ The last command builds everything and writes a portable package to `dist\RtxEnh
 | `spikes/` | Throwaway measurement prototypes |
 | `docs/` | Design, plans and milestone reports (Spanish), plus the English project document |
 
+## License
+
+RTX Enhancer's own code is released under the [MIT License](LICENSE). Third-party components keep their own terms (see below).
+
 ## Third-party software
 
 The package bundles NVIDIA RTX Video SDK and Optical Flow FRUC runtime files (NVIDIA SDK terms), ONNX Runtime (MIT), DirectML (Microsoft terms) and the Real-ESRGAN model (BSD-3). FFmpeg (GPL v3 build by gyan.dev) and .NET (MIT) are downloaded at first run and are not bundled. RTX Enhancer is not affiliated with or endorsed by NVIDIA.
