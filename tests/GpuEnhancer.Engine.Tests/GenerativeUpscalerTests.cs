@@ -101,9 +101,9 @@ public sealed class GenerativeUpscalerTests : IDisposable
         Directory.CreateDirectory(damaged);
         foreach (string file in GenerativeComponents.ModelFiles.Where(f => f != GenerativeUpscaler.ModelFileName))
             File.Copy(Path.Combine(Model, file), Path.Combine(damaged, file));
-        var junk = new byte[10];
-        Random.Shared.NextBytes(junk);
-        File.WriteAllBytes(Path.Combine(damaged, GenerativeUpscaler.ModelFileName), junk);
+        // Fixed bytes, not random ones: random bytes sometimes give an ONNX Runtime error code that is not a permanent
+        // one, and then the model is rightly tried again instead of being reported unusable.
+        File.WriteAllText(Path.Combine(damaged, GenerativeUpscaler.ModelFileName), "This file is not an ONNX model.");
 
         Assert.Throws<EngineException>(() =>
             GenerativeUpscaler.Create(damaged, 64, 48, 256, 192, PixelFormat.Rgba8, default));
